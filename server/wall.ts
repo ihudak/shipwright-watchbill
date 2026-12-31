@@ -79,7 +79,7 @@ export function noteStart(db: Db): void {
 // Says whether nothing is known of a reporter: it said no goodbye, and no word for two minutes. A
 // server that has just started has not listened that long yet, so it gives everybody two minutes from
 // its start, but not who was silent already when the run before was last at work.
-function silence(db: Db, now: number, startedAt: number) {
+export function silence(db: Db, now: number, startedAt: number) {
   const before = setting(db, 'aliveBefore')
   return (r: { last_seen: number; bye: number | null }): boolean => {
     if (r.bye !== null) return false

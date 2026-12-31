@@ -2,8 +2,9 @@
 import { describe, expect, test } from 'vitest'
 import { isAllowed, Report } from '../../contract/report.ts'
 import { applyReport } from '../../server/intake.ts'
+import { createKey } from '../../server/keys.ts'
 import { resolveProject, setStatus } from '../../server/projects.ts'
-import { signedIn, startApp } from '../helpers.ts'
+import { post, signedIn, startApp } from '../helpers.ts'
 
 const t0 = Date.parse('2026-12-31T10:00:00Z')
 
@@ -146,7 +147,17 @@ async function setUp() {
   }
   const crash = () => send(
     { sessions: [], ended: [{ id: report.sessions[0]!.id, how: 'crashed', at: '2026-12-31T10:00:00Z' }] })
-  return { people, marked, get, crash, later: (ms: number) => { now += ms }, id }
+  // Asks who else is on the Epic of Ana's session, as a session of the person's own.
+  const check = async (who: keyof typeof people) => {
+    const { key: api } = createKey(db, people[who].id, 'mini', now)
+    const res = await post(app, '/api/v1/epic-check', {
+      v: 1, scope: 'everything', project: { id, name: 'Theirs', key }, key: report.sessions[0]!.epic!.key,
+      sessionId: 'asking',
+    }, { authorization: `Bearer ${api}` })
+    expect(res.statusCode).toBe(200)
+    return res.json()
+  }
+  return { people, marked, get, check, crash, later: (ms: number) => { now += ms }, id }
 }
 
 test('the report of the test has a value in every field of the contract', () => {
@@ -212,5 +223,31 @@ describe('the list of projects', () => {
     const s = await setUp()
     const list = await s.get(who, '/api/v1/projects')
     expect(found(list, s.marked).filter(p => !['projects.id', 'sessions.project'].includes(p))).toEqual([])
+  })
+})
+
+describe('the Epic check', () => {
+  const ENTRY = ['person', 'you', 'command', 'kind', 'since', 'lastSeen'].map(key => `others.${key}`)
+
+  test.each(['marko', 'admin'] as const)('tells %s who is on it, and no machine', async (who) => {
+    const s = await setUp()
+    const answer = await s.check(who)
+    // The command of the report has ended, so since says when.
+    expect(found(answer, s.marked)).toEqual(['sessions.command.endedAt', 'sessions.command.name'])
+    expect(keysOf(answer)).toEqual([...ENTRY, 'status'].sort())
+    expect(answer).toMatchObject({ status: 'member', others: [{ person: 'Ana', you: false, kind: 'open' }] })
+  })
+
+  test.each(['pending', 'removed', 'unrelated'] as const)('tells %s nothing', async (who) => {
+    const s = await setUp()
+    const status = who === 'removed' ? 'removed' : 'pending'
+    expect(await s.check(who)).toEqual({ status, others: [] })
+  })
+
+  test('tells Ana her own, with the machine, so that the markers can be found at all', async () => {
+    const s = await setUp()
+    const answer = await s.check('ana')
+    expect(found(answer, s.marked)).toEqual(['machine.name', 'sessions.command.endedAt', 'sessions.command.name'])
+    expect(answer.others[0]).toMatchObject({ you: true })
   })
 })

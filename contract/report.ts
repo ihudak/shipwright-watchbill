@@ -182,7 +182,7 @@ export const EpicCheckAnswer = Type.Object({
     since: Time,
     lastSeen: Time,
     machine: Type.Optional(Name),
-  }, closed)),
+  }, closed), { maxItems: 20 }),
 }, closed)
 
 export type Report = Static<typeof Report>

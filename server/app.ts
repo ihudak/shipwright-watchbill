@@ -8,6 +8,7 @@ import { HttpError } from './errors.ts'
 import { createEvents, type Events } from './events.ts'
 import { isIP } from 'node:net'
 import type { StandIns } from './oidc.ts'
+import { epicCheckRoutes } from './routes/epiccheck.ts'
 import { keyRoutes } from './routes/keys.ts'
 import { oidcRoutes } from './routes/oidc.ts'
 import { peopleRoutes } from './routes/people.ts'
@@ -141,6 +142,7 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.register(peopleRoutes)
   app.register(keyRoutes)
   app.register(reportRoutes)
+  app.register(epicCheckRoutes)
   app.register(projectRoutes)
   app.register(wallRoutes)
   app.register(oidcRoutes, { log, standIns })

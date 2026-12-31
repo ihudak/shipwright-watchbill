@@ -127,6 +127,20 @@ describe('who is told of a change', () => {
     expect(await told(() => report({ projects: [{ ...ref, approval: 'admin' }] }))).toEqual(ALL_IN)
   })
 
+  test('of a check, as of a report: who asks, the members and the admins', async () => {
+    const { app, db, ana, walt, eve, told } = await setUp()
+    const ask = (who: { id: string }, key: string) => {
+      const api = createKey(db, who.id, 'mini', app.now()).key
+      return () => post(app, '/api/v1/epic-check',
+        { v: 1, scope: 'everything', project: { ...ref, key }, key: 'ORCH-010', sessionId: 'asking' },
+        { authorization: `Bearer ${api}` })
+    }
+    expect(await told(ask(ana, ref.key))).toEqual(ALL_IN)
+    expect(await told(ask(walt, 'wbp_another'))).toEqual(['walt'])
+    expect(await told(ask(eve, 'wbp_another'))).toEqual(['eve', 'admin']) // starts to wait
+    expect(await told(ask(eve, ref.key))).toEqual(['ana', 'marko', 'eve', 'admin']) // is in now
+  })
+
   test('nobody, of a report that is stale', async () => {
     const { report, told } = await setUp()
     const stale = { reporter: { id: REPORTER, seq: 0, version: '1', scope: 'everything' } } as Partial<Report>
