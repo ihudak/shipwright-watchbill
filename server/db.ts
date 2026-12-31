@@ -38,10 +38,12 @@ const UPGRADES = [
     kind TEXT NOT NULL CHECK (kind IN ('invite', 'reset')),
     email TEXT,
     name TEXT,
-    person TEXT,              -- whose password a reset sets
+    person TEXT REFERENCES person ON DELETE CASCADE, -- whose password a reset sets
     expires INTEGER NOT NULL,
-    used INTEGER              -- when
+    used INTEGER,             -- when
+    CHECK (CASE kind WHEN 'invite' THEN email IS NOT NULL ELSE person IS NOT NULL END)
   ) STRICT;
+  CREATE INDEX invitation_person ON invitation (person);
 
   CREATE TABLE api_key (
     id TEXT NOT NULL PRIMARY KEY,
@@ -134,12 +136,16 @@ export function openDb(file: string): Db {
   }
 }
 
-// Runs the work in one transaction: all of it is kept, or none. It does not nest, and the work
-// must not wait for anything.
+// Runs the work in one transaction: all of it is kept, or none. It does not nest, and async work
+// is refused, since what it writes after its first wait would be outside the transaction.
 export function tx<T>(db: Db, work: () => T): T {
   db.exec('BEGIN IMMEDIATE')
   try {
     const result = work()
+    if (result instanceof Promise) {
+      result.catch(() => {}) // the error below is the one to report
+      throw new Error('tx: the work must not be async')
+    }
     db.exec('COMMIT')
     return result
   } catch (error) {

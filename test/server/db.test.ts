@@ -60,11 +60,22 @@ test('deleting a person deletes all that is theirs', () => {
     db.prepare("INSERT INTO reporter (id, person, seq, last_seen) VALUES ('r1', ?, 1, 0)").run(person)
     db.prepare("INSERT INTO session (id, person, reporter, state, since, started, body_json) VALUES ('s1', ?, 'r1', 'working', 0, 0, '{}')")
       .run(person)
+    db.prepare("INSERT INTO invitation (token, kind, person, expires) VALUES (?, 'reset', ?, 0)").run(person, person)
   }
+  db.prepare("INSERT INTO invitation (token, kind, email, expires) VALUES ('new', 'invite', 'new@example.com', 0)").run()
   db.prepare('DELETE FROM person WHERE id = ?').run(ana)
   for (const table of ['identity', 'signin', 'api_key', 'member', 'reporter', 'session']) {
     expect(db.prepare(`SELECT person FROM ${table}`).all().map(r => r.person), table).toEqual([marko])
   }
+  expect(db.prepare('SELECT token FROM invitation ORDER BY person').all().map(r => r.token)).toEqual(['new', marko])
+})
+
+test('an invite needs an address and a reset needs a person', () => {
+  const db = memoryDb()
+  const insert = db.prepare('INSERT INTO invitation (token, kind, email, person, expires) VALUES (?, ?, ?, ?, 0)')
+  expect(() => insert.run('a', 'invite', null, addPerson(db))).toThrow('CHECK constraint failed')
+  expect(() => insert.run('b', 'reset', 'ana@example.com', null)).toThrow('CHECK constraint failed')
+  expect(count(db, 'invitation')).toBe(0)
 })
 
 test('tx keeps what the work did and returns its result', () => {
@@ -80,6 +91,16 @@ test('tx rolls back on a throw', () => {
     addPerson(db)
     throw new Error('stop')
   })).toThrow('stop')
+  expect(count(db, 'person')).toBe(0)
+  expect(db.isTransaction).toBe(false)
+})
+
+test('tx refuses async work and keeps nothing of it', () => {
+  const db = memoryDb()
+  expect(() => tx(db, async () => {
+    addPerson(db)
+    throw new Error('later') // must not surface as an unhandled rejection
+  })).toThrow('tx: the work must not be async')
   expect(count(db, 'person')).toBe(0)
   expect(db.isTransaction).toBe(false)
 })
