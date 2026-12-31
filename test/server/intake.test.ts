@@ -53,7 +53,7 @@ describe('a report', () => {
       epic: { key: 'ORCH-010-02' }, place: { screen: 1, desktop: 2, order: 'P1' }, details: { branch: 'main' },
     })
     const answer = applyReport(db, ana,
-      report({ sessions: [session], projects: [{ id: ORCHARD, name: 'Orchard' }], machine: machine(58) }), t0)
+      report({ sessions: [session], projects: [{ id: ORCHARD, name: 'Orchard', key: 'wbp_key' }], machine: machine(58) }), t0)
     expect(answer).toEqual({ ok: true, projects: [{ id: ORCHARD, status: 'member' }] })
     expect(row(db, 'a')).toMatchObject({
       person: ana, reporter: 'r1', project: ORCHARD, state: 'needs-you', reason: 'Asks',
@@ -336,7 +336,7 @@ describe('the report route', () => {
 
   test('stores a report and answers with the projects', async () => {
     const { db, send } = await server()
-    const res = await send(good({ sessions: [s('a', { project: ORCHARD })], projects: [{ id: ORCHARD, name: 'Orchard' }] }))
+    const res = await send(good({ sessions: [s('a', { project: ORCHARD })], projects: [{ id: ORCHARD, name: 'Orchard', key: 'wbp_key' }] }))
     expect([res.statusCode, res.json()]).toEqual([200, { ok: true, projects: [{ id: ORCHARD, status: 'member' }] }])
     expect(ids(db)).toEqual(['a'])
     expect((await send(good({ seq: 0 }))).json()).toMatchObject({ ok: true, stale: true })

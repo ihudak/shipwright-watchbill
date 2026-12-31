@@ -49,7 +49,7 @@ export const presentSignIn = (req: FastifyRequest): string => signInOf(req)!.has
 // The options of a route, to be used as they are or spread into its own. Who asks is looked at before
 // the body, so that 401 and 403 come first, and again right before the handler: a body can take a
 // while to arrive, and the sign-in or the role may end meanwhile.
-function only(check: (req: FastifyRequest) => Person) {
+export function only(check: (req: FastifyRequest) => Person) {
   return {
     onRequest: async (req: FastifyRequest): Promise<void> => { check(req) },
     preHandler: async (req: FastifyRequest): Promise<void> => {

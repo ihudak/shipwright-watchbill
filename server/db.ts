@@ -60,9 +60,10 @@ const UPGRADES = [
 
   CREATE TABLE project (
     id TEXT NOT NULL PRIMARY KEY CHECK (id NOT GLOB 'addr:*'), -- those are in private_project
-    name TEXT NOT NULL,
-    key_hash TEXT,            -- none where the first report had no key: then none matches
-    approval TEXT CHECK (approval IN ('admin', 'off')), -- off: an admin decided that none is needed
+    name TEXT,                -- as a member reported it, none while no member has
+    key_hash TEXT,            -- none: then no key is the right one
+    -- Whether joining needs an admin. None: nobody has said so yet. off: an admin decided that it does not.
+    approval TEXT CHECK (approval IN ('admin', 'off')),
     created INTEGER NOT NULL
   ) STRICT;
 
@@ -73,6 +74,8 @@ const UPGRADES = [
     key_hash TEXT,            -- of the key this person reported last
     name TEXT,                -- of the project, as this person reported it
     servers TEXT,
+    let_in INTEGER NOT NULL DEFAULT 0, -- 1: an admin let this person in, by name
+    says_approval INTEGER NOT NULL DEFAULT 0, -- 1: their last report said that joining needs the admin
     PRIMARY KEY (project, person)
   ) STRICT;
   CREATE INDEX member_person ON member (person);

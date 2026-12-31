@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest'
-import { maySee, visibleProjects } from '../../server/access.ts'
+import { mayManage, maySee, visibleProjects } from '../../server/access.ts'
 import type { Db } from '../../server/db.ts'
 import { resolveProject } from '../../server/projects.ts'
 import { addPerson, memoryDb } from '../helpers.ts'
@@ -75,4 +75,10 @@ test('visibleProjects are those where one is a member, and for an admin all with
   expect(of('member2')).toEqual([P])
   for (const name of ['pending1', 'removed1', 'stranger1', 'nobody']) expect(of(name), name).toEqual([])
   for (const status of [...STATUSES, 'stranger']) expect(of(`admin-${status}1`), status).toEqual([P, 'LAMP'])
+})
+
+test('mayManage is for admins, whatever they are in a project', () => {
+  const { db, people } = setUp()
+  for (const [name, id] of Object.entries(people)) expect(mayManage(db, id), name).toBe(name.startsWith('admin-'))
+  expect(mayManage(db, 'nobody')).toBe(false)
 })

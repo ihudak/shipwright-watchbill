@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
+import { maySee } from '../../server/access.ts'
 import type { Db } from '../../server/db.ts'
 import { applyReport } from '../../server/intake.ts'
-import { resolveProject } from '../../server/projects.ts'
+import { createKey } from '../../server/keys.ts'
+import { type ListedProject, resolveProject } from '../../server/projects.ts'
 import { hashToken } from '../../server/secrets.ts'
 import { addPerson, memoryDb, signedIn, startApp } from '../helpers.ts'
 
@@ -32,36 +34,32 @@ function setUp() {
 }
 
 describe('a project that nobody reported yet', () => {
-  test('exists from its first report, and who reports it is a member', () => {
-    const { db, ana, join } = setUp()
-    expect(join(ana, { key: K })).toBe('member')
-    expect(projectRow(db)).toMatchObject({ name: 'Orchard', key_hash: hashToken(K), approval: null, created: t0 })
-    expect(memberRow(db, ana)).toMatchObject({ status: 'member', key_hash: hashToken(K), name: 'Orchard' })
+  test.each([
+    [{ key: K }, 'member', null],
+    [{ key: K, approval: 'admin' }, 'pending', 'admin'],
+    [{}, 'pending', null], // without a key it proves nothing
+    [{ approval: 'admin' }, 'pending', 'admin'],
+  ] as const)('exists from its first report, %j, and who reports it is %s', (more, status, approval) => {
+    const { db, ana, admin, join } = setUp()
+    expect(join(ana, more)).toBe(status)
+    const hash = 'key' in more ? hashToken(K) : null
+    expect(projectRow(db)).toMatchObject({ key_hash: hash, approval, created: t0 })
+    expect(memberRow(db, ana)).toMatchObject({
+      status, key_hash: hash, name: 'Orchard', let_in: 0, says_approval: 'approval' in more ? 1 : 0,
+    })
+    expect(join(admin, { ...more, id: 'LAMP' })).toBe('member')
+    expect(projectRow(db, 'LAMP')).toMatchObject({ key_hash: hash, approval })
+    expect(memberRow(db, admin, 'LAMP')).toMatchObject({ status: 'member', let_in: 0 })
   })
 
-  test('with approval waits for an admin', () => {
-    const { db, admin, ana, join } = setUp()
-    expect(join(ana, { key: K, approval: 'admin' })).toBe('pending')
-    expect(projectRow(db)).toMatchObject({ key_hash: hashToken(K), approval: 'admin' })
-    expect(memberRow(db, ana)).toMatchObject({ status: 'pending' })
-    expect(join(admin, { key: K, approval: 'admin' })).toBe('member')
-  })
-
-  test('with approval takes in an admin who reports it', () => {
-    const { db, admin, ana, join } = setUp()
-    expect(join(admin, { key: K, approval: 'admin' })).toBe('member')
-    expect(projectRow(db)).toMatchObject({ approval: 'admin' })
-    expect(join(ana, { key: K, approval: 'admin' })).toBe('pending')
-  })
-
-  test('without a key lets nobody else in, with a key or without', () => {
+  test('without a key lets nobody in, with a key or without, but admins', () => {
     const { db, admin, ana, marko, join } = setUp()
-    expect(join(ana)).toBe('member')
-    expect(projectRow(db)!.key_hash).toBeNull()
-    expect(join(marko)).toBe('pending')
-    expect(join(marko, { key: K })).toBe('pending')
-    expect(join(admin, { key: K })).toBe('pending')
-    expect(join(ana)).toBe('member')
+    join(ana)
+    for (const more of [{}, { key: K }]) {
+      expect(join(ana, more)).toBe('pending')
+      expect(join(marko, more)).toBe('pending')
+      expect(join(admin, more)).toBe('member')
+    }
     expect(projectRow(db)!.key_hash).toBeNull()
   })
 })
@@ -73,14 +71,12 @@ describe('a project that is known', () => {
     expect(join(marko, { key: K })).toBe('member')
   })
 
-  test.each([[OTHER, hashToken(OTHER)], [undefined, null]])('lets who reports the key %s wait', (key, hash) => {
+  test.each([[OTHER, hashToken(OTHER)], [undefined, null]])('lets who reports the key %s wait, but not an admin', (key, hash) => {
     const { db, admin, ana, marko, join } = setUp()
     join(ana, { key: K })
-    // An admin too: the wrong key can mean that it is another repository.
-    for (const person of [marko, admin]) {
-      expect(join(person, { key })).toBe('pending')
-      expect(memberRow(db, person)).toMatchObject({ status: 'pending', key_hash: hash })
-    }
+    expect(join(marko, { key })).toBe('pending')
+    expect(join(admin, { key })).toBe('member')
+    for (const person of [marko, admin]) expect(memberRow(db, person)).toMatchObject({ key_hash: hash, let_in: 0 })
     expect(projectRow(db)!.key_hash).toBe(hashToken(K))
   })
 
@@ -110,29 +106,14 @@ describe('a project that is known', () => {
     expect(projectRow(db)!.key_hash).toBe(hashToken(K))
   })
 
-  test('does not take back who was removed', () => {
-    const { db, ana, marko, join } = setUp()
-    join(ana, { key: K })
-    join(marko, { key: K })
-    setStatus(db, marko, 'removed')
-    expect(join(marko, { key: K })).toBe('removed')
-    expect(memberRow(db, marko)!.status).toBe('removed')
-  })
-
-  test('gets no approval by a report, not even an admin\'s', () => {
-    const { db, admin, ana, join } = setUp()
-    join(ana, { key: K })
-    join(ana, { key: K, approval: 'admin' })
-    join(admin, { key: K, approval: 'admin' })
-    expect(projectRow(db)!.approval).toBeNull()
-    expect(memberRow(db, ana)!.status).toBe('member')
-  })
-
-  test('lets who reports that joining needs the admin wait, and does not change', () => {
-    const { db, ana, marko, join } = setUp()
-    join(ana, { key: K })
-    expect(join(marko, { key: K, approval: 'admin' })).toBe('pending')
-    expect(projectRow(db)!.approval).toBeNull()
+  test('does not take back who was removed, not even an admin', () => {
+    const { db, admin, ana, marko, join } = setUp()
+    for (const person of [ana, marko, admin]) join(person, { key: K })
+    for (const person of [marko, admin]) {
+      setStatus(db, person, 'removed')
+      expect(join(person, { key: K })).toBe('removed')
+      expect(memberRow(db, person)!.status).toBe('removed')
+    }
   })
 
   test('has the name that a member reported last', () => {
@@ -149,6 +130,12 @@ describe('a project that is known', () => {
     expect(projectRow(db)!.name).toBe('Old Orchard')
   })
 
+  test('has no name as long as nobody who reported it is a member', () => {
+    const { db, ana, join } = setUp()
+    join(ana)
+    expect(projectRow(db)!.name).toBeNull()
+  })
+
   test('keeps the servers of each person, also when a check says nothing of them', () => {
     const { db, ana, marko, join } = setUp()
     join(ana, { key: K, servers: ['https://ana.example.com'] })
@@ -159,6 +146,85 @@ describe('a project that is known', () => {
     join(ana, { key: K, servers: [] })
     expect(memberRow(db, ana)!.servers).toBe('[]')
   })
+})
+
+describe('the first report with the right key that says that joining needs the admin', () => {
+  const statuses = (db: Db, people: string[]) => people.map(person => memberRow(db, person)?.status)
+
+  function team() {
+    const { db, admin, ana, marko, join } = setUp()
+    const [letIn, removed] = ['LetIn', 'Removed'].map(name => addPerson(db, name)) as [string, string]
+    for (const person of [ana, marko, admin, letIn, removed]) join(person, { key: K })
+    db.prepare('UPDATE member SET let_in = 1 WHERE person = ?').run(letIn)
+    setStatus(db, removed, 'removed')
+    return { db, join, ana, marko, people: [ana, marko, admin, letIn, removed] }
+  }
+  const BEFORE = ['member', 'member', 'member', 'member', 'removed']
+  const AFTER = ['pending', 'pending', 'member', 'member', 'removed']
+
+  test('lets all wait whom no admin let in, but admins', () => {
+    for (const reporter of [0, 1, 2, 3, 4]) {
+      const { db, join, people } = team()
+      expect(join(people[reporter]!, { key: K, approval: 'admin' })).toBe(AFTER[reporter])
+      expect(projectRow(db)!.approval).toBe('admin')
+      expect(statuses(db, people)).toEqual(AFTER)
+    }
+  })
+
+  test('lets a new person wait too', () => {
+    const { db, join, people } = team()
+    const guest = addPerson(db, 'Guest')
+    expect(join(guest, { key: K, approval: 'admin' })).toBe('pending')
+    expect(statuses(db, people)).toEqual(AFTER)
+  })
+
+  test.each([OTHER, undefined])('changes nothing with the key %s', (key) => {
+    const { db, join, people, ana } = team()
+    expect(join(ana, { key, approval: 'admin' })).toBe('member')
+    expect(projectRow(db)!.approval).toBeNull()
+    expect(statuses(db, people)).toEqual(BEFORE)
+  })
+
+  test.each(['admin', 'off'])('changes nothing once an admin decided: %s', (approval) => {
+    const { db, join, people, ana } = team()
+    db.prepare('UPDATE project SET approval = ?').run(approval)
+    expect(join(ana, { key: K, approval: 'admin' })).toBe('member')
+    expect(projectRow(db)!.approval).toBe(approval)
+    expect(statuses(db, people)).toEqual(BEFORE)
+  })
+
+  test('takes the name away that only somebody who now waits had reported', () => {
+    const { db, join, ana, marko, people } = team()
+    join(people[3]!, { key: K, name: 'Orchard of who was let in' })
+    join(ana, { key: K, name: 'Ana\'s name' })
+    join(marko, { key: K, approval: 'admin' })
+    expect(projectRow(db)!.name).toBe('Orchard') // the server's admin reported this one first
+  })
+})
+
+test('one person is in at most 300 projects', async () => {
+  const { app, db } = await startApp({ now: () => t0 })
+  const admin = signedIn(app, { name: 'Admin', admin: true })
+  const [ana, marko] = [addPerson(db, 'Ana'), addPerson(db, 'Marko')]
+  const some = (from: number, n: number) =>
+    Array.from({ length: n }, (_, i) => ({ id: `p${from + i}`, name: 'Orchard', key: K }))
+  const send = (person: string, seq: number, projects: Report['projects']) => applyReport(db, person,
+    { v: 1, reporter: { id: 'r1', seq, version: '0.1.0', scope: 'everything' }, projects, sessions: [], ended: [] }, t0)
+  for (const n of [0, 1, 2]) send(ana, n + 1, some(n * 100, 100))
+  const MOST = { statusCode: 400, message: 'One person can be in at most 300 projects' }
+  expect(() => send(ana, 4, [...some(0, 1).map(p => ({ ...p, name: 'New' })), ...some(300, 1)]))
+    .toThrow(expect.objectContaining(MOST))
+  expect([count(db, 'member'), count(db, 'project')]).toEqual([300, 300])
+  expect(projectRow(db, 'p0')!.name).toBe('Orchard')
+  // Those that are known go on, private ones do not count, and another person has their own.
+  expect(send(ana, 4, [...some(0, 99), { id: X, name: 'notes' }]).projects).toHaveLength(100)
+  expect(send(marko, 1, some(300, 1)).projects).toEqual([{ id: 'p300', status: 'member' }])
+
+  const res = await app.inject({
+    method: 'PUT', url: `/api/v1/projects/p300/people/${ana}`, payload: { status: 'member' }, headers: { cookie: admin.cookie },
+  })
+  expect([res.statusCode, res.json()]).toEqual([400, { error: MOST.message }])
+  expect(memberRow(db, ana, 'p300')).toBeUndefined()
 })
 
 describe('a project without an identity', () => {
@@ -291,44 +357,80 @@ describe('the routes', () => {
   })
 
   test('show an admin every project with an identity, and no key and no server of another', async () => {
-    const { app, admin, ana, marko, guest, list, join } = await server()
+    const { app, admin, ana, marko, guest, as, list, join } = await server()
     join(ana, { key: K, servers: ['https://ana.example.com'] })
     join(marko, { key: OTHER, name: 'Marko\'s name' })
+    await as('PUT', url(P, guest.id), { status: 'member' })
     join(guest, { id: 'LAMP', name: 'Lantern', approval: 'admin' })
     join(guest, { id: X, name: 'guest-notes' })
     join(admin, { id: X, name: 'admin-notes' })
     expect(await list(admin)).toEqual([
       { id: X, name: 'admin-notes', status: 'member', servers: [] },
       { id: 'LAMP', name: 'Lantern', status: null, servers: [], approval: 'admin',
-        people: [{ id: guest.id, name: 'Guest', status: 'pending', keyMatches: false }] },
+        people: [{ id: guest.id, name: 'Guest', status: 'pending', keyMatches: false, letIn: false, reportedName: 'Lantern' }] },
       { id: P, name: 'Orchard', status: null, servers: [], approval: null,
         people: [
-          { id: ana.id, name: 'Ana', status: 'member', keyMatches: true },
-          { id: marko.id, name: 'Marko', status: 'pending', keyMatches: false },
+          { id: ana.id, name: 'Ana', status: 'member', keyMatches: true, letIn: false, reportedName: 'Orchard' },
+          { id: guest.id, name: 'Guest', status: 'member', keyMatches: false, letIn: true, reportedName: null },
+          { id: marko.id, name: 'Marko', status: 'pending', keyMatches: false, letIn: false, reportedName: 'Marko\'s name' },
         ] },
     ])
     const { body } = await app.inject({ url: LIST, headers: { cookie: admin.cookie } })
-    for (const secret of [K, OTHER, hashToken(K), hashToken(OTHER), 'ana.example.com', 'guest-notes', 'Marko\'s name'])
+    for (const secret of [K, OTHER, hashToken(K), hashToken(OTHER), 'ana.example.com', 'guest-notes'])
       expect(body).not.toContain(secret)
   })
 
-  test('let an admin who waits see the project, with the status that is theirs', async () => {
-    const { admin, ana, list, join } = await server()
-    join(ana, { key: K, name: 'Orchard' })
-    join(admin, { key: OTHER, name: 'Admin\'s name', servers: ['https://admin.example.com'] })
-    expect(await list(admin)).toMatchObject([
-      { id: P, name: 'Orchard', status: 'pending', servers: ['https://admin.example.com'], approval: null },
-    ])
+  test('show who waits to no member, and their name for the project neither', async () => {
+    const { app, ana, marko, guest, as, list, join } = await server()
+    join(marko, { name: 'Marko\'s name' })
+    await as('PUT', url(P, guest.id), { status: 'member' })
+    // Guest is in, but nobody who is in has told a name yet.
+    expect(await list(guest)).toEqual([])
+    await as('PUT', url(P, marko.id), { status: 'removed' })
+    expect(await list(guest)).toEqual([])
+    join(ana, { name: 'Orchard' })
+    expect(await as('PUT', url(P, ana.id), { status: 'member' })).toEqual(OK)
+    const { body } = await app.inject({ url: LIST, headers: { cookie: guest.cookie } })
+    expect(JSON.parse(body)).toEqual([{ id: P, name: 'Orchard', status: 'member', servers: [] }])
+  })
+
+  test('name a project after who is let in, unless a member has named it', async () => {
+    const { db, ana, marko, guest, as, join } = await server()
+    join(ana, { key: K, name: 'Ana\'s name' })
+    join(marko, { key: OTHER, name: 'Marko\'s name' })
+    join(guest, { key: OTHER, name: 'Guest\'s name' })
+    const other = { id: addPerson(db, 'Other') }
+    join(other, { key: K, name: 'The newest name' })
+    await as('PUT', url(P, marko.id), { status: 'member' })
+    expect(projectRow(db)!.name).toBe('The newest name')
+    await as('PATCH', url(P), { acceptKeyOf: guest.id })
+    expect(projectRow(db)!.name).toBe('The newest name')
+    // A name goes with the last member who reported it.
+    await as('PUT', url(P, other.id), { status: 'removed' })
+    expect(projectRow(db)!.name).toBe('Ana\'s name')
+    await as('PUT', url(P, ana.id), { status: 'removed' })
+    expect(projectRow(db)!.name).toBe('Marko\'s name')
+    for (const who of [marko, guest]) await as('PUT', url(P, who.id), { status: 'removed' })
+    expect(projectRow(db)!.name).toBeNull()
+
+    join(marko, { id: 'LAMP', name: 'Marko\'s lantern' })
+    join(guest, { id: 'LAMP', key: K, name: 'Guest\'s lantern' })
+    await as('PATCH', url('LAMP'), { acceptKeyOf: guest.id })
+    expect(projectRow(db, 'LAMP')!.name).toBe('Guest\'s lantern')
   })
 
   test('let an admin let people in, remove them, and let them back in', async () => {
-    const { db, ana, marko, guest, as, list, join, status } = await server()
+    const { db, ana, marko, guest, as, list, join } = await server()
     join(ana, { key: K })
     join(marko, { key: OTHER })
     expect(await as('PUT', url(P, marko.id), { status: 'member' })).toEqual(OK)
-    expect(status(marko)).toBe('member')
+    expect(memberRow(db, marko.id)).toMatchObject({ status: 'member', let_in: 1 })
     expect(projectRow(db)!.key_hash).toBe(hashToken(K))
+    // A report keeps what the admin decided.
+    expect(join(marko, { key: OTHER })).toBe('member')
+    expect(memberRow(db, marko.id)!.let_in).toBe(1)
     expect(await as('PUT', url(P, marko.id), { status: 'removed' })).toEqual(OK)
+    expect(memberRow(db, marko.id)).toMatchObject({ status: 'removed', let_in: 0 })
     expect(join(marko, { key: K })).toBe('removed')
     expect(await as('PUT', url(P, marko.id), { status: 'member' })).toEqual(OK)
     expect(join(marko, { key: K })).toBe('member')
@@ -361,14 +463,16 @@ describe('the routes', () => {
   })
 
   test('accept the key of who waits, which lets in all who wait with the same', async () => {
-    const { db, ana, marko, guest, admin, as, join, status } = await server()
+    const { db, ana, marko, guest, as, join, status } = await server()
+    const other = { id: addPerson(db, 'Other') }
     join(ana, { key: K })
     join(marko, { key: OTHER })
     join(guest, { key: OTHER })
-    join(admin, { key: 'wbp_third' })
+    join(other, { key: 'wbp_third', approval: 'admin' }) // what is said with another key does not count
     expect(await as('PATCH', url(P), { acceptKeyOf: marko.id })).toEqual(OK)
     expect(projectRow(db)).toMatchObject({ key_hash: hashToken(OTHER), approval: null })
-    expect([ana, marko, guest, admin].map(status)).toEqual(['member', 'member', 'member', 'pending'])
+    expect([ana, marko, guest, other].map(status)).toEqual(['member', 'member', 'member', 'pending'])
+    expect([ana, marko, guest].map(who => memberRow(db, who.id)!.let_in)).toEqual([0, 1, 0])
   })
 
   test('accept the new key of a member', async () => {
@@ -378,6 +482,7 @@ describe('the routes', () => {
     join(ana, { key: OTHER })
     expect(await as('PATCH', url(P), { acceptKeyOf: ana.id })).toEqual(OK)
     expect(projectRow(db)!.key_hash).toBe(hashToken(OTHER))
+    expect(memberRow(db, ana.id)).toMatchObject({ status: 'member', let_in: 1 })
     expect(status(marko)).toBe('member')
     expect(join(guest, { key: OTHER })).toBe('member')
   })
@@ -393,6 +498,29 @@ describe('the routes', () => {
     expect(await as('PATCH', url(P), { approval: null, acceptKeyOf: ana.id })).toEqual(OK)
     expect([ana, marko, guest].map(status)).toEqual(['member', 'member', 'removed'])
   })
+
+  test.each(['who is accepted', 'who waits', 'who was removed', 'a member'])(
+    'accept the key of one person only, and let the others wait, where %s said with it that joining needs the admin',
+    async (who) => {
+      const { db, admin, ana, marko, guest, as, join, status } = await server()
+      const letIn = { id: addPerson(db, 'LetIn') }
+      const eve = { id: addPerson(db, 'Eve') }
+      const says = (name: string) => ({ key: OTHER, ...(name === who && { approval: 'admin' as const }) })
+      for (const person of [ana, eve, admin]) join(person, { key: K })
+      await as('PUT', url(P, letIn.id), { status: 'member' })
+      join(ana, says('a member'))
+      join(marko, says('who is accepted'))
+      join(guest, says('who waits'))
+      await as('PUT', url(P, eve.id), { status: 'removed' })
+      join(eve, says('who was removed'))
+      expect(projectRow(db)!.approval).toBeNull()
+
+      expect(await as('PATCH', url(P), { acceptKeyOf: marko.id })).toEqual(OK)
+      expect(projectRow(db)).toMatchObject({ key_hash: hashToken(OTHER), approval: 'admin' })
+      expect([marko, ana, guest, eve, admin, letIn].map(status))
+        .toEqual(['member', 'pending', 'pending', 'removed', 'member', 'member'])
+      expect(memberRow(db, marko.id)!.let_in).toBe(1)
+    })
 
   test('refuse to accept a key that is not there, and then change nothing', async () => {
     const { db, ana, marko, guest, as, join, status } = await server()
@@ -422,21 +550,63 @@ describe('the routes', () => {
     expect((await as('PATCH', url(P), { approval: 'off' }))[0]).toBe(400)
   })
 
-  test('let an admin forget a project: its sessions have none, and the next report starts it anew', async () => {
-    const { db, ana, marko, as, join, status } = await server()
-    join(ana, { key: K })
-    join(marko, { key: OTHER })
+  test('let an admin forget a project, of which only a stone stays', async () => {
+    const { db, admin, ana, marko, guest, as, list, join, status } = await server()
+    join(ana, { key: K, servers: ['https://ana.example.com'] })
+    join(marko, { key: OTHER, name: 'Marko\'s name' })
+    join(guest, { key: K, approval: undefined, name: 'Guest\'s name', servers: ['https://guest.example.com'] })
+    await as('PUT', url(P, guest.id), { status: 'removed' })
     const put = db.prepare(`INSERT INTO session (id, person, reporter, project, state, since, started, body_json)
       VALUES (?, ?, 'r1', ?, 'working', 0, 0, '{}')`)
-    put.run('a', ana.id, P)
-    put.run('b', marko.id, P)
-    put.run('c', ana.id, 'LAMP')
+    for (const [id, who, project] of [['a', ana, P], ['b', marko, P], ['c', guest, P], ['d', ana, 'LAMP']] as const)
+      put.run(id, who.id, project)
     expect(await as('DELETE', url(P))).toEqual(OK)
     expect(db.prepare('SELECT id, project FROM session ORDER BY id').all().map(r => [r.id, r.project]))
-      .toEqual([['a', null], ['b', null], ['c', 'LAMP']])
-    expect([count(db, 'project'), count(db, 'member')]).toEqual([0, 0])
-    expect(join(marko, { key: OTHER })).toBe('member')
-    expect(status(ana)).toBeUndefined()
+      .toEqual([['a', null], ['b', null], ['c', null], ['d', 'LAMP']])
+    expect(projectRow(db)).toMatchObject({ name: null, key_hash: null, approval: 'admin' })
+    expect(db.prepare('SELECT * FROM member').all().map(r => ({ ...r }))).toEqual([{
+      project: P, person: guest.id, status: 'removed', key_hash: null, name: null, servers: null, let_in: 0, says_approval: 0,
+    }])
+
+    // It is in nobody's list, and there is nothing to be done with it.
+    for (const who of [admin, ana, marko, guest]) expect(await list(who)).toEqual([])
+    const GONE = [404, { error: 'This project is not there' }]
+    expect(await as('DELETE', url(P))).toEqual(GONE)
+    expect(await as('PATCH', url(P), { approval: null })).toEqual(GONE)
+    expect(await as('PUT', url(P, guest.id), { status: 'member' })).toEqual(GONE)
+
+    // Until somebody reports it: with the key that it had they wait, and who was removed stays so.
+    expect(join(guest, { key: K, name: 'Guest\'s name' })).toBe('removed')
+    expect(join(marko, { key: K, name: 'Marko\'s name' })).toBe('pending')
+    expect(join(ana, { key: K, name: 'Orchard' })).toBe('pending')
+    expect(await list(marko)).toEqual([{ id: P, name: 'Marko\'s name', status: 'pending', servers: [] }])
+    expect(await list(guest)).toEqual([{ id: P, name: 'Guest\'s name', status: 'removed', servers: [] }])
+    expect(await list(admin)).toMatchObject([{ id: P, name: 'Marko\'s name', approval: 'admin', status: null }])
+    expect(await as('PATCH', url(P), { acceptKeyOf: ana.id })).toEqual(OK)
+    expect(projectRow(db)).toMatchObject({ name: 'Orchard', key_hash: hashToken(K), approval: 'admin' })
+    expect([ana, marko, guest].map(status)).toEqual(['member', 'pending', 'removed'])
+  })
+
+  test('show an admin a forgotten project that only somebody who was removed reports', async () => {
+    const { admin, ana, as, list, join } = await server()
+    join(ana, { key: K })
+    await as('PUT', url(P, ana.id), { status: 'removed' })
+    await as('DELETE', url(P))
+    expect(await list(admin)).toEqual([])
+    join(ana, { key: K, name: 'Ana\'s name' })
+    expect(await list(admin)).toMatchObject([{ id: P, name: 'Ana\'s name', people: [{ status: 'removed' }] }])
+    // So they can be let back in.
+    expect(await as('PUT', url(P, ana.id), { status: 'member' })).toEqual(OK)
+    expect(await list(ana)).toMatchObject([{ id: P, name: 'Ana\'s name', status: 'member' }])
+  })
+
+  test('let an admin who reports a forgotten project be a member', async () => {
+    const { db, admin, ana, as, join } = await server()
+    join(ana, { key: K })
+    await as('DELETE', url(P))
+    expect(join(admin, { key: K })).toBe('member')
+    expect(projectRow(db)).toMatchObject({ name: 'Orchard', key_hash: null, approval: 'admin' })
+    expect(join(ana, { key: K })).toBe('pending')
   })
 
   test('answer an admin alike for a project that is not there and for a private one', async () => {
@@ -477,6 +647,130 @@ describe('the routes', () => {
     expect(await as('PATCH', url(id), { approval: 'admin' })).toEqual(OK)
     expect(projectRow(db, id)!.approval).toBe('admin')
     expect(await as('DELETE', url(id))).toEqual(OK)
-    expect(count(db, 'project')).toBe(0)
+    expect(projectRow(db, id)).toMatchObject({ name: null, key_hash: null })
+  })
+})
+
+describe('stories, through the reports and the routes', () => {
+  type Name = 'Ana' | 'Marko' | 'Eve' | 'Admin'
+  const K1 = 'wbp_one'
+  const K2 = 'wbp_two'
+
+  async function story() {
+    const { app, db } = await startApp({ now: () => t0 })
+    const who = {
+      Ana: signedIn(app, 'Ana'), Marko: signedIn(app, 'Marko'), Eve: signedIn(app, 'Eve'),
+      Admin: signedIn(app, { name: 'Admin', admin: true }),
+    }
+    const names = Object.keys(who) as Name[]
+    const nameOf = (id: unknown) => names.find(name => who[name].id === id)
+    const keys = Object.fromEntries(names.map(name => [name, createKey(db, who[name].id, 'workstation', t0).key]))
+    let seq = 0
+
+    // One report with one session of the project. Returns the person's status.
+    const reports = async (name: Name, key: string, word?: 'says approval') => {
+      const payload: Report = {
+        v: 1, reporter: { id: '4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b', seq: ++seq, version: '0.1.0', scope: 'work' },
+        projects: [ref({ name: `${name}'s name`, key, ...(word && { approval: 'admin' }) })],
+        sessions: [{ id: 'a', kind: 'interactive', state: 'working', since: at, startedAt: at, summary: 'notes', project: P }],
+        ended: [],
+      }
+      const res = await app.inject({
+        method: 'POST', url: '/api/v1/report', payload, headers: { authorization: `Bearer ${keys[name]}` },
+      })
+      expect(res.statusCode).toBe(200)
+      return res.json().projects[0].status
+    }
+    const as = async (name: Name, method: 'GET' | 'PUT' | 'PATCH' | 'DELETE', path = '', payload?: object) => {
+      const res = await app.inject({
+        method, url: `/api/v1/projects${path}`, payload, headers: { cookie: who[name].cookie },
+      })
+      expect(res.statusCode).toBe(200)
+      return res.json()
+    }
+    const admin = {
+      put: (name: Name, status: string) => as('Admin', 'PUT', `/${P}/people/${who[name].id}`, { status }),
+      accept: (name: Name) => as('Admin', 'PATCH', `/${P}`, { acceptKeyOf: who[name].id }),
+      forget: () => as('Admin', 'DELETE', `/${P}`),
+      // Who is in the project, and how: 'Ana member'.
+      people: async () => (await as('Admin', 'GET')).flatMap((p: ListedProject) => p.people!.map(x => `${x.name} ${x.status}`)),
+    }
+    // Who sees whose session, as the sessions are now: 'Ana > Marko'.
+    const sight = () => db.prepare('SELECT person, project FROM session').all()
+      .flatMap(row => names
+        .filter(name => maySee(db, who[name].id, row as { person: string; project: string | null }) === 'work')
+        .map(name => `${name} > ${nameOf(row.person)}`)).sort()
+    const listOf = (name: Name) => as(name, 'GET')
+    return { reports, admin, sight, listOf }
+  }
+  const eveOnly = (status: string) => [{ id: P, name: 'Eve\'s name', status, servers: [] }]
+
+  test('an outsider reads a public key, and reports first without the word', async () => {
+    const { reports, admin, sight, listOf } = await story()
+    expect(await reports('Eve', K)).toBe('member')
+    expect(sight()).toEqual(['Admin > Eve'])
+    expect(await reports('Ana', K, 'says approval')).toBe('pending')
+    expect(sight()).toEqual([])
+    expect(await admin.people()).toEqual(['Ana pending', 'Eve pending'])
+    expect(await reports('Eve', K)).toBe('pending')
+    expect(sight()).toEqual([])
+    await admin.put('Ana', 'member')
+    expect(sight()).toEqual(['Admin > Ana'])
+    expect(await reports('Ana', K, 'says approval')).toBe('member')
+    expect(await reports('Eve', K)).toBe('pending')
+    expect(sight()).toEqual(['Admin > Ana'])
+    expect(await listOf('Eve')).toEqual(eveOnly('pending'))
+    expect(await listOf('Ana')).toEqual([{ id: P, name: 'Ana\'s name', status: 'member', servers: [] }])
+  })
+
+  test('a repository turns public with a new key', async () => {
+    const { reports, admin, sight, listOf } = await story()
+    expect(await reports('Ana', K1)).toBe('member')
+    expect(await reports('Marko', K2, 'says approval')).toBe('pending')
+    expect(await reports('Eve', K2, 'says approval')).toBe('pending')
+    expect(sight()).toEqual(['Admin > Ana'])
+    await admin.accept('Marko')
+    expect(await admin.people()).toEqual(['Ana pending', 'Eve pending', 'Marko member'])
+    expect(sight()).toEqual(['Admin > Marko'])
+    expect(await reports('Eve', K2)).toBe('pending')
+    expect(await reports('Ana', K2, 'says approval')).toBe('pending')
+    expect(await reports('Marko', K2, 'says approval')).toBe('member')
+    expect(sight()).toEqual(['Admin > Marko'])
+    await admin.put('Ana', 'member')
+    expect(sight()).toEqual(['Admin > Ana', 'Admin > Marko', 'Ana > Marko', 'Marko > Ana'])
+    expect(await listOf('Eve')).toEqual(eveOnly('pending'))
+  })
+
+  test('somebody who was removed reports the project after it was forgotten', async () => {
+    const { reports, admin, sight, listOf } = await story()
+    await reports('Ana', K)
+    expect(await reports('Eve', K)).toBe('member')
+    expect(sight()).toEqual(['Admin > Ana', 'Admin > Eve', 'Ana > Eve', 'Eve > Ana'])
+    await admin.put('Eve', 'removed')
+    expect(sight()).toEqual(['Admin > Ana'])
+    await admin.forget()
+    expect(sight()).toEqual([])
+    expect(await reports('Eve', K)).toBe('removed')
+    expect(sight()).toEqual([])
+    expect(await reports('Ana', K)).toBe('pending')
+    expect(sight()).toEqual([])
+    await admin.put('Ana', 'member')
+    expect(sight()).toEqual(['Admin > Ana'])
+    expect(await reports('Eve', K)).toBe('removed')
+    expect(sight()).toEqual(['Admin > Ana'])
+    expect(await listOf('Eve')).toEqual(eveOnly('removed'))
+  })
+
+  test('a private repository, where nobody says the word, asks no admin', async () => {
+    const { reports, admin, sight } = await story()
+    const both = ['Admin > Ana', 'Admin > Marko', 'Ana > Marko', 'Marko > Ana']
+    expect(await reports('Ana', K1)).toBe('member')
+    expect(await reports('Marko', K1)).toBe('member')
+    expect(sight()).toEqual(both)
+    expect(await reports('Ana', K2)).toBe('member')
+    expect(sight()).toEqual(both)
+    expect(await reports('Marko', K2)).toBe('member')
+    expect(sight()).toEqual(both)
+    expect(await admin.people()).toEqual(['Ana member', 'Marko member'])
   })
 })
