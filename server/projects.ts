@@ -3,7 +3,6 @@ import { type CheckedProject, isPrivate, type ProjectStatus } from '../contract/
 import { mayManage, visibleProjects } from './access.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { personById } from './people.ts'
 import { hashToken } from './secrets.ts'
 
 const MOST_PROJECTS = 300 // of one person, private ones not counted
@@ -70,6 +69,17 @@ function requireApproval(db: Db, id: string): void {
   db.prepare(`UPDATE member SET status = 'pending' WHERE project = ? AND status = 'member' AND let_in = 0
     AND person NOT IN (SELECT id FROM person WHERE admin = 1)`).run(id)
   settleName(db, id)
+}
+
+// For a person who is no admin of the server any more. Where only that role made them a member, they
+// wait like anybody: where joining needs an admin, or their key is not the project's. It opens no
+// transaction: the caller has one.
+export function endMembershipsByRole(db: Db, person: string): void {
+  const ended = db.prepare(`UPDATE member SET status = 'pending'
+    WHERE person = ? AND status = 'member' AND let_in = 0 AND EXISTS (SELECT 1 FROM project p WHERE p.id = member.project
+      AND (p.approval = 'admin' OR member.key_hash IS NULL OR member.key_hash IS NOT p.key_hash))
+    RETURNING project`).all(person)
+  for (const { project } of ended) settleName(db, project as string)
 }
 
 // After members came or went. The project keeps its name while a member calls it so. Else it has the
@@ -161,7 +171,7 @@ const NOT_IN_IT = 'This person is not in this project'
 export function setStatus(db: Db, id: string, person: string, status: 'member' | 'removed'): void {
   tx(db, () => {
     refuseUnknown(db, id)
-    if (!personById(db, person)) throw new HttpError(404, 'This person is not there')
+    if (!db.prepare('SELECT 1 FROM person WHERE id = ?').get(person)) throw new HttpError(404, 'This person is not there')
     const before = statusIn(db, id, person)
     if (!before && status === 'removed') throw new HttpError(404, NOT_IN_IT)
     if (!before) refuseTooMany(db, person)

@@ -640,6 +640,60 @@ describe('the routes', () => {
     expect(projectRow(db)!.key_hash).toBe(hashToken(K))
   })
 
+  test('let who loses the role of admin stay only where the key or an admin let them in', async () => {
+    const { app, db, admin, ana, marko, guest, as, list, join } = await server()
+    for (const who of [marko, guest]) db.prepare('UPDATE person SET admin = 1 WHERE id = ?').run(who.id)
+    const says = { approval: 'admin' } as const
+    // What Ana reports first, what the two admins report, and what Marko is without the role.
+    const projects: Record<string, [Partial<Ref>, Partial<Ref>, string]> = {
+      fits: [{ key: K }, { key: K }, 'member'],
+      wrong: [{ key: K }, { key: OTHER }, 'pending'],
+      none: [{ key: K }, {}, 'pending'],
+      'none-on-either-side': [{}, {}, 'pending'],
+      approval: [{ key: K, ...says }, { key: K, ...says }, 'pending'],
+      'let-in': [{ key: K, ...says }, { key: OTHER }, 'member'],
+      removed: [{ key: K }, { key: OTHER }, 'removed'],
+    }
+    const ids = Object.keys(projects)
+    for (const id of ids) {
+      const [first, second] = projects[id]!
+      join(ana, { id, ...first })
+      await as('PUT', url(id, ana.id), { status: 'member' })
+      for (const who of [marko, guest]) expect(join(who, { id, ...second, name: `${id} of an admin` })).toBe('member')
+    }
+    await as('PUT', url('let-in', marko.id), { status: 'member' })
+    await as('PUT', url('removed', marko.id), { status: 'removed' })
+    const statuses = (who: { id: string }) => ids.map(id => memberRow(db, who.id, id)!.status)
+    const before = [ana, guest].map(statuses)
+
+    expect(await as('PATCH', `/api/v1/people/${marko.id}`, { admin: false })).toEqual(OK)
+    expect(statuses(marko)).toEqual(ids.map(id => projects[id]![2]))
+    expect([ana, guest].map(statuses)).toEqual(before)
+    for (const id of ids) {
+      const sees = projects[id]![2] === 'member' ? 'work' : 'none'
+      expect(maySee(db, marko.id, { person: ana.id, project: id }), id).toBe(sees)
+      expect(maySee(db, ana.id, { person: marko.id, project: id }), id).toBe(sees)
+      expect(maySee(db, admin.id, { person: marko.id, project: id }), id).toBe(sees)
+    }
+    // Their next report changes nothing about it.
+    for (const id of ids) expect(join(marko, { id, ...projects[id]![1], name: `${id} of Marko` })).toBe(projects[id]![2])
+    expect((await list(marko)).find((p: ListedProject) => p.id === 'wrong'))
+      .toEqual({ id: 'wrong', name: 'wrong of Marko', status: 'pending', servers: [] })
+  })
+
+  test('take the name away that only the former admin had reported', async () => {
+    const { db, ana, marko, as, join } = await server()
+    db.prepare('UPDATE person SET admin = 1 WHERE id = ?').run(marko.id)
+    join(ana, { key: K })
+    join(marko, { key: OTHER, name: 'Marko\'s name' })
+    expect(projectRow(db)!.name).toBe('Marko\'s name')
+    // Who gets the role that they have loses nothing.
+    await as('PATCH', `/api/v1/people/${marko.id}`, { admin: true })
+    expect(memberRow(db, marko.id)!.status).toBe('member')
+    await as('PATCH', `/api/v1/people/${marko.id}`, { admin: false })
+    expect(projectRow(db)!.name).toBe('Orchard')
+  })
+
   test('take every id that the contract allows', async () => {
     const { db, ana, as, join } = await server()
     const id = `a/b?c%2F#${'x'.repeat(291)}`
