@@ -282,7 +282,7 @@ describe('me', () => {
   test('without a sign-in, or without the right, the body is not looked at', async () => {
     const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com' })
     const app = buildApp({ db: memoryDb(), config, log: () => {} })
-    app.post('/admin', { onRequest: adminOnly, schema: { body: { type: 'object', required: ['a'] } } }, () => 'in')
+    app.post('/admin', { ...adminOnly, schema: { body: { type: 'object', required: ['a'] } } }, () => 'in')
     const send = (method: 'PUT' | 'POST', url: string, payload: string, cookie = '') =>
       app.inject({ method, url, payload, headers: { cookie, 'content-type': 'application/json' } })
     const marko = signedIn(app, 'Marko')

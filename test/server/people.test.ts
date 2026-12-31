@@ -1,6 +1,9 @@
 import { execFile } from 'node:child_process'
 import { scrypt } from 'node:crypto'
+import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
+import { type IncomingMessage, request } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
@@ -129,7 +132,21 @@ describe('an invitation', () => {
     const { db, invite, accept } = await team()
     const token = await invite()
     insertPerson(db, { email: 'marko@example.com', name: 'Marko', admin: false, password: null }, 0)
+    vi.mocked(scrypt).mockClear()
     expect((await accept(token)).statusCode).toBe(409)
+    expect(scrypt).not.toHaveBeenCalled() // refused before the cost of a hash
+  })
+
+  test('gives 409 when its address got a person while the password was hashed', async () => {
+    const { app, db, invite, accept } = await team()
+    const token = await invite()
+    const real = (await vi.importActual<typeof import('node:crypto')>('node:crypto')).scrypt as Function
+    vi.mocked(scrypt).mockImplementationOnce(((...args: unknown[]) => {
+      insertPerson(db, { email: 'marko@example.com', name: 'Marko', admin: false, password: null }, 0)
+      real(...args)
+    }) as typeof scrypt)
+    expect((await accept(token)).statusCode).toBe(409)
+    expect(count(app, 'person')).toBe(2)
   })
 
   test('to the same address replaces the one before', async () => {
@@ -155,8 +172,9 @@ describe('an invitation', () => {
 
   test('the 11th try at accepting within a minute gives 429', async () => {
     const { accept } = await team()
-    for (let i = 0; i < 10; i++) expect((await accept('unknown')).statusCode).toBe(410)
-    expect((await accept('unknown')).statusCode).toBe(429)
+    // Another token each time: the tries are counted by who asks, not by the link.
+    for (let i = 0; i < 10; i++) expect((await accept(`unknown-${i}`)).statusCode).toBe(410)
+    expect((await accept('unknown-10')).statusCode).toBe(429)
   })
 })
 
@@ -308,6 +326,60 @@ describe('admins', () => {
     for (const res of [
       await as('DELETE', `/api/v1/people/${marko.id}`), await as('PATCH', `/api/v1/people/${marko.id}`, { admin: true }),
     ]) expect(answer(res)).toEqual([404, { error: 'This person is not there' }])
+  })
+
+  test.each([
+    ['lost the role', 'PATCH', { admin: false }],
+    ['was removed', 'DELETE', undefined],
+  ] as const)('a reset link for another admin ends when its maker %s', async (_what, method, payload) => {
+    const { app, ana, as, open } = await team()
+    const marko = signedIn(app, { name: 'Marko', admin: true })
+    const made = await send(app, marko.cookie, 'POST', `/api/v1/people/${ana.id}/reset`)
+    const token = made.json().link.split('/').at(-1)
+    expect((await open(token)).statusCode).toBe(200)
+    expect((await as(method, `/api/v1/people/${marko.id}`, payload)).statusCode).toBe(200)
+    expect(answer(await open(token))).toEqual(GONE)
+  })
+
+  test('removing somebody who is no admin leaves the reset links of others', async () => {
+    const { app, ana, as, reset, open } = await team()
+    const marko = signedIn(app, 'Marko')
+    const token = await reset(ana.id)
+    expect((await as('PATCH', `/api/v1/people/${marko.id}`, { admin: false })).statusCode).toBe(200)
+    expect((await as('DELETE', `/api/v1/people/${marko.id}`)).statusCode).toBe(200)
+    expect((await open(token)).statusCode).toBe(200)
+  })
+
+  test.each([
+    ['the role is taken away', 'UPDATE person SET admin = 0', 403],
+    ['the person is removed', 'DELETE FROM person', 401],
+  ])('a request held open is refused when %s before its body arrives', async (_what, change, status) => {
+    const { app, db, ana } = await team()
+    await app.listen({ port: 0, host: '127.0.0.1' })
+    try {
+      const body = JSON.stringify({ greyDays: 9 })
+      const asked = once(app.server, 'request')
+      const req = request({
+        host: '127.0.0.1', port: (app.server.address() as AddressInfo).port, method: 'PUT', path: '/api/v1/settings',
+        headers: { cookie: ana.cookie, 'content-type': 'application/json', 'content-length': body.length },
+      })
+      const answered = once(req, 'response')
+      req.flushHeaders()
+      await asked
+      await new Promise(setImmediate) // the hooks that run before the body are through
+      db.exec(change)
+      req.end(body)
+      const [res] = await answered as [IncomingMessage]
+      res.resume()
+      expect(res.statusCode).toBe(status)
+      expect(db.prepare("SELECT value FROM setting WHERE name = 'greyDays'").get()).toBeUndefined()
+    } finally {
+      await app.close()
+    }
+  })
+
+  test('a request has 30 seconds to arrive', async () => {
+    expect((await team()).app.server.requestTimeout).toBe(30_000)
   })
 
   test('each admin route gives 401 without a sign-in and 403 to a person who is no admin', async () => {

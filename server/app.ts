@@ -73,6 +73,8 @@ export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: 
     // One proxy: the peer is believed about the last address in X-Forwarded-For, the one it added,
     // and about none that the caller wrote before it. Fastify refuses a plain count of hops.
     trustProxy: config.TRUST_PROXY ? (_address: string, hop: number) => hop === 0 : false,
+    // How long a request may take to arrive, so that none is held open for long.
+    requestTimeout: 30_000,
     // Fastify changes a body to make it fit unless told not to.
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
     // A broken address is refused before any hook runs.

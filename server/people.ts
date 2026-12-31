@@ -112,6 +112,12 @@ function existing(db: Db, id: string): Person {
   return person
 }
 
+// A reset link signs its bearer in as its person, and whoever was an admin may have kept one for
+// another. So when somebody stops being an admin, every unused one ends.
+const endResets = (db: Db): void => {
+  db.prepare("DELETE FROM invitation WHERE kind = 'reset' AND used IS NULL").run()
+}
+
 // There is always an admin: the last one stays, and stays an admin.
 function keepAnAdmin(db: Db, person: Person): void {
   if (person.admin && db.prepare('SELECT count(*) AS n FROM person WHERE admin = 1').get()!.n === 1)
@@ -122,6 +128,7 @@ export function setAdmin(db: Db, id: string, admin: boolean): void {
   tx(db, () => {
     const person = existing(db, id)
     if (!admin) keepAnAdmin(db, person)
+    if (person.admin && !admin) endResets(db)
     db.prepare('UPDATE person SET admin = ? WHERE id = ?').run(Number(admin), id)
   })
 }
@@ -129,7 +136,9 @@ export function setAdmin(db: Db, id: string, admin: boolean): void {
 // What belongs to the person goes with them.
 export function removePerson(db: Db, id: string): void {
   tx(db, () => {
-    keepAnAdmin(db, existing(db, id))
+    const person = existing(db, id)
+    keepAnAdmin(db, person)
+    if (person.admin) endResets(db)
     db.prepare('DELETE FROM person WHERE id = ?').run(id)
   })
 }
@@ -222,9 +231,10 @@ export async function acceptInvitation(
       if (link.kind === 'reset') throw new HttpError(400, 'This link takes a new password')
       if (normalEmail(by.email) !== link.email) throw new HttpError(403, `This invitation is for ${link.email}`)
     }
+    if (link.kind === 'reset') return link
+    refuseKnown(db, link.email)
     // The name the person typed, or else the one the admin gave.
-    if (link.kind === 'invite') return { ...link, name: nameFrom(textOrNull(name ?? null) ?? link.name) }
-    return link
+    return { ...link, name: nameFrom(textOrNull(name ?? null) ?? link.name) }
   }
   check()
   const password = 'password' in by ? await hashPassword(by.password) : null
@@ -238,7 +248,6 @@ export async function acceptInvitation(
       db.prepare('DELETE FROM signin WHERE person = ?').run(link.person)
       return personById(db, link.person)!
     }
-    refuseKnown(db, link.email)
     const id = insertPerson(db, { email: link.email, name: link.name, admin: false, password }, now)
     if (!('password' in by)) {
       if (db.prepare('SELECT 1 FROM identity WHERE issuer = ? AND subject = ?').get(by.issuer, by.subject))

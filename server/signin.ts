@@ -34,7 +34,16 @@ export function requireAdmin(req: FastifyRequest): Person {
 
 // The same as a route's onRequest hook, which answers before the body is looked at.
 export const personOnly = async (req: FastifyRequest): Promise<void> => { requirePerson(req) }
-export const adminOnly = async (req: FastifyRequest): Promise<void> => { requireAdmin(req) }
+
+// The options of a route for admins, to be used as they are or spread into its own. The role is
+// looked at before the body, and again right before the handler: a body can take a while to arrive.
+export const adminOnly = {
+  onRequest: async (req: FastifyRequest): Promise<void> => { requireAdmin(req) },
+  preHandler: async (req: FastifyRequest): Promise<void> => {
+    req.person = personById(req.server.db, requireAdmin(req).id)
+    requireAdmin(req)
+  },
+}
 
 // Returns the token for the cookie. The database holds only its hash.
 export function createSignIn(db: Db, person: string, now: number): string {

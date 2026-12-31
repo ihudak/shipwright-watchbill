@@ -10,13 +10,12 @@ import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, setSignInCookie } from 
 // People, invitations, resets, and the settings of the server.
 export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const { db, config, now } = app
-  const admin = { onRequest: adminOnly }
   const settings = () => ({ team: teamOn(db), greyDays: greyDays(db) })
 
-  app.get('/api/v1/people', admin, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
+  app.get('/api/v1/people', adminOnly, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
 
   app.post('/api/v1/invitations', {
-    ...admin,
+    ...adminOnly,
     schema: {
       body: Type.Object({
         email: Type.String({ maxLength: 254 }),
@@ -28,16 +27,16 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     return { link: linkFor(config, createInvitation(db, to, now())) }
   })
 
-  app.delete<{ Params: { id: string } }>('/api/v1/invitations/:id', admin, async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/invitations/:id', adminOnly, async (req) => {
     removeInvitation(db, req.params.id)
     return { ok: true }
   })
 
-  app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', admin, async req =>
+  app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', adminOnly, async req =>
     ({ link: linkFor(config, createReset(db, req.params.id, now())) }))
 
   app.patch('/api/v1/people/:id', {
-    ...admin,
+    ...adminOnly,
     schema: {
       params: Type.Object({ id: Type.String() }),
       body: Type.Object({ admin: Type.Boolean() }, { additionalProperties: false }),
@@ -47,15 +46,15 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     return { ok: true }
   })
 
-  app.delete<{ Params: { id: string } }>('/api/v1/people/:id', admin, async (req) => {
+  app.delete<{ Params: { id: string } }>('/api/v1/people/:id', adminOnly, async (req) => {
     removePerson(db, req.params.id)
     return { ok: true }
   })
 
-  app.get('/api/v1/settings', admin, async () => settings())
+  app.get('/api/v1/settings', adminOnly, async () => settings())
 
   app.put('/api/v1/settings', {
-    ...admin,
+    ...adminOnly,
     schema: {
       body: Type.Object({
         team: Type.Optional(Type.Boolean()),
