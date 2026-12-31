@@ -103,8 +103,10 @@ function waysReader(db: Db): (id: string) => string[] {
 
 export const waysOf = (db: Db, id: string): string[] => waysReader(db)(id)
 
+export type ListedPerson = Pick<Person, 'id' | 'email' | 'name' | 'picture' | 'admin'> & { created: string; ways: string[] }
+
 // Everybody, with the ways each one can sign in.
-export function listPeople(db: Db) {
+export function listPeople(db: Db): ListedPerson[] {
   const ways = waysReader(db)
   return db.prepare('SELECT id, email, name, picture, admin, created FROM person ORDER BY created, rowid')
     .all().map(({ admin, created, ...person }) => ({
@@ -112,7 +114,7 @@ export function listPeople(db: Db) {
       admin: admin === 1,
       created: new Date(created as number).toISOString(),
       ways: ways(person.id as string),
-    }))
+    }) as ListedPerson)
 }
 
 const NOT_THERE = 'This person is not there'
@@ -203,13 +205,15 @@ export function createReset(db: Db, person: string, creator: string | null, now:
   return token
 }
 
+export type OpenInvitation = { id: string; email: string; name: string | null; expires: string }
+
 // The invitations that can still be accepted. The id is the hash of the link's token.
-export function openInvitations(db: Db, now: number) {
+export function openInvitations(db: Db, now: number): OpenInvitation[] {
   return db.prepare(`SELECT token AS id, email, name, expires FROM invitation
     WHERE kind = 'invite' AND used IS NULL AND expires > ? ORDER BY expires, rowid`)
     .all(now).map(({ expires, ...invitation }) => ({
       ...invitation, expires: new Date(expires as number).toISOString(),
-    }))
+    }) as OpenInvitation)
 }
 
 export function removeInvitation(db: Db, id: string): void {

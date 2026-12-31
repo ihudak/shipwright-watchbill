@@ -1,11 +1,12 @@
 // Everything the server has of one session, in a panel over the page.
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { type ReactNode, useLayoutEffect, useRef, useState } from 'react'
 import { level } from '../../contract/load.ts'
 import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { partOf } from '../model/place.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
+import { Dialog } from './Dialog.tsx'
 import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { projectOf, reasonOf, workOf } from './SessionTile.tsx'
@@ -14,59 +15,18 @@ import { StateMeaning } from './State.tsx'
 type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
 
 export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
-  const panel = useDialog(close)
-  // On the press and not on the click, which also comes when text is marked past the panel's edge.
-  const closeBeside = (e: MouseEvent) => {
-    if (e.target !== e.currentTarget) return
-    e.preventDefault() // or the press would take the focus from the tile
-    close()
-  }
   return (
-    <div className="veil" onMouseDown={closeBeside}>
-      <div className="panel" role="dialog" aria-modal="true" aria-labelledby="panel-title" tabIndex={-1} ref={panel}>
-        <button type="button" className="x" onClick={close}>Close</button>
-        <StateMeaning state={s.state} since={agoInWords(s.since, now)} />
-        <h2 id="panel-title">{workOf(wall, s)}</h2>
-        <p>{s.summary}</p>
-        {reasonOf(s) && <p>{reasonOf(s)}</p>}
-        {!s.mine && <Person s={s} />}
-        {s.canDismiss && <Dismiss s={s} done={reload} />}
-        <Facts wall={wall} now={now} s={s} />
-      </div>
-    </div>
+    <Dialog className="panel" labelledBy="panel-title" close={close}>
+      <button type="button" className="x" onClick={close}>Close</button>
+      <StateMeaning state={s.state} since={agoInWords(s.since, now)} />
+      <h2 id="panel-title">{workOf(wall, s)}</h2>
+      <p>{s.summary}</p>
+      {reasonOf(s) && <p>{reasonOf(s)}</p>}
+      {!s.mine && <Person s={s} />}
+      {s.canDismiss && <Dismiss s={s} done={reload} />}
+      <Facts wall={wall} now={now} s={s} />
+    </Dialog>
   )
-}
-
-// Keeps the focus inside while the panel is open, and gives it back afterwards. Escape closes it.
-function useDialog(close: () => void) {
-  const panel = useRef<HTMLDivElement>(null)
-  const latest = useRef(close)
-  useEffect(() => { latest.current = close })
-
-  useEffect(() => {
-    const before = document.activeElement
-    const buttons = () => [...panel.current!.querySelectorAll('button')]
-    buttons()[0]!.focus()
-
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') latest.current()
-      if (e.key !== 'Tab') return
-      const all = buttons()
-      const [first, last] = [all[0]!, all.at(-1)!]
-      const at = all.indexOf(document.activeElement as HTMLButtonElement)
-      if (e.shiftKey ? at > 0 : at >= 0 && at < all.length - 1) return // the browser's own step stays inside
-      e.preventDefault()
-      ;(e.shiftKey ? last : first).focus()
-    }
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('keydown', onKey)
-      // The tile is gone where its session is.
-      if (before instanceof HTMLElement && before.isConnected) before.focus()
-      else document.querySelector('main')?.focus()
-    }
-  }, [])
-  return panel
 }
 
 // For a session that is silent or has crashed.

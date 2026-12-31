@@ -1,4 +1,4 @@
-// Asks the server, and keeps the wall up to date.
+// Asks the server, and keeps what it says up to date.
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Person } from '../server/people.ts'
 import type { Wall } from '../server/wall.ts'
@@ -44,49 +44,62 @@ export async function call<T>(method: string, path: string, body?: object): Prom
 
 const isSignedOut = (error: unknown) => error instanceof ApiError && error.status === 401
 
-// The person who is signed in, once the server has said who. set: for what the page itself changed.
-export function useMe(): { me?: Me; offline: boolean; set: (me: Me) => void } {
-  const [me, set] = useState<Me>()
-  const [offline, setOffline] = useState(false)
+// No answer, or one that says nothing about the question. Asking again can help.
+export const isAway = (error: ApiError): boolean => error.status === 0 || error.status >= 500
+
+type Answer<T> = { data?: T; offline: boolean; error?: ApiError }
+
+// What the server says, asked for until it says it. error: what it says against it, which asking again
+// would not change. set: for what the page itself changed. ask has to stay the same function.
+export function useAnswer<T>(ask: () => Promise<T>): Answer<T> & { set: (data: T) => void } {
+  const [answer, setAnswer] = useState<Answer<T>>({ offline: false })
   useEffect(() => {
     let ended = false
     let timer: ReturnType<typeof setTimeout>
-    async function ask() {
+    async function tryIt() {
       try {
-        const answer = await call<Me>('GET', '/me')
-        if (ended) return
-        set(answer)
-        setOffline(false)
-      } catch (error) {
+        const data = await ask()
+        if (!ended) setAnswer({ data, offline: false })
+      } catch (e) {
+        const error = e as ApiError
         if (ended || isSignedOut(error)) return
-        setOffline(true)
+        if (!isAway(error)) return setAnswer({ error, offline: false })
+        setAnswer({ offline: true })
         timer = setTimeout(retry, AGAIN)
       }
     }
     // A hidden page asks for nothing.
     function retry() {
       if (document.visibilityState === 'hidden') timer = setTimeout(retry, AGAIN)
-      else void ask()
+      else void tryIt()
     }
-    void ask()
+    void tryIt()
     return () => {
       ended = true
       clearTimeout(timer)
     }
-  }, [])
-  return { me, offline, set }
+  }, [ask])
+  return { ...answer, set: useCallback((data: T) => setAnswer({ data, offline: false }), []) }
 }
 
-type Known = { wall?: Wall; ahead: number; offline: boolean }
+// The person who is signed in.
+export const askMe = () => call<Me>('GET', '/me')
+
+// setup: the server has no admin yet. The others: whether signing in with them is set up.
+export type Start = { setup: boolean; google: boolean; microsoft: boolean }
+export const askStart = () => call<Start>('GET', '/start')
+
+type Known<T> = { data?: T; error?: ApiError }
 
 const SAFETY = 60_000 // how soon to ask again while the stream is up, in case it lost a change
 const SILENCE = 60_000 // a stream that says nothing for this long is dead, though it may look open
 
-// The wall as the server said it last. ahead: of this browser's clock, see clockAhead. offline: the
-// last try to ask failed. reload: asks at once, and resolves when the answer is there, good or not.
-// A hidden page holds no stream and asks for nothing.
-export function useWall(): Known & { reload: () => Promise<void> } {
-  const [known, setKnown] = useState<Known>({ ahead: 0, offline: false })
+// What the server said last, asked for again whenever it tells of a change. error: why the last try to
+// ask failed. reload: asks at once, and resolves when the answer is there, good or not. ask has to stay
+// the same function. A hidden page holds no stream and asks for nothing. Each use holds a stream, of
+// which a browser has few: one for a page.
+export function useLive<T>(ask: () => Promise<T>): Known<T> & { reload: () => Promise<void> } {
+  const [known, setKnown] = useState<Known<T>>({})
   const load = useRef(async () => {})
 
   useEffect(() => {
@@ -105,23 +118,22 @@ export function useWall(): Known & { reload: () => Promise<void> } {
       if (asking) again = true
       else {
         clearTimeout(next)
-        asking = ask()
+        asking = askAll()
       }
       return asking
     }
 
-    async function ask() {
+    async function askAll() {
       let failed = false
       do {
         again = false
-        const asked = Date.now()
         try {
-          const wall = await call<Wall>('GET', '/wall')
+          const data = await ask()
           failed = false
-          if (!ended) setKnown({ wall, ahead: clockAhead(wall.now, asked), offline: false })
+          if (!ended) setKnown({ data })
         } catch (error) {
           failed = true
-          if (!ended && !isSignedOut(error)) setKnown(last => ({ ...last, offline: true }))
+          if (!ended && !isSignedOut(error)) setKnown(last => ({ ...last, error: error as ApiError }))
         }
       } while (again && !ended && !hidden())
       asking = undefined
@@ -196,7 +208,19 @@ export function useWall(): Known & { reload: () => Promise<void> } {
       document.removeEventListener('visibilitychange', onVisibility)
       removeEventListener('online', onOnline)
     }
-  }, [])
+  }, [ask])
 
   return { ...known, reload: useCallback(() => load.current(), []) }
+}
+
+async function askWall() {
+  const asked = Date.now()
+  const wall = await call<Wall>('GET', '/wall')
+  return { wall, ahead: clockAhead(wall.now, asked) }
+}
+
+// ahead: of this browser's clock, see clockAhead. offline: the last try to ask failed.
+export function useWall() {
+  const { data, error, reload } = useLive(askWall)
+  return { wall: data?.wall, ahead: data?.ahead ?? 0, offline: error !== undefined, reload }
 }

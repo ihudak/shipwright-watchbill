@@ -42,3 +42,9 @@ export const clockAhead = (serverNow: string, asked: number): number => Date.par
 
 // The server's time at this moment. now: by Date.now(), which goes on while the computer sleeps.
 export const serverTime = (ahead: number, now: number): string => new Date(now + ahead).toISOString()
+
+const calendar = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short' })
+
+// The date and the time where the reader is: "31 Dec 2026, 22:15". It needs no clock, so a wrong one
+// of the browser does no harm.
+export const dateAndTime = (at: string): string => calendar.format(new Date(at))

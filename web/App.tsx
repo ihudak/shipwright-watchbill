@@ -1,7 +1,15 @@
 // The frame around the pages, and which page stands in it.
+import { useEffect } from 'react'
 import type { View } from '../server/people.ts'
 import type { ShownState } from '../server/wall.ts'
-import { call, type Me, useMe } from './api.ts'
+import { askMe, askStart, call, type Me, useAnswer } from './api.ts'
+import { Invitation } from './pages/Invitation.tsx'
+import { Keys } from './pages/Keys.tsx'
+import { People } from './pages/People.tsx'
+import { Profile } from './pages/Profile.tsx'
+import { Projects } from './pages/Projects.tsx'
+import { Setup } from './pages/Setup.tsx'
+import { SignIn } from './pages/SignIn.tsx'
 import { WallPage } from './pages/Wall.tsx'
 import { go, Link, usePath } from './router.tsx'
 import { Away } from './views/Away.tsx'
@@ -18,12 +26,31 @@ const isAlone = (path: string) => /^\/(setup|signin|invitation\/[^/]+)$/.test(pa
 
 export function App() {
   const path = usePath()
-  if (isAlone(path)) return <main tabIndex={-1}><NotYet /></main>
-  return <Framed path={path} />
+  return isAlone(path) ? <Alone path={path} /> : <Framed path={path} />
+}
+
+// An empty server opens Setup whatever the path: nobody can be signed in there, so every other page
+// leads to signing in, and that leads here.
+function Alone({ path }: { path: string }) {
+  const { data: start, offline } = useAnswer(askStart)
+  const inPlace = start && start.setup === (path === '/setup')
+  useEffect(() => {
+    if (start && !inPlace) go(start.setup ? '/setup' : '/', { replace: true })
+  }, [start, inPlace])
+  return (
+    <main className="alone" tabIndex={-1}>
+      <h1>Watchbill</h1>
+      {inPlace && (
+        start.setup ? <Setup /> : path === '/signin' ? <SignIn start={start} />
+          : <Invitation key={path} token={path.split('/')[2]!} start={start} />
+      )}
+      {offline && <Away />}
+    </main>
+  )
 }
 
 function Framed({ path }: { path: string }) {
-  const { me, offline, set } = useMe()
+  const { data: me, offline, set } = useAnswer(askMe)
   if (!me) return <main tabIndex={-1}>{offline && <Away />}</main>
 
   function choose(view: View) {
@@ -59,15 +86,16 @@ function Framed({ path }: { path: string }) {
           </ul>
         </div>
       </header>
-      <main tabIndex={-1}><Page path={path} me={me} /></main>
+      <main tabIndex={-1}><Page path={path} me={me} set={set} /></main>
     </>
   )
 }
 
-function Page({ path, me }: { path: string; me: Me }) {
+function Page({ path, me, set }: { path: string; me: Me; set: (me: Me) => void }) {
   if (path === '/') return <WallPage view={me.view} />
-  if (path === '/people' || path === '/keys' || path === '/projects' || path === '/profile') return <NotYet />
+  if (path === '/people' && me.admin) return <People me={me} set={set} />
+  if (path === '/keys') return <Keys />
+  if (path === '/projects') return <Projects me={me} />
+  if (path === '/profile') return <Profile me={me} set={set} />
   return <p>There is no such page.</p>
 }
-
-const NotYet = () => <p>This page is not there yet.</p>

@@ -148,6 +148,7 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .ph .st { font-size: .9rem }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: .5rem }
 .clash { font-size: .82rem; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--card)); border-radius: 6px; padding: .4rem .6rem; margin-bottom: .6rem }
+.clash { overflow-wrap: anywhere }
 .clash .st { white-space: normal }
 
 /* The panel of one session */
@@ -168,6 +169,79 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .dismiss p { grid-column: 1 / -1; color: var(--crit) }
 .fullness { margin: .25rem 0 }
 .fullness .slot { display: block; margin-left: 3rem }
+
+/* The pages for setup, signing in, people, keys, projects and the profile */
+.page { display: grid; gap: 1rem; max-width: 60rem; grid-template-columns: minmax(0, 1fr) }
+.page > .clash { margin: 0 }
+.alone { max-width: 27rem; margin: 4vh auto 0; display: grid; gap: 1rem; grid-template-columns: minmax(0, 1fr) }
+.box { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1rem 1.1rem; font-size: .9rem; min-width: 0; overflow-wrap: anywhere }
+.box h2 { font-size: 1.1rem; margin-bottom: .2rem }
+.box h3 { font-size: .9rem; margin: 1.1rem 0 .3rem }
+.box .chip { font-weight: 400; white-space: nowrap }
+.box .strong { border-color: var(--ink2); color: var(--ink); font-weight: 600 }
+.hint { font-size: .8rem; color: var(--ink2) }
+.wrong { font-size: .85rem; font-weight: 600; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .4rem; align-items: baseline; justify-items: start }
+.wrong::before { content: "!" / ""; font-size: .68rem; line-height: 1.05rem; width: 1.05rem; text-align: center; border-radius: 50%; background: var(--crit); color: #fff }
+
+.box button, .button, .ask button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: .35rem .8rem; font-size: .85rem; text-decoration: none; display: inline-block; line-height: 1.4 }
+.box button:hover, .button:hover, .ask button:hover { border-color: var(--ink2) }
+.box button.main, .ask button.main { background: var(--ink); border-color: var(--ink); color: var(--card) }
+.box button[aria-disabled=true], .ask button[aria-disabled=true] { opacity: .55; cursor: progress }
+.box .seg button { border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: .45rem .8rem }
+.box .seg button:last-child { border-right: 0 }
+.box .seg button[aria-pressed=true] { background: var(--ink); color: var(--card) }
+.box .seg + .hint { margin-top: .3rem }
+
+form { display: grid; gap: .8rem; justify-items: start; margin: .8rem 0 0; grid-template-columns: minmax(0, 1fr) }
+.field { width: 100%; display: grid; gap: .2rem; grid-template-columns: minmax(0, 1fr) }
+.field > label, legend { font-size: .82rem; font-weight: 600 }
+.field input, select { font: inherit; color: inherit; background: var(--sunk); border: 1px solid var(--ink2); border-radius: 6px; padding: .4rem .6rem; width: 100%; max-width: 28rem }
+.field input[type=number] { max-width: 6rem }
+.field input[aria-invalid] { border-color: var(--crit); outline: 1px solid var(--crit) }
+.field input:read-only { background: none; border-style: dashed }
+.field input:focus-visible { outline: 2px solid var(--done); outline-offset: 1px }
+select { width: auto; max-width: 100% }
+fieldset { border: 0; width: 100%; min-width: 0; display: grid; gap: .5rem }
+legend { margin-bottom: .4rem }
+.choice { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: .6rem; align-items: baseline; font-size: .9rem }
+.choice small { display: block; font-size: .8rem; color: var(--ink2) }
+.alone .choice:has([type=radio]) { border: 1px solid var(--ink2); border-radius: 8px; padding: .5rem .7rem }
+.alone .choice:has(:checked) { border-color: var(--ink); outline: 1px solid var(--ink) }
+.send { display: flex; flex-wrap: wrap; gap: .8rem; align-items: center }
+.providers { display: grid; gap: .5rem; margin-top: 1rem; padding-top: 1rem; border-top: 1px solid var(--line) }
+.providers .button { text-align: center }
+.box > .note { margin: 0 }
+.box > form + .note, .box > .providers + .note { margin-top: .9rem }
+
+.rows { list-style: none; margin-top: .5rem }
+.rows > li { display: flex; flex-wrap: wrap; gap: .4rem 1rem; align-items: center; padding: .6rem 0; border-top: 1px solid var(--line) }
+.rows > li > div:first-child { flex: 1 1 18rem; min-width: 0 }
+.rows .who { font-weight: 400; font-size: .9rem }
+.rows .who + .hint { margin-left: 1.7rem }
+.rows .st { font-size: .8rem; margin-left: 1.7rem }
+.acts { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center }
+.acts .wrong { flex-basis: 100% }
+.box > .acts, .last { margin-top: .5rem }
+.last { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--line) }
+.box .field:has(select) { margin-top: .8rem }
+.me { display: flex; flex-wrap: wrap; gap: .2rem .8rem; align-items: center; margin-top: .6rem }
+.me .who { font-size: 1rem } .me .who em, .me .who img { width: 2.2rem; height: 2.2rem; font-size: 1rem }
+
+.once { width: 100%; background: var(--sunk); border: 1px solid var(--ink2); border-radius: 8px; padding: .8rem .9rem; display: grid; gap: .5rem; margin-top: .9rem; grid-template-columns: minmax(0, 1fr) }
+.once:focus { outline: none }
+.rows .once { margin: .2rem 0 .3rem }
+.copy { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center }
+.copy code { background: var(--card); border: 1px solid var(--line); border-radius: 6px; padding: .35rem .6rem; font-size: .85rem; overflow-wrap: anywhere; min-width: 0 }
+.copy p { flex-basis: 100% } .copy p:empty { display: none }
+.box .copy button { background: var(--card) }
+
+/* A question */
+.ask { position: absolute; left: 50%; top: 12vh; translate: -50%; width: min(30rem, 100vw - 2rem); max-height: 80vh; overflow: auto; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 1.1rem 1.2rem; display: grid; gap: .7rem; font-size: .9rem; overflow-wrap: anywhere; grid-template-columns: minmax(0, 1fr) }
+.ask:focus { outline: none }
+.ask h2 { font-size: 1.05rem }
+.answers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; margin-top: .3rem }
+.option { display: grid; gap: .35rem; justify-items: start; border-top: 1px solid var(--line); padding-top: .7rem }
+.option p { font-size: .82rem; color: var(--ink2) }
 
 /* What stands there when something is missing */
 .connect p { margin-top: .5rem; font-size: .9rem }

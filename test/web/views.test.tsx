@@ -7,6 +7,7 @@ import type { View } from '../../server/people.ts'
 import type { Wall, WallMachine, WallSession } from '../../server/wall.ts'
 import type { Me } from '../../web/api.ts'
 import { App } from '../../web/App.tsx'
+import { Stream, textOf } from './helpers.ts'
 
 const NOW = '2026-12-31T12:00:00.000Z'
 const before = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
@@ -73,25 +74,13 @@ const server = {
     if (path === '/me' && method === 'PUT') this.me = { ...this.me, ...body as Partial<Me> }
     if (path === '/me') return [200, this.me]
     if (path === '/wall') return [200, this.wall]
+    if (path === '/start') return [200, { setup: location.pathname === '/setup', google: false, microsoft: false }]
+    if (path === '/keys') return [200, []]
     return [200, { ok: true }]
   },
 }
 const asked = (what: string) => server.asked.filter(line => line === what).length
 const walls = () => asked('GET /wall')
-
-// Stands in for the browser's own: opened, broken and told by the tests.
-class Stream extends EventTarget {
-  static CLOSED = 2
-  static all: Stream[] = []
-  static get last() { return Stream.all.at(-1)! }
-  readyState = 0
-  url: string
-  constructor(url: string) { super(); this.url = url; Stream.all.push(this) }
-  close() { this.readyState = 2 }
-  tell(event: string) { return act(async () => { this.dispatchEvent(new Event(event)) }) }
-  open() { this.readyState = 1; return this.tell('open') }
-  fail(readyState = 0) { this.readyState = readyState; return this.tell('error') }
-}
 
 let user: UserEvent
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
@@ -132,14 +121,6 @@ async function show(view: View = 'grid') {
   await waitFor(() => expect(walls()).toBe(1))
   await screen.findByRole('main')
   await pass(0)
-}
-// What an element says, with a space between two elements.
-function textOf(element: Element): string {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
-  let text = ''
-  for (let node = walker.nextNode(), last: Node | null = null; node; last = node, node = walker.nextNode())
-    text += (last && last.parentNode !== node.parentNode ? ' ' : '') + node.nodeValue
-  return text.replace(/\s+/g, ' ').trim()
 }
 // The stream as it is while the server is well: a beat every 25 seconds.
 async function beating(ms: number) {
@@ -627,8 +608,8 @@ describe('the frame', () => {
     await show()
     await user.click(screen.getByRole('link', { name: 'Keys' }))
     expect(location.pathname).toBe('/keys')
-    expect(textOf(screen.getByRole('main'))).toContain('This page is not there yet.')
-    expect(Stream.last.readyState).toBe(2) // only the wall listens
+    await screen.findByRole('heading', { name: 'Make a key' })
+    expect(Stream.all.map(s => s.readyState === Stream.CLOSED)).toEqual([true, false]) // one stream for each page
     await user.click(screen.getByRole('button', { name: 'Paper drawing' }))
     expect(location.pathname).toBe('/')
     await screen.findByRole('region', { name: 'workstation' })
@@ -640,9 +621,12 @@ describe('the frame', () => {
     history.replaceState(null, '', path)
     render(<App />)
     await pass(0)
-    expect(textOf(screen.getByRole('main'))).toContain('This page is not there yet.')
+    screen.getByRole('main')
+    expect(location.pathname).toBe(path)
     expect(screen.queryByRole('navigation')).toBeNull()
-    expect(server.asked).toEqual([])
+    expect(server.asked[0]).toBe('GET /start')
+    expect(asked('GET /me')).toBe(0)
+    expect(Stream.all).toEqual([])
   })
 
   test('a path that is no page', async () => {
@@ -808,7 +792,7 @@ describe('staying up to date', () => {
     server.down = true
     await Stream.last.tell('change')
     await screen.findByText(/does not answer/)
-    await user.click(screen.getByRole('link', { name: 'Keys' }))
+    act(() => { history.replaceState(null, '', '/nothing'); dispatchEvent(new PopStateEvent('popstate')) })
     const n = walls()
     await pass(120_000)
     expect(walls()).toBe(n)

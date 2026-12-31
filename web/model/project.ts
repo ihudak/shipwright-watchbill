@@ -7,6 +7,10 @@ export type Group = { id?: string; name: string; servers?: string[]; sessions: W
 
 export const NO_PROJECT = 'No project'
 
+// One without an identity in its repository, as contract/report.ts has it. That file would bring the
+// whole check of a report into the pages.
+export const isPrivate = (id: string): boolean => id.startsWith('addr:')
+
 const names = new Intl.Collator('en', { sensitivity: 'base' })
 
 const grouped = (wall: Wall, sessions: WallSession[]): Group[] => wall.projects
