@@ -231,9 +231,10 @@ export type By = { password: string } | { issuer: string; subject: string; email
 
 // Makes the person of an invitation, or sets the password of a reset's person, ends their sign-ins and
 // removes their added accounts, so that nobody who added one of their own gets back in. The caller
-// signs the person in. name counts for an invitation only.
+// signs the person in. name counts for an invitation only, revokeKeys for a reset only: it revokes
+// the person's API keys too.
 export async function acceptInvitation(
-  db: Db, token: string, by: By, name: string | undefined, now: number,
+  db: Db, token: string, by: By, name: string | undefined, now: number, revokeKeys?: boolean,
 ): Promise<Person> {
   // What can be refused is refused first, before the cost of a hash.
   const check = () => {
@@ -243,6 +244,7 @@ export async function acceptInvitation(
       if (normalEmail(by.email) !== link.email) throw new HttpError(403, `This invitation is for ${link.email}`)
     }
     if (link.kind === 'reset') return link
+    if (revokeKeys !== undefined) throw new HttpError(400, 'Only a reset link can revoke keys', 'revokeKeys')
     refuseKnown(db, link.email)
     // The name the person typed, or else the one the admin gave.
     return { ...link, name: nameFrom(textOrNull(name ?? null) ?? link.name) }
@@ -258,6 +260,8 @@ export async function acceptInvitation(
       db.prepare('UPDATE person SET password = ? WHERE id = ?').run(password, link.person)
       db.prepare('DELETE FROM signin WHERE person = ?').run(link.person)
       db.prepare('DELETE FROM identity WHERE person = ?').run(link.person)
+      if (revokeKeys)
+        db.prepare('UPDATE api_key SET revoked = ? WHERE person = ? AND revoked IS NULL').run(now, link.person)
       return personById(db, link.person)!
     }
     const id = insertPerson(db, { email: link.email, name: link.name, admin: false, password }, now)

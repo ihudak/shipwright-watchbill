@@ -77,6 +77,7 @@ function refuseWithoutKey(req: FastifyRequest): void {
 // The hooks run in this order: the key is looked up, the limit counts the call, a call without a
 // key is refused. All of it before the body is read. The key is looked at again right before the
 // handler: a body can take a while to arrive, and the key may be revoked meanwhile.
+// A route with a config of its own has to keep requireKey.config in it, or it has no limit.
 export const requireKey = {
   config: {
     rateLimit: {

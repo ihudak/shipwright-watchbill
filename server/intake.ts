@@ -9,13 +9,14 @@ import { resolveProject } from './projects.ts'
 export const clean = (text: string, max = 200): string =>
   Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ').replace(/\p{Cc}/gu, '')).slice(0, max).join('')
 
-// The fields that are no text to be shown: ids, keys and times. They stay as they are.
+// The fields that are no text to be shown: ids, keys and times. They stay as they are, and the
+// contract lets no id or key hold what would have to be cleaned.
 const AS_THEY_ARE = new Set(['id', 'was', 'project', 'key', 'since', 'startedAt', 'endedAt', 'resetsAt', 'at'])
 // An address that is cut leads somewhere else. The contract limits these to 300.
 const ADDRESSES = new Set(['address', 'servers'])
 
 // Every text of the report, however deep. A field that the contract gets later is cleaned too.
-function cleaned<T>(value: T, field = ''): T {
+export function cleaned<T>(value: T, field = ''): T {
   if (typeof value === 'string')
     return (AS_THEY_ARE.has(field) ? value : clean(value, ADDRESSES.has(field) ? 300 : 200)) as T
   if (Array.isArray(value)) return value.map(item => cleaned(item, field)) as T
@@ -34,6 +35,42 @@ function checkTimes({ sessions, ended }: Report): void {
   ]
   if (times.some(t => t !== undefined && Number.isNaN(Date.parse(t))))
     throw new HttpError(400, 'The report has a time that cannot be read')
+}
+
+// A name of which nothing is left cannot be shown.
+function checkNames({ machine, projects, sessions }: Report): void {
+  const names: [string, string | undefined][] = [
+    ['machine.name', machine?.name],
+    ['container.name', machine?.container?.name],
+    ...projects.map((p): [string, string] => ['project.name', p.name]),
+    ...sessions.map((s): [string, string | undefined] => ['command.name', s.command?.name]),
+  ]
+  const empty = names.find(([, name]) => name?.trim() === '')
+  if (empty) throw new HttpError(400, `${empty[0]} is empty`, empty[0])
+}
+
+// Of the ends that one report holds for a session, the latest is what happened last. At the same
+// time the crash counts.
+function lastEnds(ended: Report['ended']): Report['ended'] {
+  const last = new Map<string, Report['ended'][number]>()
+  for (const end of ended) {
+    const other = last.get(end.id)
+    const later = other ? Date.parse(end.at) - Date.parse(other.at) : 1
+    if (later > 0 || (later === 0 && end.how === 'crashed')) last.set(end.id, end)
+  }
+  return [...last.values()]
+}
+
+const MOST_SESSIONS = 1000 // of one person
+const MOST_IDLE_REPORTERS = 100 // of one person, without sessions
+
+// A reporter that is new may be one of many that came and went: those without sessions are cut to the
+// ones heard from last.
+function cutReporters(db: Db, person: string): void {
+  db.prepare(`DELETE FROM reporter WHERE person = ? AND id IN (
+      SELECT id FROM reporter r WHERE person = ? AND NOT EXISTS
+        (SELECT 1 FROM session s WHERE s.person = r.person AND s.reporter = r.id)
+      ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET ?)`).run(person, person, MOST_IDLE_REPORTERS)
 }
 
 // The machine as the reporter's row holds it. A team gets to know nothing about it, and a goodbye
@@ -62,7 +99,7 @@ function store(db: Db, person: string, report: Report, before: string | null, no
   const close = db.prepare('DELETE FROM session WHERE person = ? AND reporter = ? AND id = ?')
   const crash = db.prepare(`UPDATE session SET state = 'stopped', reason = 'ended unexpectedly', since = ?, crashed = ?
     WHERE person = ? AND reporter = ? AND id = ? AND crashed IS NULL`)
-  for (const end of report.ended) {
+  for (const end of lastEnds(report.ended)) {
     if (listed.has(end.id)) continue
     if (end.how === 'closed') close.run(person, id, end.id)
     else crash.run(Date.parse(end.at), now, person, id, end.id)
@@ -81,8 +118,11 @@ function store(db: Db, person: string, report: Report, before: string | null, no
   db.prepare(`DELETE FROM session WHERE person = ? AND reporter = ? AND crashed IS NULL
     AND id NOT IN (SELECT value FROM json_each(?))`).run(person, id, JSON.stringify([...listed]))
 
-  // What is left from before, such as a crashed session, loses what a team may not know.
+  // What is left from before, such as a crashed session, loses what a team may not know. One that is
+  // of no project, or of a private one, goes as a whole.
   if (scope === 'work') {
+    db.prepare(`DELETE FROM session WHERE person = ? AND reporter = ?
+      AND (project IS NULL OR project LIKE 'addr:%')`).run(person, id)
     db.prepare(`UPDATE session SET body_json = json_remove(body_json, '$.place', '$.details')
       WHERE person = ? AND reporter = ?`).run(person, id)
   }
@@ -93,6 +133,7 @@ function store(db: Db, person: string, report: Report, before: string | null, no
 export function applyReport(db: Db, person: string, report: Report, now: number): ReportAnswer {
   checkTimes(report)
   const clear = cleaned(report)
+  checkNames(clear)
   return tx(db, (): ReportAnswer => {
     const before = db.prepare('SELECT seq, machine_json FROM reporter WHERE person = ? AND id = ?')
       .get(person, clear.reporter.id)
@@ -103,6 +144,9 @@ export function applyReport(db: Db, person: string, report: Report, now: number)
 
     const projects = clear.projects.map(ref => ({ id: ref.id, status: resolveProject(db, person, ref, now) }))
     store(db, person, clear, (before?.machine_json ?? null) as string | null, now)
+    const { n } = db.prepare('SELECT count(*) AS n FROM session WHERE person = ?').get(person)!
+    if (Number(n) > MOST_SESSIONS) throw new HttpError(400, `There are more than ${MOST_SESSIONS} sessions`)
+    if (!before) cutReporters(db, person)
     return { ok: true, projects }
   })
 }

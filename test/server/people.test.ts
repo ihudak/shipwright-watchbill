@@ -565,3 +565,44 @@ describe('cli.ts', () => {
     })
   })
 })
+
+describe('a reset and the API keys', () => {
+  async function withKey() {
+    const all = await team()
+    const marko = signedIn(all.app, 'Marko')
+    const make = async (cookie: string) =>
+      (await send(all.app, cookie, 'POST', '/api/v1/keys', { name: 'workstation' })).json().key as string
+    const [key, anas] = [await make(marko.cookie), await make(all.ana.cookie)]
+    const opens = async (k: string) => (await post(all.app, '/api/v1/report', {
+      v: 1, reporter: { id: '4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b', seq: 1, version: '0.1.0', scope: 'work' },
+      projects: [], sessions: [], ended: [],
+    }, { authorization: `Bearer ${k}` })).statusCode
+    return { ...all, marko, key, anas, opens }
+  }
+
+  test('keeps them working unless asked', async () => {
+    for (const body of [{ password: PASSWORD }, { password: PASSWORD, revokeKeys: false }]) {
+      const { marko, key, reset, accept, opens } = await withKey()
+      expect((await accept(await reset(marko.id), body)).statusCode).toBe(200)
+      expect(await opens(key)).toBe(200)
+    }
+  })
+
+  test('revokes all of this person\'s keys where asked', async () => {
+    const { db, clock, marko, key, anas, reset, accept, opens } = await withKey()
+    expect((await accept(await reset(marko.id), { password: PASSWORD, revokeKeys: true })).statusCode).toBe(200)
+    expect(await opens(key)).toBe(401)
+    expect(await opens(anas)).toBe(200)
+    expect(db.prepare('SELECT revoked FROM api_key WHERE person = ?').get(marko.id)!.revoked).toBe(clock.now)
+  })
+
+  test('an invitation takes no such choice', async () => {
+    const { app, invite, open, accept } = await team()
+    const token = await invite()
+    for (const revokeKeys of [true, false])
+      expect(answer(await accept(token, { name: 'Marko', password: PASSWORD, revokeKeys })))
+        .toEqual([400, { error: 'Only a reset link can revoke keys', field: 'revokeKeys' }])
+    expect((await open(token)).statusCode).toBe(200)
+    expect(count(app, 'person')).toBe(1)
+  })
+})

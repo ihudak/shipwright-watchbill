@@ -216,6 +216,38 @@ for (const [kind, cases] of Object.entries(refused))
     for (const [path, value] of cases) expect(Value.Check(Report, withValue(path, value)), path).toBe(false)
   })
 
+const ids = [
+  'sessions.0.id', 'sessions.0.project', 'sessions.0.epic.key', 'ended.0.id', 'projects.0.id', 'projects.0.key',
+  'projects.2.was',
+]
+
+test('an id or a key is visible ASCII without spaces', () => {
+  for (const path of ids)
+    for (const value of ['', 'a b', 'a\n', 'a\u0007', 'a\ud800', 'ä', 'x'.repeat(301)])
+      expect(Value.Check(Report, withValue(path, value)), `${path} ${JSON.stringify(value)}`).toBe(false)
+  for (const value of ['a b', 'a\ud800']) {
+    for (const bad of [{ key: value }, { sessionId: value }, { project: { ...p, id: value } }, { project: { ...p, key: value } }])
+      expect(isCheckAllowed({ ...check, ...bad }), JSON.stringify(bad)).toBe(false)
+  }
+})
+
+const wholeNumbers = [
+  'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.container.memoryBytes',
+  'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
+  'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
+  'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
+  'sessions.0.details.runningMs',
+]
+const otherNumbers = ['machine.container.cpus', 'sessions.0.details.costUsd']
+
+test('a number that is too large to be exact, or to be true, is refused', () => {
+  for (const [paths, most] of [[wholeNumbers, Number.MAX_SAFE_INTEGER], [otherNumbers, 1e12]] as const)
+    for (const path of paths) {
+      expect(Value.Check(Report, withValue(path, most)), path).toBe(true)
+      for (const value of [most + 1, 1e300]) expect(Value.Check(Report, withValue(path, value)), path).toBe(false)
+    }
+})
+
 test('the largest allowed values pass', () => {
   for (const [path, value] of [
     ['sessions', many(200, first)],

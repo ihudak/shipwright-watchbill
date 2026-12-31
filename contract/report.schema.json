@@ -32,7 +32,8 @@
             },
             "seq": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "version": {
               "type": "string",
@@ -90,11 +91,13 @@
             },
             "cores": {
               "type": "integer",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "memoryBytes": {
               "type": "number",
-              "minimum": 0
+              "minimum": 0,
+              "maximum": 9007199254740991
             },
             "load": {
               "type": "object",
@@ -134,7 +137,8 @@
                 },
                 "sessionsMemoryBytes": {
                   "type": "number",
-                  "minimum": 0
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "additionalProperties": false
@@ -162,11 +166,13 @@
                 },
                 "cpus": {
                   "type": "number",
-                  "minimum": 0
+                  "minimum": 0,
+                  "maximum": 1000000000000
                 },
                 "memoryBytes": {
                   "type": "number",
-                  "minimum": 0
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "additionalProperties": false
@@ -185,8 +191,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "name": {
                 "type": "string",
@@ -195,8 +200,7 @@
               },
               "key": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "approval": {
                 "type": "string",
@@ -204,8 +208,7 @@
               },
               "was": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "address": {
                 "type": "string",
@@ -241,8 +244,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "kind": {
                 "anyOf": [
@@ -294,8 +296,7 @@
               },
               "project": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "epic": {
                 "type": "object",
@@ -305,8 +306,7 @@
                 "properties": {
                   "key": {
                     "type": "string",
-                    "minLength": 1,
-                    "maxLength": 300
+                    "pattern": "^[!-~]{1,300}$"
                   },
                   "title": {
                     "type": "string",
@@ -392,19 +392,23 @@
                   },
                   "linesAdded": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "linesRemoved": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "uncommittedAdded": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "uncommittedRemoved": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "contextPercent": {
                     "type": "number",
@@ -413,19 +417,23 @@
                   },
                   "contextWindow": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "tokensIn": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "tokensOut": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   },
                   "costUsd": {
                     "type": "number",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 1000000000000
                   },
                   "model": {
                     "type": "string",
@@ -503,7 +511,8 @@
                   },
                   "runningMs": {
                     "type": "integer",
-                    "minimum": 0
+                    "minimum": 0,
+                    "maximum": 9007199254740991
                   }
                 },
                 "additionalProperties": false
@@ -525,8 +534,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "how": {
                 "anyOf": [
@@ -578,8 +586,7 @@
             "properties": {
               "id": {
                 "type": "string",
-                "minLength": 1,
-                "maxLength": 300
+                "pattern": "^[!-~]{1,300}$"
               },
               "status": {
                 "anyOf": [
@@ -640,8 +647,7 @@
           "properties": {
             "id": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 300
+              "pattern": "^[!-~]{1,300}$"
             },
             "name": {
               "type": "string",
@@ -650,8 +656,7 @@
             },
             "key": {
               "type": "string",
-              "minLength": 1,
-              "maxLength": 300
+              "pattern": "^[!-~]{1,300}$"
             },
             "approval": {
               "type": "string",
@@ -662,13 +667,11 @@
         },
         "key": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 300
+          "pattern": "^[!-~]{1,300}$"
         },
         "sessionId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 300
+          "pattern": "^[!-~]{1,300}$"
         }
       },
       "additionalProperties": false

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
-import { applyReport, clean } from '../../server/intake.ts'
+import { applyReport, clean, cleaned } from '../../server/intake.ts'
 import { createKey } from '../../server/keys.ts'
 import { addPerson, memoryDb, post, startApp } from '../helpers.ts'
 
@@ -113,7 +113,7 @@ describe('a report', () => {
     const { db, ana } = setUp()
     const dirty = `<b>x</b>\u0007${'a'.repeat(5000)}`
     const cut = `<b>x</b>${'a'.repeat(192)}`
-    const id = `a\u0001${'i'.repeat(250)}`
+    const id = `a:${'i'.repeat(250)}`
     applyReport(db, ana, report({
       machine: { ...machine(), name: dirty, container: { name: dirty } },
       projects: [{ id, name: 'Orchard' }],
@@ -214,12 +214,113 @@ describe('the end of a session', () => {
   test('a reporter that changes to work leaves no machine and no details behind', () => {
     const { db, ana } = setUp()
     const private_ = { place: { screen: 1, desktop: 1, order: 'P1' }, details: { folder: '/home/ana/dev' } }
-    applyReport(db, ana, report({ seq: 1, sessions: [s('a', private_), s('b', private_)], machine: machine(1) }), t0)
-    applyReport(db, ana, report({ seq: 2, sessions: [s('b', private_)], ended: [{ id: 'a', how: 'crashed', at }] }), t0)
-    applyReport(db, ana, report({ seq: 3, scope: 'work', sessions: [s('b')] }), t0)
+    const mine = { ...private_, project: ORCHARD }
+    applyReport(db, ana, report({ seq: 1, sessions: [s('a', mine), s('b', mine)], machine: machine(1) }), t0)
+    applyReport(db, ana, report({ seq: 2, sessions: [s('b', mine)], ended: [{ id: 'a', how: 'crashed', at }] }), t0)
+    applyReport(db, ana, report({ seq: 3, scope: 'work', sessions: [s('b', { project: ORCHARD })] }), t0)
     expect(reporterRow(db)).toMatchObject({ machine: null, machine_json: null })
     for (const id of ['a', 'b']) expect(body(db, id)).toEqual({ kind: 'interactive', summary: 'notes' })
   })
+
+  test('a work report takes what is private away, crashed sessions too', () => {
+    const { db, ana, marko } = setUp()
+    const sessions = [s('loose'), s('private', { project: 'addr:0123abc' }), s('team', { project: ORCHARD })]
+    const ended = sessions.map(x => ({ id: x.id, how: 'crashed' as const, at }))
+    for (const person of [ana, marko]) {
+      applyReport(db, person, report({ seq: 1, sessions }), t0)
+      applyReport(db, person, report({ seq: 2, ended }), t0)
+    }
+    applyReport(db, ana, report({ reporter: 'r2', seq: 1, sessions: [s('other')] }), t0)
+    applyReport(db, ana, report({ seq: 3, scope: 'work' }), t0)
+    const of = (person: string) => db.prepare('SELECT id FROM session WHERE person = ? ORDER BY id').all(person).map(r => r.id)
+    expect(of(ana)).toEqual(['other', 'team']) // the other reporter's session is its own affair
+    expect(of(marko)).toEqual(['loose', 'private', 'team'])
+  })
+})
+
+describe('the ends of one session in one report', () => {
+  const closed = { id: 'a', how: 'closed' as const, at: '2026-12-31T10:00:00Z' }
+  const crashed = { id: 'a', how: 'crashed' as const, at: '2026-12-31T10:05:00Z' }
+  const after = (ended: Report['ended']) => {
+    const { db, ana } = setUp()
+    applyReport(db, ana, report({ seq: 1, sessions: [s('a')] }), t0)
+    applyReport(db, ana, report({ seq: 2, ended }), t0)
+    return row(db, 'a')
+  }
+
+  test.each([[[closed, crashed]], [[crashed, closed]]])('the later crash counts: %j', (ended) => {
+    expect(after(ended)).toMatchObject({ crashed: t0, since: Date.parse(crashed.at) })
+  })
+
+  test.each([0, 1])('the later closing counts', (order) => {
+    const ends = [{ ...crashed, at: closed.at }, { ...closed, at: crashed.at }]
+    expect(after(order ? ends.reverse() : ends)).toBeUndefined()
+  })
+
+  test.each([0, 1])('of two at the same time the crash counts', (order) => {
+    const ends = [closed, { ...crashed, at: closed.at }]
+    expect(after(order ? ends.reverse() : ends)).toMatchObject({ crashed: t0 })
+  })
+})
+
+describe('names', () => {
+  const command = { name: '\u0007', works: true, startedAt: at }
+  test.each<[string, Parts]>([
+    ['machine.name', { machine: { ...machine(), name: '\u0007' } }],
+    ['container.name', { machine: { ...machine(), container: { name: ' \u0000 ' } } }],
+    ['project.name', { projects: [{ id: ORCHARD, name: '\n' }] }],
+    ['command.name', { sessions: [s('a', { command })] }],
+  ])('%s that is empty after cleaning gives 400 and changes nothing', (field, parts) => {
+    const { db, ana } = setUp()
+    expect(() => applyReport(db, ana, report({ gitName: 'Ana', ...parts }), t0))
+      .toThrow(expect.objectContaining({ statusCode: 400, message: `${field} is empty`, field }))
+    expect(db.prepare('SELECT count(*) AS n FROM reporter').get()!.n).toBe(0)
+    expect(gitName(db, ana)).toBeNull()
+  })
+
+  test('a summary of which nothing is left is stored empty', () => {
+    const { db, ana } = setUp()
+    applyReport(db, ana, report({ sessions: [s('a', { summary: '\u0007' })] }), t0)
+    expect(body(db, 'a').summary).toBe('')
+  })
+})
+
+describe('the limits of one person', () => {
+  const many = (prefix: string, count: number) => Array.from({ length: count }, (_, i) => s(`${prefix}-${i}`))
+
+  test('a report that would bring them above 1,000 sessions gives 400 and changes nothing', () => {
+    const { db, ana, marko } = setUp()
+    for (let r = 0; r < 5; r++) applyReport(db, ana, report({ reporter: `r${r}`, sessions: many(`r${r}`, 200) }), t0)
+    expect(() => applyReport(db, ana, report({ reporter: 'r5', gitName: 'Ana', sessions: many('r5', 1) }), t0))
+      .toThrow(expect.objectContaining({ statusCode: 400, message: 'There are more than 1000 sessions' }))
+    expect(rows(db)).toHaveLength(1000)
+    expect(db.prepare('SELECT count(*) AS n FROM reporter').get()!.n).toBe(5)
+    expect(gitName(db, ana)).toBeNull()
+    // Who is at the limit can still change what runs, and another person has their own.
+    applyReport(db, ana, report({ reporter: 'r0', seq: 2, sessions: many('new', 200) }), t0)
+    applyReport(db, marko, report({ sessions: many('m', 1) }), t0)
+    expect(rows(db)).toHaveLength(1001)
+  })
+
+  test('a new reporter cuts those without sessions to the 100 heard from last', () => {
+    const { db, ana, marko } = setUp()
+    applyReport(db, marko, report({ reporter: 'marko' }), t0 - 1)
+    applyReport(db, ana, report({ reporter: 'busy', sessions: [s('a')] }), t0 - 1)
+    for (let i = 0; i < 101; i++) applyReport(db, ana, report({ reporter: `r${i}` }), t0 + i)
+    const left = db.prepare('SELECT id FROM reporter WHERE person = ?').all(ana).map(r => r.id)
+    expect(left).toHaveLength(101)
+    expect(left).toContain('busy')
+    expect(left).toContain('r1')
+    expect(left).not.toContain('r0')
+    expect(db.prepare('SELECT count(*) AS n FROM reporter WHERE person = ?').get(marko)!.n).toBe(1)
+  })
+})
+
+test('an address keeps up to 300 characters, so that it still leads where it did', () => {
+  const long = `https://example.com/\u0007${'a'.repeat(300)}`
+  const whole = `https://example.com/${'a'.repeat(280)}`
+  expect(cleaned({ address: long, servers: [long], name: long }))
+    .toEqual({ address: whole, servers: [whole], name: whole.slice(0, 200) })
 })
 
 describe('the report route', () => {
@@ -256,6 +357,22 @@ describe('the report route', () => {
       expect([res.statusCode, res.json()]).toEqual([400, { error: 'The report is not valid' }])
     }
     expect((await send(good({ seq: 2, sessions: [s('b', { since: '2026-13-45T99:99:99Z' })] }))).statusCode).toBe(400)
+    expect(ids(db)).toEqual(['a'])
+    expect(reporterRow(db, R1).seq).toBe(1)
+  })
+
+  test('refuses numbers that are too large, and ids that are not plain, and changes nothing', async () => {
+    const { db, send } = await server()
+    await send(good({ sessions: [s('a')] }))
+    for (const value of [2 ** 53, 1e300]) {
+      for (const bad of [
+        good({ seq: value }),
+        good({ seq: 2, machine: { ...machine(), cores: value } }),
+        good({ seq: 2, sessions: [s('a', { details: { costUsd: value } })] }),
+      ]) expect((await send(bad)).statusCode, `${value}`).toBe(400)
+    }
+    for (const id of ['a b', 'a\u0001', 'a\ud800'])
+      expect((await send(good({ seq: 2, sessions: [s(id)] }))).statusCode, JSON.stringify(id)).toBe(400)
     expect(ids(db)).toEqual(['a'])
     expect(reporterRow(db, R1).seq).toBe(1)
   })

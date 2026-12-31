@@ -83,11 +83,12 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
       body: Type.Object({
         name: Type.Optional(nameOrNull),
         password: Type.String(PASSWORD),
+        revokeKeys: Type.Optional(Type.Boolean()),
       }, { additionalProperties: false }),
     },
   }, async (req, reply) => {
-    const { name, password } = req.body
-    const person = await acceptInvitation(db, req.params.token, { password }, name ?? undefined, now())
+    const { name, password, revokeKeys } = req.body
+    const person = await acceptInvitation(db, req.params.token, { password }, name ?? undefined, now(), revokeKeys)
     setSignInCookie(reply, createSignIn(db, person.id, now()))
     return { ok: true }
   })

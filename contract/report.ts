@@ -7,15 +7,19 @@ import { Value } from 'typebox/value'
 const closed = { additionalProperties: false } as const
 
 // The limits live here, so that both sides of the contract have the same ones.
-const Name = Type.String({ minLength: 1, maxLength: 300 }) // an id, a name, a key or a code
+const Name = Type.String({ minLength: 1, maxLength: 300 }) // a name or a code
+// An id or a key: visible ASCII without spaces, so that it is stored and compared as it is.
+const Id = Type.String({ pattern: '^[!-~]{1,300}$' })
 const Text = Type.String({ maxLength: 10_000 }) // free text; the server cuts it to what it shows
 // [0-9] and not \d, which matches other digits too in the reporter's language.
 const Time = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$' })
 // Random, so that it says nothing about the machine: a team server gets it too.
 const Uuid = Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' })
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
-const Amount = Type.Number({ minimum: 0 }) // bytes, costs, processors
-const Count = Type.Integer({ minimum: 0 }) // counts and milliseconds
+// No number is larger than can be exact, or than can be true.
+const Bytes = Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
+const Amount = Type.Number({ minimum: 0, maximum: 1e12 }) // costs, processors
+const Count = Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER }) // counts and milliseconds
 const Position = Type.Integer({ minimum: 0, maximum: 99 }) // a screen or a desktop
 
 const Scope = Type.Union([Type.Literal('everything'), Type.Literal('work')])
@@ -27,7 +31,7 @@ const Load = Type.Object({
   memory: Percent,
   disk: Percent,
   seenFrom: Type.Union([Type.Literal('host'), Type.Literal('vm')]),
-  sessionsMemoryBytes: Type.Optional(Amount),
+  sessionsMemoryBytes: Type.Optional(Bytes),
 }, closed)
 
 const Container = Type.Object({
@@ -35,7 +39,7 @@ const Container = Type.Object({
   version: Type.Optional(Name),
   mode: Type.Optional(Name),
   cpus: Type.Optional(Amount),
-  memoryBytes: Type.Optional(Amount),
+  memoryBytes: Type.Optional(Bytes),
 }, closed)
 
 const Machine = Type.Object({
@@ -43,29 +47,29 @@ const Machine = Type.Object({
   os: Name,
   arch: Name,
   cores: Count,
-  memoryBytes: Amount,
+  memoryBytes: Bytes,
   load: Type.Optional(Load),
   container: Type.Optional(Container),
 }, closed)
 
 const CheckedProject = Type.Object({
   // From project.yml. Where there is none yet, 'addr:' and the SHA-256 of the address (scope 'everything' only).
-  id: Name,
+  id: Id,
   name: Name,
-  key: Type.Optional(Name),
+  key: Type.Optional(Id),
   approval: Type.Optional(Type.Literal('admin')),
 }, closed)
 
 const ProjectRef = Type.Object({
   ...CheckedProject.properties,
-  was: Type.Optional(Name), // the 'addr:' id it had before it got project.yml
+  was: Type.Optional(Id), // the 'addr:' id it had before it got project.yml
   // Scope 'everything' only, as are the servers: all that this project is reported to.
   address: Type.Optional(Name),
   servers: Type.Optional(Type.Array(Name, { maxItems: 3 })),
 }, closed)
 
 const Epic = Type.Object({
-  key: Name,
+  key: Id,
   title: Type.Optional(Text),
 }, closed)
 
@@ -117,14 +121,14 @@ const Details = Type.Object({
 }, closed)
 
 const ReportedSession = Type.Object({
-  id: Name,
+  id: Id,
   kind: Type.Union([Type.Literal('interactive'), Type.Literal('background')]),
   state: State,
   reason: Type.Optional(Text),
   since: Time,
   startedAt: Time,
   summary: Text,
-  project: Type.Optional(Name), // the id of a ProjectRef
+  project: Type.Optional(Id), // the id of a ProjectRef
   epic: Type.Optional(Epic),
   command: Type.Optional(Command),
   // Scope 'everything' only, as are the details.
@@ -133,7 +137,7 @@ const ReportedSession = Type.Object({
 }, closed)
 
 const Ended = Type.Object({
-  id: Name,
+  id: Id,
   how: Type.Union([Type.Literal('closed'), Type.Literal('crashed')]),
   at: Time,
 }, closed)
@@ -157,15 +161,15 @@ export const Report = Type.Object({
 export const ReportAnswer = Type.Object({
   ok: Type.Literal(true),
   stale: Type.Optional(Type.Literal(true)),
-  projects: Type.Array(Type.Object({ id: Name, status: ProjectStatus }, closed), { maxItems: 100 }),
+  projects: Type.Array(Type.Object({ id: Id, status: ProjectStatus }, closed), { maxItems: 100 }),
 }, closed)
 
 export const EpicCheck = Type.Object({
   v: Type.Literal(1),
   scope: Scope,
   project: CheckedProject,
-  key: Name,
-  sessionId: Name,
+  key: Id,
+  sessionId: Id,
 }, closed)
 
 export const EpicCheckAnswer = Type.Object({
