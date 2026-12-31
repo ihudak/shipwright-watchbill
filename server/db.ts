@@ -59,10 +59,10 @@ const UPGRADES = [
   CREATE INDEX api_key_person ON api_key (person);
 
   CREATE TABLE project (
-    id TEXT NOT NULL PRIMARY KEY,
+    id TEXT NOT NULL PRIMARY KEY CHECK (id NOT GLOB 'addr:*'), -- those are in private_project
     name TEXT NOT NULL,
-    key_hash TEXT,
-    approval TEXT,
+    key_hash TEXT,            -- none where the first report had no key: then none matches
+    approval TEXT CHECK (approval IN ('admin', 'off')), -- off: an admin decided that none is needed
     created INTEGER NOT NULL
   ) STRICT;
 
@@ -71,10 +71,21 @@ const UPGRADES = [
     person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
     status TEXT NOT NULL CHECK (status IN ('member', 'pending', 'removed')),
     key_hash TEXT,            -- of the key this person reported last
+    name TEXT,                -- of the project, as this person reported it
     servers TEXT,
     PRIMARY KEY (project, person)
   ) STRICT;
   CREATE INDEX member_person ON member (person);
+
+  -- A project without project.yml. Its id stands for an address, which two people can have in
+  -- common. So each person has a row of their own, and nothing here is shared.
+  CREATE TABLE private_project (
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    id TEXT NOT NULL,         -- 'addr:' and a hash
+    name TEXT NOT NULL,
+    servers TEXT,
+    PRIMARY KEY (person, id)
+  ) STRICT;
 
   CREATE TABLE reporter (
     id TEXT NOT NULL,

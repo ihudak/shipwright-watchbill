@@ -3,7 +3,7 @@ import type { Report, ReportAnswer } from '../contract/report.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { textOrNull } from './people.ts'
-import { resolveProject } from './projects.ts'
+import { dropPrivate, resolveProject } from './projects.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
 export const clean = (text: string, max = 200): string =>
@@ -144,6 +144,7 @@ export function applyReport(db: Db, person: string, report: Report, now: number)
 
     const projects = clear.projects.map(ref => ({ id: ref.id, status: resolveProject(db, person, ref, now) }))
     store(db, person, clear, (before?.machine_json ?? null) as string | null, now)
+    dropPrivate(db, person)
     const { n } = db.prepare('SELECT count(*) AS n FROM session WHERE person = ?').get(person)!
     if (Number(n) > MOST_SESSIONS) throw new HttpError(400, `There are more than ${MOST_SESSIONS} sessions`)
     if (!before) cutReporters(db, person)

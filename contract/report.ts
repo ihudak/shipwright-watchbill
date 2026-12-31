@@ -201,7 +201,7 @@ export type Place = Static<typeof Place>
 export type Details = Static<typeof Details>
 
 // A project that one person alone knows: it has no project.yml, so its id stands for its address.
-const isPrivate = (id: string) => id.startsWith('addr:')
+export const isPrivate = (id: string): boolean => id.startsWith('addr:')
 
 // The schema, and the rules it does not hold. Every project that a session names is in the list.
 // A report of scope 'work' goes to a team. Every session in it belongs to a project. It says nothing

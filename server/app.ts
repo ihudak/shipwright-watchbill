@@ -10,6 +10,7 @@ import type { StandIns } from './oidc.ts'
 import { keyRoutes } from './routes/keys.ts'
 import { oidcRoutes } from './routes/oidc.ts'
 import { peopleRoutes } from './routes/people.ts'
+import { projectRoutes } from './routes/projects.ts'
 import { reportRoutes } from './routes/report.ts'
 import { readSignIn, signinRoutes } from './signin.ts'
 
@@ -88,6 +89,8 @@ export function buildApp(o: BuildOptions): FastifyInstance {
     // How long a whole request may take to arrive. Node looks only every 30 seconds, so a late one is
     // cut after 30 to 60.
     requestTimeout: 30_000,
+    // An id in an address can be as long as the contract allows, or an admin could not get at it.
+    routerOptions: { maxParamLength: 300 },
     // Fastify changes a body to make it fit unless told not to.
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
     // A broken address is refused before any hook runs.
@@ -126,6 +129,7 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.register(peopleRoutes)
   app.register(keyRoutes)
   app.register(reportRoutes)
+  app.register(projectRoutes)
   app.register(oidcRoutes, { log, standIns })
   return app
 }
