@@ -7,8 +7,10 @@ import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { isIP } from 'node:net'
 import type { StandIns } from './oidc.ts'
+import { keyRoutes } from './routes/keys.ts'
 import { oidcRoutes } from './routes/oidc.ts'
 import { peopleRoutes } from './routes/people.ts'
+import { reportRoutes } from './routes/report.ts'
 import { readSignIn, signinRoutes } from './signin.ts'
 
 declare module 'fastify' {
@@ -98,6 +100,7 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.decorate('config', config)
   app.decorate('now', now)
   app.decorateRequest('person', null)
+  app.decorateRequest('keyOwner', null)
   app.setErrorHandler(handle)
   app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'Not found' }))
 
@@ -121,6 +124,8 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   })
   app.register(signinRoutes, { log })
   app.register(peopleRoutes)
+  app.register(keyRoutes)
+  app.register(reportRoutes)
   app.register(oidcRoutes, { log, standIns })
   return app
 }
