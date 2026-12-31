@@ -1,12 +1,15 @@
 // The server: what holds for every request, and the plugins with the routes.
 import cookie from '@fastify/cookie'
 import rateLimit from '@fastify/rate-limit'
+import fastifyStatic from '@fastify/static'
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
 import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { createEvents, type Events } from './events.ts'
+import { existsSync } from 'node:fs'
 import { isIP } from 'node:net'
+import { join, sep } from 'node:path'
 import type { StandIns } from './oidc.ts'
 import { epicCheckRoutes } from './routes/epiccheck.ts'
 import { keyRoutes } from './routes/keys.ts'
@@ -30,6 +33,7 @@ declare module 'fastify' {
 
 const CSP = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'"
 const NOT_VALID = 'The request is not valid'
+const PAGES = join(import.meta.dirname, '..', 'dist') // where the build leaves them
 
 // How a person calls a field, where its name in the request does not do.
 const FIELDS: Record<string, string> = {
@@ -76,17 +80,39 @@ function answer(log: (line: string) => void) {
   }
 }
 
+// Serves the built pages from this folder. The paths of the pages are known to the page itself, so
+// index.html answers every path that is neither a file nor under /api.
+function servePages(app: FastifyInstance, dist: string): void {
+  const built = existsSync(join(dist, 'index.html'))
+  if (built) app.register(fastifyStatic, {
+    root: dist,
+    cacheControl: false,
+    // Files in assets have a hash in their name. private: any answer can renew the sign-in, and a cache
+    // that others share must not keep that cookie.
+    setHeaders: (reply, path) => void reply.header('cache-control',
+      path.startsWith(join(dist, 'assets') + sep) ? 'private, max-age=31536000, immutable' : 'no-cache'),
+  })
+  app.setNotFoundHandler((req, reply) => {
+    if (/^\/api(?![^/?])/.test(req.url) || !['GET', 'HEAD'].includes(req.method))
+      return reply.code(404).send({ error: 'Not found' })
+    if (built) return reply.sendFile('index.html')
+    return reply.code(503).type('text/plain; charset=utf-8')
+      .send('The pages are not built. Run npm run build and start the server again.\n')
+  })
+}
+
 export type BuildOptions = {
   db: Db
   config: Config
   now?: () => number
   log?: (line: string) => void
   standIns?: StandIns // only for the tests: they stand in for Google and Microsoft, also over http
+  pages?: string // only for the tests: the folder with the built pages
 }
 
 // Routes are added with app.register, so that the limits and hooks set here hold for them.
 export function buildApp(o: BuildOptions): FastifyInstance {
-  const { db, config, now = Date.now, log = console.log, standIns } = o
+  const { db, config, now = Date.now, log = console.log, standIns, pages = PAGES } = o
   const handle = answer(log)
   const app = Fastify({
     // One proxy: the peer is believed about the last address in X-Forwarded-For, the one it added,
@@ -118,7 +144,6 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.decorateRequest('person', null)
   app.decorateRequest('keyOwner', null)
   app.setErrorHandler(handle)
-  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'Not found' }))
 
   const origin = config.PUBLIC_URL
   app.addHook('onRequest', async (req, reply) => {
@@ -146,5 +171,6 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.register(projectRoutes)
   app.register(wallRoutes)
   app.register(oidcRoutes, { log, standIns })
+  servePages(app, pages)
   return app
 }

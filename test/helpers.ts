@@ -16,11 +16,11 @@ export function addPerson(db: Db, name = 'Ana'): string {
 }
 
 // An app over its own database in memory. What it logs is in lines.
-export async function startApp(o: { db?: Db; env?: Record<string, string>; now?: () => number; standIns?: BuildOptions['standIns'] } = {}) {
+export async function startApp(o: { db?: Db; env?: Record<string, string>; now?: () => number } & Pick<BuildOptions, 'standIns' | 'pages'> = {}) {
   const db = o.db ?? memoryDb()
   const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com', ...o.env })
   const lines: string[] = []
-  const app = buildApp({ db, config, now: o.now, standIns: o.standIns, log: line => lines.push(line) })
+  const app = buildApp({ db, config, now: o.now, standIns: o.standIns, pages: o.pages, log: line => lines.push(line) })
   await app.ready()
   return { app, db, config, lines }
 }

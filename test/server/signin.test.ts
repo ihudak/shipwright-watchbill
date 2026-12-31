@@ -344,7 +344,7 @@ describe('every request', () => {
     const raw = (payload: string, type = 'application/json') =>
       app.inject({ method: 'POST', url: '/api/v1/signin', headers: { 'content-type': type }, payload })
     for (const [res, status, error] of [
-      [await app.inject('/nothing'), 404, 'Not found'],
+      [await app.inject('/api/nothing'), 404, 'Not found'],
       [await app.inject('/api/%zz'), 400, 'The request is not valid'],
       [await raw('{'), 400, 'The request is not valid'],
       [await raw('null'), 400, 'The request is not valid'],
