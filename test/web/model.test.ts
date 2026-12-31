@@ -33,8 +33,8 @@ describe('layOut', () => {
   })
 
   test('upper and lower case count the same', () => {
-    const early = at(1, 1, 'p1 A', { startedAt: iso(-200) })
-    const late = at(1, 1, 'P1 a', { startedAt: iso(-100) })
+    const early = at(1, 1, 'P1 a', { startedAt: iso(-200) })
+    const late = at(1, 1, 'p1 A', { startedAt: iso(-100) })
     expect(layOut([m], [late, early]).rows[0]!.desktops[0]).toEqual([early, late])
   })
 
@@ -136,11 +136,18 @@ describe('clashes', () => {
   const mine = (over: Partial<WallSession> = {}) => on('Ana', { mine: true, command: command('fix'), ...over })
 
   test('two people on one Epic, the viewer first and named you', () => {
-    const list = [on('Marko', { epic: { key: 'orch-010-03' } }), mine()]
+    // By name Ana would stand first: the viewer is Marko.
+    const viewer = on('Marko', { mine: true, command: command('fix') })
+    const list = [on('Ana', { epic: { key: 'orch-010-03' } }), viewer]
     expect(clashes(list)).toEqual([{
       epic: 'orch-010-03', project: 'orchard',
-      people: [{ name: 'you', command: 'fix' }, { name: 'Marko', command: 'design' }],
+      people: [{ name: 'you', command: 'fix' }, { name: 'Ana', command: 'design' }],
     }])
+  })
+
+  test('two people of the same name are two', () => {
+    const list = [on('Marko'), on('Marko', { person: { id: 'other-marko', name: 'Marko' } })]
+    expect(clashes(list)[0]!.people.map(p => p.name)).toEqual(['Marko', 'Marko'])
   })
 
   test('the others stand by name', () => {
