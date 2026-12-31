@@ -2,7 +2,7 @@ import { scrypt } from 'node:crypto'
 import { describe, expect, test, vi } from 'vitest'
 import { buildApp } from '../../server/app.ts'
 import { readConfig } from '../../server/config.ts'
-import { requireAdmin, requirePerson } from '../../server/signin.ts'
+import { adminOnly, requireAdmin, requirePerson } from '../../server/signin.ts'
 import { memoryDb, post, signedIn, startApp } from '../helpers.ts'
 
 // The real scrypt, counted: how many password hashes a request computes.
@@ -84,12 +84,21 @@ describe('setup', () => {
       [{ email: 'ana.example.com' }, 'email', 'This is not an e-mail address'],
       [{ name: '   ' }, 'name', 'The name is missing'],
       [{ name: undefined }, 'name', 'The name is missing'],
+      [{ name: '' }, 'name', 'The name is missing'],
+      [{ name: null }, 'name', 'The name is missing'],
       [{ team: 'yes' }, 'team', 'The choice of a team is not valid'],
       [{ admin: true }, 'admin', 'The field admin is not known'],
     ] as const) {
       const res = await post(app, '/api/v1/setup', { ...ana, code, ...change })
       expect([res.statusCode, res.json()], JSON.stringify(change)).toEqual([400, { error, field }])
     }
+  })
+
+  test.each([12, 200])('a password of %i characters is accepted', async (length) => {
+    const { app, lines } = await startApp()
+    const password = 'x'.repeat(length)
+    expect((await post(app, '/api/v1/setup', { ...ana, password, code: codeIn(lines) })).statusCode).toBe(200)
+    expect((await post(app, '/api/v1/signin', { email: ana.email, password })).statusCode).toBe(200)
   })
 
   test('GET start tells what the first page offers', async () => {
@@ -121,6 +130,23 @@ describe('signing in', () => {
     expect(tries).toEqual([same, same, same])
   })
 
+  test.each([
+    ['the password was changed', "UPDATE person SET password = 'another'"],
+    ['the person was removed', 'DELETE FROM person'],
+  ])('no sign-in when %s while the password was checked', async (_what, change) => {
+    const { app, db } = await setUp()
+    db.exec('DELETE FROM signin')
+    const real = (await vi.importActual<typeof import('node:crypto')>('node:crypto')).scrypt as Function
+    vi.mocked(scrypt).mockImplementationOnce(((...args: unknown[]) => {
+      db.exec(change)
+      real(...args)
+    }) as typeof scrypt)
+    const res = await post(app, '/api/v1/signin', { email: ana.email, password: ana.password })
+    expect([res.statusCode, res.json()]).toEqual([401, { error: 'The e-mail address or the password is wrong' }])
+    expect(res.cookies).toEqual([])
+    expect(db.prepare('SELECT count(*) AS n FROM signin').get()!.n).toBe(0)
+  })
+
   test.each(['signin', 'setup'])('the 11th try at %s within a minute from one address gives 429', async (route) => {
     const { app } = await startApp()
     const tryAt = (remoteAddress: string, forwarded = '') => app.inject({
@@ -138,6 +164,18 @@ describe('signing in', () => {
     const tryAs = (forwarded: string) => post(app, '/api/v1/signin', {}, { 'x-forwarded-for': forwarded })
     for (let i = 0; i < 10; i++) expect((await tryAs(`10.9.0.${i}, 10.1.0.1`)).statusCode).toBe(400)
     expect((await tryAs('10.9.0.99, 10.1.0.1')).statusCode).toBe(429)
+    expect((await tryAs('10.1.0.2')).statusCode).toBe(400)
+  })
+
+  test.each([
+    ['an address with a port', (i: number) => `10.1.0.1:${5000 + i}`],
+    ['no address at all', (i: number) => `unknown-${i}`],
+  ])('a forwarded entry that is %s counts by the peer', async (_what, entry) => {
+    const { app } = await startApp({ env: { TRUST_PROXY: 'on' } })
+    const tryAs = (forwarded: string) => post(app, '/api/v1/signin', {}, { 'x-forwarded-for': forwarded })
+    for (let i = 0; i < 10; i++) expect((await tryAs(entry(i))).statusCode).toBe(400)
+    expect((await tryAs(entry(10))).statusCode).toBe(429)
+    expect((await post(app, '/api/v1/signin', {})).statusCode).toBe(429) // the peer's own count
     expect((await tryAs('10.1.0.2')).statusCode).toBe(400)
   })
 
@@ -209,9 +247,50 @@ describe('me', () => {
     const changed = { picture: 'https://example.com/ana.png', gitName: 'ana', view: 'needs-me' }
     expect((await put(changed)).json()).toMatchObject({ ...changed, name: 'Ana' })
     expect((await put({ name: ' Ana B ' })).json()).toMatchObject({ ...changed, name: 'Ana B' })
-    expect((await put({ name: '', gitName: null, picture: null })).json())
-      .toMatchObject({ name: null, gitName: null, picture: null, view: 'needs-me' })
+    expect((await put({ gitName: ' ', picture: null })).json())
+      .toMatchObject({ name: 'Ana B', gitName: null, picture: null, view: 'needs-me' })
     for (const view of ['grid', 'paper', 'project', 'team']) expect((await put({ view })).statusCode).toBe(200)
+  })
+
+  test('a name cannot be taken away', async () => {
+    const { app, cookie } = await setUp()
+    for (const name of ['', '   ', '\u0007', null]) {
+      const res = await app.inject({ method: 'PUT', url: '/api/v1/me', headers: { cookie }, payload: { name, view: 'paper' } })
+      expect([res.statusCode, res.json()], JSON.stringify(name))
+        .toEqual([400, { error: 'The name is missing', field: 'name' }])
+    }
+    expect((await me(app, cookie)).json()).toMatchObject({ name: 'Ana', view: 'grid' })
+  })
+
+  // 4
+  test('a picture starts with https:// and is stored as the address reads', async () => {
+    const { app, cookie } = await setUp()
+    const put = (picture: string) =>
+      app.inject({ method: 'PUT', url: '/api/v1/me', headers: { cookie }, payload: { picture } })
+    expect((await put('https://Example.com/a b.png')).json().picture).toBe('https://example.com/a%20b.png')
+    for (const bad of ['https:example.com/a.png', ' https://example.com/a.png', 'HTTPS://example.com/a.png', 'https://'])
+      expect([(await put(bad)).statusCode, bad]).toEqual([400, bad])
+    const start = 'https://example.com/'
+    expect((await put(start + 'a'.repeat(2000 - start.length))).statusCode).toBe(200)
+    // 700 characters as typed, more than 2,000 as stored.
+    const res = await put(start + 'ü'.repeat(680))
+    expect([res.statusCode, res.json()])
+      .toEqual([400, { error: 'The picture can have at most 2000 characters', field: 'picture' }])
+  })
+
+  // 9
+  test('without a sign-in, or without the right, the body is not looked at', async () => {
+    const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com' })
+    const app = buildApp({ db: memoryDb(), config, log: () => {} })
+    app.post('/admin', { onRequest: adminOnly, schema: { body: { type: 'object', required: ['a'] } } }, () => 'in')
+    const send = (method: 'PUT' | 'POST', url: string, payload: string, cookie = '') =>
+      app.inject({ method, url, payload, headers: { cookie, 'content-type': 'application/json' } })
+    const marko = signedIn(app, 'Marko')
+    for (const payload of ['{', '{}', '{"admin":true}']) {
+      expect((await send('PUT', '/api/v1/me', payload)).statusCode, payload).toBe(401)
+      expect((await send('POST', '/admin', payload)).statusCode, payload).toBe(401)
+      expect((await send('POST', '/admin', payload, marko.cookie)).statusCode, payload).toBe(403)
+    }
   })
 
   test('what does not fit changes nothing', async () => {
@@ -272,6 +351,21 @@ describe('every request', () => {
       [await raw('x', 'application/x-other'), 415, 'The request is not valid'],
       [await raw(`"${'x'.repeat(2_000_000)}"`), 413, 'The request is too large'],
     ] as const) expect([res.statusCode, res.json()]).toEqual([status, { error }])
+  })
+
+  test.each([
+    ['null', null],
+    ['undefined', undefined],
+    ['an error with a status of its own', Object.assign(new Error('upstream'), { statusCode: 404 })],
+    ['an object with a status of its own', { statusCode: 400, code: 'ERR_OTHER' }],
+  ])('a thrown %s is unexpected', async (_what, thrown) => {
+    const lines: string[] = []
+    const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com' })
+    const app = buildApp({ db: memoryDb(), config, log: line => lines.push(line) })
+    app.get('/broken', async () => { throw thrown })
+    const res = await app.inject('/broken')
+    expect([res.statusCode, res.json()]).toEqual([500, { error: 'Something went wrong' }])
+    expect(lines.join('\n')).toContain('GET /broken')
   })
 
   test('an unexpected error goes to the log and not into the answer', async () => {

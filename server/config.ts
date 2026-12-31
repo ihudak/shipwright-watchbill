@@ -13,6 +13,9 @@ export type Config = {
   MICROSOFT_TENANT?: string
 }
 
+// consumers, a tenant's id, or one of its domain names. common and organizations are none of these.
+const TENANT = /^(consumers|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|([a-z0-9-]+\.)+[a-z][a-z0-9-]+)$/i
+
 const SWITCH: Record<string, boolean> = { on: true, true: true, 1: true, off: false, false: false, 0: false }
 
 function publicUrl(value: string): string {
@@ -23,7 +26,7 @@ function publicUrl(value: string): string {
 }
 
 export function readConfig(env: NodeJS.ProcessEnv): Config {
-  const get = (name: string) => env[name] || undefined // an empty variable counts as missing
+  const get = (name: string) => env[name]?.trim() || undefined // an empty variable counts as missing
   const need = (name: string) => {
     const value = get(name)
     if (!value) throw new Error(`${name} is missing`)
@@ -50,7 +53,7 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     config.MICROSOFT_CLIENT_ID = need('MICROSOFT_CLIENT_ID')
     config.MICROSOFT_CLIENT_SECRET = need('MICROSOFT_CLIENT_SECRET')
     config.MICROSOFT_TENANT = need('MICROSOFT_TENANT')
-    if (['common', 'organizations'].includes(config.MICROSOFT_TENANT.toLowerCase()))
+    if (!TENANT.test(config.MICROSOFT_TENANT))
       throw new Error("MICROSOFT_TENANT: this version handles one tenant's id or consumers, not common or organizations")
   }
   return config

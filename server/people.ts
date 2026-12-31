@@ -30,6 +30,13 @@ export function emailFrom(input: string): string {
 // A name as a person typed it, or null where nothing is left of it.
 export const textOrNull = (input: string | null): string | null => input?.replace(/\p{Cc}/gu, '').trim() || null
 
+// The name of a person, who is never shown without one.
+export function nameFrom(input: string | null): string {
+  const name = textOrNull(input)
+  if (!name) throw new HttpError(400, 'The name is missing', 'name')
+  return name
+}
+
 export function personById(db: Db, id: string): Person | null {
   const row = db.prepare('SELECT id, email, name, picture, git_name, admin, view FROM person WHERE id = ?').get(id)
   if (!row) return null

@@ -5,6 +5,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, ty
 import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
+import { isIP } from 'node:net'
 import { readSignIn, signinRoutes } from './signin.ts'
 
 declare module 'fastify' {
@@ -26,13 +27,10 @@ const FIELDS: Record<string, string> = {
 // What a route's schema refused, as a sentence about the field.
 function refused({ validation = [] }: FastifyError): HttpError {
   const first = validation[0]
-  const params = (first?.params ?? {}) as {
-    limit?: number; missingProperty?: string; requiredProperties?: string[]
-    additionalProperty?: string; additionalProperties?: string[]
-  }
-  const unknown = params.additionalProperty ?? params.additionalProperties?.[0]
+  const params = (first?.params ?? {}) as { limit?: number; missingProperty?: string; additionalProperty?: string }
+  const unknown = params.additionalProperty
   if (unknown !== undefined) return new HttpError(400, `The field ${unknown} is not known`, unknown)
-  const missing = params.missingProperty ?? params.requiredProperties?.[0]
+  const missing = params.missingProperty
   const field = missing ?? first?.instancePath.split('/')[1]
   if (!field) return new HttpError(400, NOT_VALID)
   const name = FIELDS[field] ?? field
@@ -48,15 +46,17 @@ function refused({ validation = [] }: FastifyError): HttpError {
 
 // Every error leaves as { error, field? }. What nobody expected goes to the log only.
 function answer(log: (line: string) => void) {
-  return (thrown: FastifyError | HttpError, req: FastifyRequest, reply: FastifyReply) => {
+  // Anything can be thrown, also null.
+  return (thrown: FastifyError | HttpError | null | undefined, req: FastifyRequest, reply: FastifyReply) => {
     let error: HttpError
     if (thrown instanceof HttpError) error = thrown
-    else if (thrown.validation) error = refused(thrown)
-    else if (thrown.statusCode && thrown.statusCode >= 400 && thrown.statusCode < 500)
-      error = new HttpError(thrown.statusCode, thrown.statusCode === 413 ? 'The request is too large' : NOT_VALID)
+    else if (thrown?.validation) error = refused(thrown)
+    // Only Fastify's own errors are believed about their status. Another's may come from anywhere.
+    else if (String(thrown?.code).startsWith('FST_') && thrown!.statusCode! >= 400 && thrown!.statusCode! < 500)
+      error = new HttpError(thrown!.statusCode!, thrown!.statusCode === 413 ? 'The request is too large' : NOT_VALID)
     else {
       // The route's pattern and not the address asked for, which may hold a token.
-      log(`Error in ${req.method} ${req.routeOptions.url ?? ''}: ${thrown.stack ?? thrown}`)
+      log(`Error in ${req.method} ${req.routeOptions.url ?? ''}: ${thrown?.stack ?? thrown}`)
       error = new HttpError(500, 'Something went wrong')
     }
     return reply.code(error.statusCode).send({ error: error.message, field: error.field })
@@ -87,6 +87,9 @@ export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: 
   const origin = config.PUBLIC_URL
   app.addHook('onRequest', async (req, reply) => {
     reply.header('content-security-policy', CSP)
+    // What a proxy forwards may be no address, such as one with its port. The peer's then counts:
+    // a new port must not be a new caller.
+    if (config.TRUST_PROXY && !isIP(req.ip)) delete req.headers['x-forwarded-for']
     // Only a browser sends these two headers, so a request without them is not another site's.
     if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return
     if ((req.headers.origin ?? origin) !== origin || req.headers['sec-fetch-site'] === 'cross-site')

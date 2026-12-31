@@ -6,7 +6,7 @@ import { Type } from 'typebox'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import {
-  emailFrom, hasAdmin, insertPerson, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
+  emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
   textOrNull, updatePerson, VIEWS,
 } from './people.ts'
 import { checkPassword, hashPassword, hashToken, newToken } from './secrets.ts'
@@ -31,6 +31,10 @@ export function requireAdmin(req: FastifyRequest): Person {
   if (!person.admin) throw new HttpError(403, 'Only an admin may do this')
   return person
 }
+
+// The same as a route's onRequest hook, which answers before the body is looked at.
+export const personOnly = async (req: FastifyRequest): Promise<void> => { requirePerson(req) }
+export const adminOnly = async (req: FastifyRequest): Promise<void> => { requireAdmin(req) }
 
 // Returns the token for the cookie. The database holds only its hash.
 export function createSignIn(db: Db, person: string, now: number): string {
@@ -75,7 +79,18 @@ const ALREADY_SET_UP = 'This server is set up already. Sign in'
 // Few tries, so that neither a password nor the setup code can be guessed.
 const FEW_TRIES = { rateLimit: { max: 10, timeWindow: 60_000 } }
 
+const WRONG = 'The e-mail address or the password is wrong'
+
+// null is let through where a name is needed, so that it is answered as a missing one.
 const nameOrNull = Type.Union([Type.String({ maxLength: 200 }), Type.Null()])
+
+// The address as it is stored, which can be longer than what was typed.
+function pictureFrom(input: string): string {
+  const href = input.startsWith('https://') ? URL.parse(input)?.href : undefined
+  if (!href) throw new HttpError(400, 'The picture has to be an https address', 'picture')
+  if (href.length > 2000) throw new HttpError(400, 'The picture can have at most 2000 characters', 'picture')
+  return href
+}
 
 export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => void }> = async (app, { log }) => {
   const { db, config, now } = app
@@ -83,11 +98,6 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   // A new code at each start, for as long as there is no admin.
   const code = newCode()
   if (!hasAdmin(db)) log(`Setup code: ${code.slice(0, 4)}-${code.slice(4)}`)
-
-  const signIn = (reply: FastifyReply, person: string) => {
-    setSignInCookie(reply, createSignIn(db, person, now()))
-    return { ok: true }
-  }
 
   const me = (person: Person) => ({ ...person, team: teamOn(db) })
 
@@ -100,7 +110,7 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
     schema: {
       body: Type.Object({
         code: Type.String({ maxLength: 20 }),
-        name: Type.String({ minLength: 1, maxLength: 200 }),
+        name: nameOrNull,
         email: Type.String({ maxLength: 254 }),
         password: Type.String(PASSWORD),
         team: Type.Boolean(),
@@ -111,8 +121,7 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
     if (bare(req.body.code) !== code)
       throw new HttpError(403, 'This is not the setup code in the log of the server', 'code')
     const email = emailFrom(req.body.email)
-    const name = textOrNull(req.body.name)
-    if (!name) throw new HttpError(400, 'The name is missing', 'name')
+    const name = nameFrom(req.body.name)
     const password = await hashPassword(req.body.password)
     const id = tx(db, () => {
       // Looked at again: another setup may have run while the password was hashed.
@@ -120,7 +129,8 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
       setTeam(db, req.body.team)
       return insertPerson(db, { email, name, admin: true, password }, now())
     })
-    return signIn(reply, id)
+    setSignInCookie(reply, createSignIn(db, id, now()))
+    return { ok: true }
   })
 
   app.post('/api/v1/signin', {
@@ -134,8 +144,15 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   }, async (req, reply) => {
     const found = passwordOf(db, req.body.email)
     const right = await checkPassword(req.body.password, found?.password ?? NO_PASSWORD)
-    if (!found || !right) throw new HttpError(401, 'The e-mail address or the password is wrong')
-    return signIn(reply, found.id)
+    if (!found || !right) throw new HttpError(401, WRONG)
+    const token = tx(db, () => {
+      // Looked at again: checking took a while, and the password may have been reset meanwhile.
+      const still = passwordOf(db, req.body.email)
+      if (still?.id !== found.id || still.password !== found.password) throw new HttpError(401, WRONG)
+      return createSignIn(db, found.id, now())
+    })
+    setSignInCookie(reply, token)
+    return { ok: true }
   })
 
   app.post('/api/v1/signout', async (req, reply) => {
@@ -148,10 +165,11 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   app.get('/api/v1/me', async req => me(requirePerson(req)))
 
   app.put('/api/v1/me', {
+    onRequest: personOnly,
     schema: {
       body: Type.Object({
         name: Type.Optional(nameOrNull),
-        picture: Type.Optional(Type.Union([Type.String({ maxLength: 2000 }), Type.Null()])),
+        picture: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         gitName: Type.Optional(nameOrNull),
         view: Type.Optional(Type.Enum(VIEWS)),
       }, { additionalProperties: false }),
@@ -159,11 +177,9 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   }, async (req) => {
     const { id } = requirePerson(req)
     const { name, picture, gitName, view } = req.body
-    if (typeof picture === 'string' && URL.parse(picture)?.protocol !== 'https:')
-      throw new HttpError(400, 'The picture has to be an https address', 'picture')
     updatePerson(db, id, {
-      name: name === undefined ? undefined : textOrNull(name),
-      picture,
+      name: name === undefined ? undefined : nameFrom(name),
+      picture: typeof picture === 'string' ? pictureFrom(picture) : picture,
       gitName: gitName === undefined ? undefined : textOrNull(gitName),
       view,
     })

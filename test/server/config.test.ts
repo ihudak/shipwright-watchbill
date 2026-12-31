@@ -43,8 +43,22 @@ describe('readConfig', () => {
     expect(() => readConfig({ ...url, ...microsoft, MICROSOFT_TENANT: '' })).toThrow('MICROSOFT_TENANT is missing')
   })
 
+  test('spaces around a value do not count', () => {
+    const env = { PUBLIC_URL: ' https://watch.example.com\n', PORT: ' 3000 ', TRUST_PROXY: ' on ', DATA_DIR: '   ',
+      MICROSOFT_CLIENT_ID: ' id ', MICROSOFT_CLIENT_SECRET: 'secret\n', MICROSOFT_TENANT: ' consumers ' }
+    expect(readConfig(env)).toEqual({ PUBLIC_URL: 'https://watch.example.com', PORT: 3000, TRUST_PROXY: true,
+      DATA_DIR: '/data', MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 'secret', MICROSOFT_TENANT: 'consumers' })
+    expect(() => readConfig({ PUBLIC_URL: '  ' })).toThrow('PUBLIC_URL is missing')
+  })
+
+  test('the Microsoft tenant is consumers, an id, or a domain name', () => {
+    for (const MICROSOFT_TENANT of ['consumers', '0f8fad5b-d9cb-469f-a165-70867728950e', 'example.onmicrosoft.com'])
+      expect(readConfig({ ...url, ...microsoft, MICROSOFT_TENANT }).MICROSOFT_TENANT).toBe(MICROSOFT_TENANT)
+  })
+
   test('several Microsoft tenants at once are refused', () => {
-    for (const MICROSOFT_TENANT of ['common', 'organizations', 'Common'])
+    for (const MICROSOFT_TENANT of ['common', 'organizations', 'Common', 'contoso', '0f8fad5b', 'a b.com',
+      'example.com/v2.0', 'https://example.com', '../common', 'example.com?x=1'])
       expect(() => readConfig({ ...url, ...microsoft, MICROSOFT_TENANT })).toThrow("one tenant's id or consumers")
   })
 })
