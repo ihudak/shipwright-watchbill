@@ -794,7 +794,7 @@ describe('projects', () => {
     setStatus(db, 'B', me, 'removed', { by: ana })
     open('/projects')
     expect(textOf(await region('Orchard'))).toContain('You are in it')
-    expect(textOf(await region('My lantern'))).toContain('You wait until an admin lets you in')
+    expect(textOf(await region('My lantern'))).toContain('You wait to be let in')
     expect(textOf(await region('Bookstore'))).toContain('An admin removed you')
     expect(textOf(await region('example.com/notes'))).toContain('Shown to you alone')
     expect(within(screen.getByRole('main')).queryByRole('button')).toBeNull()
@@ -884,8 +884,8 @@ describe('projects', () => {
       await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
       expect(statusOf(me, ana)).toBe('pending')
       await closed()
-      expect(textOf(await row('Zoe'))).toContain('Joined with another key')
-      expect(textOf(await row('Ana'))).not.toContain('Joined with another key')
+      expect(textOf(await row('Zoe'))).toContain('Has another key')
+      expect(textOf(await row('Ana'))).not.toContain('Has another key')
     })
 
     test('with the right key: it asks first where others have to wait for it', async () => {
@@ -967,7 +967,7 @@ describe('projects', () => {
     report(zoe, 'wbp_k')
     report(ana, 'wbp_new')
     open('/projects')
-    expect(textOf(await row('Ana'))).toContain('Joined with another key')
+    expect(textOf(await row('Ana'))).toContain('Has another key')
     const box = await asks("Accept Ana's key")
     expect(textOf(box)).toContain(
       "Ana's key becomes the project's. Zoe waits from then on, until their machine reports this key.")
@@ -1110,7 +1110,7 @@ describe('projects', () => {
     const forget = await asks('Forget this project')
     screen.getByRole('dialog', { name: `Forget ${ORCHARD}?` })
     expect(textOf(forget)).toContain(
-      'Whoever reports it next waits until you let them in. People you removed stay removed.')
+      'Whoever reports it next waits until you let them in, except admins of this server. People you removed stay removed.')
     await press('Forget this project', forget)
     await waitFor(() => expect(orchard(me)).toBeUndefined())
     await says('No project yet')
@@ -1151,7 +1151,7 @@ describe('projects', () => {
     const line = await row('Zoe')
     expect(textOf(line)).toContain('reported no key')
     expect(textOf(line)).not.toContain('does not fit')
-    expect(textOf(line)).not.toContain('Joined with another key')
+    expect(textOf(line)).not.toContain('Has another key')
     expect(within(line).queryByRole('button', { name: "Accept Zoe's key" })).toBeNull()
   })
 
@@ -1182,7 +1182,7 @@ describe('projects', () => {
     await press('Add')
     await waitFor(() => expect(statusOf(me, bo)).toBe('member'))
     expect(textOf(await row('Bo'))).toContain('has not reported it')
-    expect(textOf(await row('Bo'))).not.toContain('Joined with another key')
+    expect(textOf(await row('Bo'))).not.toContain('Has another key')
   })
 
   test('whatever else the server finds is asked about, also what the page would not expect', async () => {

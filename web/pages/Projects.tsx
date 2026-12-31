@@ -58,7 +58,7 @@ const nameOf = (p: { id: string; name: string | null }): string => p.name ?? p.i
 function ownState({ id, status }: ListedProject): string {
   if (isPrivate(id)) return 'Shown to you alone: its repository has no project.yml yet.'
   if (status === 'member') return 'You are in it.'
-  if (status === 'pending') return 'You wait until an admin lets you in. Until then your sessions of it are shown to you alone.'
+  if (status === 'pending') return 'You wait to be let in. Until then your sessions of it are shown to you alone.'
   if (status === 'removed') return 'An admin removed you. Your sessions of it are shown to you alone.'
   return 'You are not in it. You see it as an admin.'
 }
@@ -126,7 +126,7 @@ function Managed({ project, people, approval, everybody, reload }: ManagedProps)
             <>
               <p>Its name, its key and who is in it go. Its sessions are then shown to their owners alone.</p>
               <Follows outcome={outcome} />
-              <p>Whoever reports it next waits until you let them in. People you removed stay removed.</p>
+              <p>Whoever reports it next waits until you let them in, except admins of this server. People you removed stay removed.</p>
             </>
           )}>
           Forget this project
@@ -275,7 +275,7 @@ function Row({ p, children }: { p: InProject; children: ReactNode }) {
       <div>
         <Face name={nameOf(p)}><b>{nameOf(p)}</b></Face>
         <p className="hint">{facts.filter(Boolean).join(' · ')}</p>
-        {hasOtherKey(p) && <Sign sign="!" color="needs-you"><span>Joined with another key</span></Sign>}
+        {hasOtherKey(p) && <Sign sign="!" color="needs-you"><span>Has another key</span></Sign>}
       </div>
       <div className="acts">{children}</div>
     </li>
