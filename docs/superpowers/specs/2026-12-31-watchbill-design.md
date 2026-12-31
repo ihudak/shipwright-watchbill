@@ -114,7 +114,9 @@ In a container on Linux these are the host's values. In a container on a Mac the
 
 A session name that opens with `S<screen>D<desktop>` gives its place: that screen and that desktop. **Everything after it only sorts** the sessions on that desktop, from left to right. So `S1D2P1 fix the login` and `S1D2P2 tests` stand side by side in this order, and two names that both open with `S1D2P1` are no conflict: both stand on desktop 2, sorted by what follows. Numbers sort as numbers, so `P2` comes before `P10`, and where two names are the same, the session that started first comes first **(call)**. Upper and lower case count the same. `P<number>` is a habit and not a rule: `S1D2 fix the login` works as well.
 
-The summary is what follows the place, without a leading `P<number>`. **Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
+The summary is what follows the place, without a leading `P<number>`.
+
+**Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
 
 | Names on a machine | Its row in the grid, and its card in the paper drawing |
 |---|---|
