@@ -1,7 +1,7 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { isAllowed, type Report } from '../../contract/report.ts'
+import { hearingOf } from '../access.ts'
 import { HttpError } from '../errors.ts'
-import { audience, sessionProjects } from '../events.ts'
 import { applyReport } from '../intake.ts'
 import { requireKey } from '../keys.ts'
 
@@ -13,13 +13,15 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     if (!isAllowed(req.body)) throw new HttpError(400, 'The report is not valid')
     const owner = req.keyOwner!
     const report = req.body as Report
-    // Who is told: the members of the projects that the report names, or that the owner's sessions were
-    // or are in.
-    const named = report.projects.map(p => p.id)
-    const who = () => audience(db, [owner], [...named, ...sessionProjects(db, owner)])
-    const before = who()
+    // Who is told: the owner, and by the projects that the report names and those of the sessions of
+    // this reporter, as they are and as the report lists them. Another machine of the owner's is not
+    // part of it.
+    const theirs = db.prepare(`SELECT DISTINCT project FROM session WHERE person = ? AND project IS NOT NULL
+      AND (reporter = ? OR id IN (SELECT value FROM json_each(?)))`)
+      .all(owner, report.reporter.id, JSON.stringify(report.sessions.map(s => s.id)))
+    const heard = hearingOf(db, [...report.projects.map(p => p.id), ...theirs.map(row => row.project as string)], owner)
     const answer = applyReport(db, owner, report, now())
-    if (!answer.stale) events.tell(new Set([...before, ...who()]))
+    if (!answer.stale) events.tell(new Set([owner, ...heard()]))
     return answer
   })
 }

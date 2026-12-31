@@ -252,6 +252,14 @@ describe('accepting an invitation with an account', () => {
     expect(setCookies(res).find(c => c.name === 'watchbill_oidc')).toMatchObject({ value: '', path: `/api/v1/oidc/${name}` })
   })
 
+  test('tells the admins, whose page of people changes', async () => {
+    const { app, ana, invite } = await team()
+    const told: string[][] = []
+    app.events.tell = people => { told.push([...people]) }
+    await round(app, 'google', `?invitation=${invite()}`)
+    expect(told).toEqual([[ana.id]])
+  })
+
   test('the name the admin gave stays, and an https picture is taken', async () => {
     const { app, invite, me } = await team()
     google.claims = { ...google.claims, picture: 'https://example.com/marko.png' }

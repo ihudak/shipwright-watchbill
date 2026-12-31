@@ -3,9 +3,9 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { randomInt } from 'node:crypto'
 import { Type } from 'typebox'
+import { hearingOfPerson } from './access.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { aboutPerson } from './events.ts'
 import {
   emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
   textOrNull, updatePerson, VIEWS, waysOf,
@@ -210,7 +210,9 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
     }
     // Others see the name and the picture, and nothing else of this.
     const shown = changes.name !== undefined || changes.picture !== undefined
-    app.events.around(() => shown ? aboutPerson(db, id) : [], () => updatePerson(db, id, changes))
+    const heard = shown ? hearingOfPerson(db, id) : undefined
+    updatePerson(db, id, changes)
+    if (heard) app.events.tell(heard())
     return me(personById(db, id)!)
   })
 }

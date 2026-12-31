@@ -1,17 +1,21 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import { Type } from 'typebox'
+import { adminsOf, hearingOfPerson } from '../access.ts'
 import { tx } from '../db.ts'
 import {
   acceptInvitation, createInvitation, createReset, emailFrom, greyDays, linkFor, listPeople, openInvitations,
   openLink, PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
 } from '../people.ts'
-import { aboutPerson } from '../events.ts'
 import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, requireAdmin, setSignInCookie } from '../signin.ts'
 
 // People, invitations, resets, and the settings of the server.
 export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const { db, config, events, now } = app
-  const changing = (id: string, change: () => void) => events.around(() => aboutPerson(db, id), change)
+  function changing(id: string, change: () => void): void {
+    const heard = hearingOfPerson(db, id)
+    change()
+    events.tell(heard())
+  }
   const settings = () => ({ team: teamOn(db), greyDays: greyDays(db) })
 
   app.get('/api/v1/people', adminOnly, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
@@ -92,6 +96,7 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     const { name, password, revokeKeys } = req.body
     const person = await acceptInvitation(db, req.params.token, { password }, name ?? undefined, now(), revokeKeys)
     setSignInCookie(reply, createSignIn(db, person.id, now()))
+    events.tell(adminsOf(db)) // their page of people changes
     return { ok: true }
   })
 }

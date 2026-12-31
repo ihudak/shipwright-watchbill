@@ -21,7 +21,11 @@ function markedReport() {
 
   function fill(schema: Schema, path: string): unknown {
     if ('const' in schema) return schema.const
-    if (schema.anyOf) return fill(schema.anyOf[0]!, path)
+    if (schema.anyOf) {
+      // Of fixed words one is as good as another. What else a union can hold has to be filled here first.
+      if (!schema.anyOf.every(s => 'const' in s)) throw new Error(`The test cannot fill ${path}`)
+      return schema.anyOf[0]!.const
+    }
     if (schema.type === 'object')
       return Object.fromEntries(Object.entries(schema.properties!)
         .map(([name, child]) => [name, fill(child, path ? `${path}.${name}` : name)]))
@@ -50,6 +54,38 @@ function markedReport() {
   report.sessions[0]!.project = report.projects[0]!.id
   texts.set('sessions.project', texts.get('projects.id')!)
   return { report, texts, numbers }
+}
+
+// The paths of the fields of a schema, and of those of a value. A list adds nothing to a path.
+function fieldsOf(schema: Schema, path = ''): string[] {
+  if (schema.anyOf) return [...new Set(schema.anyOf.flatMap(s => fieldsOf(s, path)))]
+  if (schema.items) return fieldsOf(schema.items, path)
+  if (!schema.properties) return [path]
+  return Object.entries(schema.properties)
+    .flatMap(([name, child]) => fieldsOf(child, path ? `${path}.${name}` : name))
+}
+
+function keysOf(value: unknown, path = ''): string[] {
+  if (value === null || typeof value !== 'object') return [path]
+  const entries = Array.isArray(value)
+    ? value.map(item => ['', item] as const) : Object.entries(value)
+  if (!entries.length) return [path]
+  return [...new Set(entries.flatMap(([name, item]) =>
+    keysOf(item, path && name ? `${path}.${name}` : path || name)))].sort()
+}
+
+// Every key of a colleague's wall. A field more, of whatever kind, is one too many.
+const WALL_KEYS = [
+  'now', 'machines', 'projects.id', 'projects.name',
+  ...['id', 'person.id', 'person.name', 'mine', 'state', 'since', 'startedAt', 'lastSeen', 'summary', 'project',
+    'epic.key', 'epic.title', 'command.name', 'command.works', 'command.startedAt', 'command.endedAt', 'canDismiss',
+  ].map(key => `sessions.${key}`),
+].sort()
+
+const LIST_KEYS = {
+  marko: ['id', 'name', 'status', 'servers'],
+  admin: ['id', 'name', 'status', 'servers', 'approval',
+    ...['id', 'name', 'status', 'letIn', 'admin', 'keyMatches', 'saysApproval', 'reportedName'].map(k => `people.${k}`)],
 }
 
 // What a member of the project gets to know of Ana's session. Everything else is Ana's alone.
@@ -114,9 +150,9 @@ async function setUp() {
 }
 
 test('the report of the test has a value in every field of the contract', () => {
-  const { texts, numbers } = markedReport()
-  expect([...texts.keys()]).toContain('sessions.details.limits.note')
-  expect([...numbers.keys()]).toContain('machine.load.sessionsMemoryBytes')
+  const { report, numbers } = markedReport()
+  // But for the goodbye, with which there would be no sessions.
+  expect(keysOf(report)).toEqual(fieldsOf(Report as unknown as Schema).filter(f => f !== 'reporter.bye').sort())
   expect(new Set(numbers.values()).size).toBe(numbers.size)
 })
 
@@ -134,10 +170,11 @@ describe.each(Object.entries(MOMENTS))('the wall %s', (_, moment) => {
     // A silent session says since when its reporter is silent, and a crashed one since when it is.
     const since = wall.sessions[0].state === 'working' ? [] : ['sessions.since']
     expect(found(wall, s.marked)).toEqual(FOR_MEMBERS.filter(p => !since.includes(p)).sort())
+    expect(keysOf(wall)).toEqual(WALL_KEYS)
     expect(wall.sessions).toHaveLength(1)
+    expect(wall.sessions[0]).toMatchObject({ mine: false, canDismiss: false })
     expect(wall.sessions[0].person.name).toBe('Ana')
     expect(wall.sessions[0]).not.toHaveProperty('reason')
-    expect(Object.keys(wall.sessions[0]).filter(k => ['machine', 'container', 'place', 'details'].includes(k))).toEqual([])
     expect(wall.machines).toEqual([])
   })
 
@@ -168,6 +205,7 @@ describe('the list of projects', () => {
     const s = await setUp()
     const list = await s.get(who, '/api/v1/projects')
     expect(found(list, s.marked)).toEqual(['projects.id', 'projects.name', 'sessions.project'])
+    expect(keysOf(list)).toEqual([...LIST_KEYS[who]].sort())
   })
 
   test.each(['pending', 'removed', 'unrelated'] as const)('tells %s nothing', async (who) => {

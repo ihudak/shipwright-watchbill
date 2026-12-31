@@ -5,6 +5,7 @@ import type { Db } from '../../server/db.ts'
 import { applyReport } from '../../server/intake.ts'
 import { setGreyDays } from '../../server/people.ts'
 import { resolveProject, setStatus } from '../../server/projects.ts'
+import { everyMinute } from '../../server/events.ts'
 import { cleanUp, readWall } from '../../server/wall.ts'
 import { addPerson, memoryDb, post, signedIn, startApp } from '../helpers.ts'
 
@@ -130,6 +131,70 @@ describe('time', () => {
     expect(count(db, 'private_project')).toBe(1)
     cleanUp(db, t0 + 3 * DAY + 1)
     expect(count(db, 'private_project')).toBe(0)
+  })
+})
+
+describe('after a restart of the server', () => {
+  // A server over one database, started at a time. Its reporter reports one session.
+  async function served() {
+    const db = memoryDb()
+    const ana = addPerson(db, 'Ana')
+    let now = t0
+    let app = (await startApp({ db, now: () => now })).app
+    const hear = () => applyReport(db, ana, report('r1', { sessions: [session('a')] }), now)
+    hear()
+    const pass = (ms: number) => { now += ms }
+    const restart = async (down: number, clean = true) => {
+      if (clean) await app.close()
+      pass(down)
+      app = (await startApp({ db, now: () => now })).app
+    }
+    const state = () => readWall(db, ana, now, app.startedAt).sessions[0]!.state
+    return { db, hear, pass, restart, state, minute: () => everyMinute(app, app.startedAt, now) }
+  }
+
+  test.each([true, false])('who was silent for hours stays silent, after a clean stop: %s', async (clean) => {
+    const s = await served()
+    s.pass(3 * HOUR)
+    s.minute()
+    await s.restart(MINUTE, clean)
+    expect(s.state()).toBe('no-signal')
+    await s.restart(MINUTE)
+    expect(s.state()).toBe('no-signal')
+    s.hear()
+    expect(s.state()).toBe('working')
+  })
+
+  test('who was heard from shortly before the stop has two minutes', async () => {
+    const s = await served()
+    s.pass(HOUR)
+    s.hear()
+    s.pass(30_000)
+    await s.restart(10 * MINUTE)
+    expect(s.state()).toBe('working')
+    s.pass(120_000)
+    expect(s.state()).toBe('working')
+    s.pass(1000)
+    expect(s.state()).toBe('no-signal')
+  })
+
+  test('a run that was too short to hear anybody does not count against them', async () => {
+    const s = await served()
+    s.pass(HOUR)
+    s.hear()
+    s.pass(30_000)
+    await s.restart(10 * MINUTE)
+    s.pass(30_000)
+    await s.restart(MINUTE)
+    expect(s.state()).toBe('working')
+  })
+
+  test('at a first start, with nothing known of a run before, everybody has two minutes', async () => {
+    const s = await served()
+    await s.restart(3 * HOUR, false)
+    expect(s.state()).toBe('working')
+    s.pass(121_000)
+    expect(s.state()).toBe('no-signal')
   })
 })
 
@@ -316,11 +381,43 @@ describe('machines', () => {
     send(ana, report('r1', { machine: undefined }, true), t0 + 1000)
     const later = t0 + HOUR
     expect(wall(ana, later)).toMatchObject({
-      sessions: [], machines: [{ signal: 'no-sessions', load: { cpu: 10 }, loadAt: iso(t0 + 1000), lastSeen: iso(t0 + 1000) }],
+      sessions: [], machines: [{
+        signal: 'no-sessions', load: { cpu: 10 }, loadAt: iso(t0), lastSeen: iso(t0 + 1000),
+        verdict: { level: 'unknown', text: 'No sessions' },
+      }],
     })
     expect(cleanUp(db, t0 + 1000 + 3 * DAY)).toBe(false)
     expect(cleanUp(db, t0 + 1001 + 3 * DAY)).toBe(true)
     expect(wall(ana, t0 + 1001 + 3 * DAY).machines).toEqual([])
+  })
+
+  test('a goodbye that brings a load says when that was', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: machine('mini', { load: load('host', 10) }) }), t0)
+    send(ana, report('r1', { machine: machine('mini', { load: load('host', 12) }) }, true), t0 + 1000)
+    expect(wall(ana, t0 + HOUR).machines[0]).toMatchObject({ load: { cpu: 12 }, loadAt: iso(t0 + 1000) })
+  })
+
+  test('a silent machine promises nothing, and keeps its last load', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: machine('mini', { load: load('host', 10) }), sessions: [session('a')] }))
+    expect(wall(ana, t0 + HOUR).machines[0]).toMatchObject({
+      signal: 'silent', load: { cpu: 10 }, loadAt: iso(t0), verdict: { level: 'unknown', text: 'No signal' },
+    })
+  })
+
+  test('load and memory of the verdict are those of one reporter', () => {
+    const { ana, send, wall } = setUp()
+    const host = machine('macbook', { memoryBytes: 64e9, load: load('host', 10) })
+    send(ana, report('r1', { machine: host }))
+    send(ana, report('r1', { machine: host }, true))
+    send(ana, report('r2', {
+      machine: machine('macbook', { memoryBytes: 8e9, load: { ...load('vm', 10, 2e9), memory: 60 } }),
+      sessions: [session('a'), session('b')],
+    }))
+    expect(wall(ana).machines).toMatchObject([
+      { memoryBytes: 64e9, load: { seenFrom: 'vm' }, verdict: { level: 'good', text: 'Room for 1 more' } },
+    ])
   })
 
   test('a machine without load says so', () => {

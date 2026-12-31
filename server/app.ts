@@ -15,6 +15,7 @@ import { projectRoutes } from './routes/projects.ts'
 import { reportRoutes } from './routes/report.ts'
 import { wallRoutes } from './routes/wall.ts'
 import { readSignIn, signinRoutes } from './signin.ts'
+import { noteAlive, noteStart } from './wall.ts'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -106,10 +107,13 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.decorate('db', db)
   app.decorate('config', config)
   app.decorate('now', now)
-  app.decorate('startedAt', now())
+  const startedAt = now()
+  noteStart(db)
+  app.decorate('startedAt', startedAt)
   app.decorate('events', createEvents(db, now))
   // An event stream never ends by itself, and a stop waits for the requests that run.
   app.addHook('preClose', async () => app.events.close())
+  app.addHook('onClose', async () => noteAlive(db, startedAt, now()))
   app.decorateRequest('person', null)
   app.decorateRequest('keyOwner', null)
   app.setErrorHandler(handle)

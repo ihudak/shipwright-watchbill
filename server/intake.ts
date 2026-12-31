@@ -73,18 +73,21 @@ function cutReporters(db: Db, person: string): void {
       ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET ?)`).run(person, person, MOST_IDLE_REPORTERS)
 }
 
-// The machine as the reporter's row holds it. A team gets to know nothing about it, and a goodbye
-// that says nothing about the machine or its load leaves what was known.
-function machineJson({ reporter, machine }: Report, before: string | null): string | null {
+// The machine as the reporter's row holds it, with loadAt: when the report came that brought the load.
+// A team gets to know nothing about it, and a goodbye that says nothing about the machine or its load
+// leaves what was known.
+function machineJson({ reporter, machine }: Report, before: string | null, now: number): string | null {
   if (reporter.scope === 'work') return null
-  if (!reporter.bye || before === null) return machine ? JSON.stringify(machine) : null
-  if (!machine) return before
-  return JSON.stringify({ ...machine, load: machine.load ?? JSON.parse(before).load })
+  if (reporter.bye && !machine) return before
+  if (!machine) return null
+  if (machine.load) return JSON.stringify({ ...machine, loadAt: now })
+  const { load, loadAt } = reporter.bye && before !== null ? JSON.parse(before) : {}
+  return JSON.stringify({ ...machine, load, loadAt })
 }
 
 function store(db: Db, person: string, report: Report, before: string | null, now: number): void {
   const { id, seq, scope, bye } = report.reporter
-  const json = machineJson(report, before)
+  const json = machineJson(report, before, now)
   db.prepare(`INSERT INTO reporter (id, person, seq, machine, machine_json, last_seen, bye)
     VALUES (?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (person, id) DO UPDATE SET seq = excluded.seq, machine = excluded.machine,

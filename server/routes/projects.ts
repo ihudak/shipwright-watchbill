@@ -1,9 +1,8 @@
 import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import type { FastifyRequest } from 'fastify'
 import { Type } from 'typebox'
-import { mayManage } from '../access.ts'
+import { hearingOf, holdersOf, mayManage } from '../access.ts'
 import { HttpError } from '../errors.ts'
-import { aboutProject } from '../events.ts'
 import { changeProject, forgetProject, listProjects, setStatus } from '../projects.ts'
 import { only, personOnly, requirePerson } from '../signin.ts'
 
@@ -18,7 +17,12 @@ const managersOnly = only((req: FastifyRequest) => {
 // The projects, and what the admins decide about them.
 export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
   const { db, events } = app
-  const changing = (id: string, change: () => void) => events.around(() => aboutProject(db, id), change)
+  // Makes an admin's change and tells of it. named: who hears besides, since their own wall changes.
+  function changing(id: string, change: () => void, named: string[] = []): void {
+    const heard = hearingOf(db, [id])
+    change()
+    events.tell(new Set([...named, ...heard()]))
+  }
 
   app.get('/api/v1/projects', personOnly, async req => listProjects(db, requirePerson(req).id))
 
@@ -34,7 +38,8 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
   }, async (req) => {
     const { status, keepKey } = req.body
     const by = requirePerson(req).id
-    changing(req.params.id, () => setStatus(db, req.params.id, req.params.person, status, { by, keepKey }))
+    const { id, person } = req.params
+    changing(id, () => setStatus(db, id, person, status, { by, keepKey }), [person])
     return ok
   })
 
@@ -55,7 +60,8 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
   })
 
   app.delete<{ Params: { id: string } }>('/api/v1/projects/:id', managersOnly, async (req) => {
-    changing(req.params.id, () => forgetProject(db, req.params.id))
+    const { id } = req.params
+    changing(id, () => forgetProject(db, id), holdersOf(db, id)) // read before the rows go
     return ok
   })
 }

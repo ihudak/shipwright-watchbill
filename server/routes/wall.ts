@@ -1,6 +1,6 @@
 import type { FastifyPluginAsync } from 'fastify'
 import { PassThrough } from 'node:stream'
-import { audience } from '../events.ts'
+import { whoSeesEach } from '../access.ts'
 import { personOnly, presentSignIn, requirePerson } from '../signin.ts'
 import { dismiss, readWall } from '../wall.ts'
 
@@ -24,7 +24,7 @@ export const wallRoutes: FastifyPluginAsync = async (app) => {
   app.post<{ Params: { id: string } }>('/api/v1/sessions/:id/dismiss', personOnly, async (req) => {
     const { id } = requirePerson(req)
     const { project } = dismiss(db, id, req.params.id, now(), startedAt)
-    events.tell(audience(db, [id], [project]))
+    events.tell(whoSeesEach(db, [{ person: id, project }]))
     return { ok: true }
   })
 }

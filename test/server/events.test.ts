@@ -3,8 +3,8 @@ import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Report } from '../../contract/report.ts'
 import { everyMinute } from '../../server/events.ts'
 import { createKey } from '../../server/keys.ts'
-import { removePerson } from '../../server/people.ts'
-import { resolveProject } from '../../server/projects.ts'
+import { createInvitation, removePerson, setTeam } from '../../server/people.ts'
+import { resolveProject, setStatus } from '../../server/projects.ts'
 import { hashToken } from '../../server/secrets.ts'
 import { post, signedIn, startApp } from '../helpers.ts'
 
@@ -12,16 +12,20 @@ const t0 = Date.parse('2026-12-31T10:00:00Z')
 const P = '3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10'
 const ref = { id: P, name: 'Orchard', key: 'wbp_example-orchard' }
 const REPORTER = '4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b'
+const SECOND = '5d2b9f4a-92d7-4b05-bc6e-27a0f5d1983b' // another machine of Ana's, with a session of her own alone
 const CHANGE = 'event: change\ndata: \n\n'
 
 afterEach(() => { vi.useRealTimers() })
 
-// Ana and Marko are in Orchard, where Ana has a session. Eve has nothing to do with it.
+// Ana and Marko are in Orchard, where Ana has a session. Walt waits, Rita was removed, and Eve has
+// nothing to do with it.
 async function setUp() {
   let now = t0
   const { app, db } = await startApp({ now: () => now })
   const ana = signedIn(app, 'Ana')
   const marko = signedIn(app, 'Marko')
+  const walt = signedIn(app, 'Walt')
+  const rita = signedIn(app, 'Rita')
   const eve = signedIn(app, 'Eve')
   const admin = signedIn(app, { name: 'Admin', admin: true })
   const { key } = createKey(db, ana.id, 'mini', now)
@@ -36,6 +40,9 @@ async function setUp() {
   }, { authorization: `Bearer ${key}` })
   expect((await report()).statusCode).toBe(200)
   resolveProject(db, marko.id, ref, now)
+  resolveProject(db, walt.id, { ...ref, key: 'wbp_another' }, now)
+  resolveProject(db, rita.id, ref, now)
+  setStatus(db, P, rita.id, 'removed', { by: admin.id })
 
   type Who = { id: string; cookie: string }
   const open = (who: Who) => {
@@ -46,9 +53,17 @@ async function setUp() {
     stream.resume()
     return { stream, read: () => text.replace(/^:\n\n/, '') }
   }
-  // What each of the four is told, on connections that are new.
+  const loose = (more: Partial<Report> = {}) => report({
+    reporter: { id: SECOND, seq: ++seq, version: '1', scope: 'everything' }, projects: [],
+    sessions: [{
+      id: 'own', kind: 'interactive', state: 'working', since: '2026-12-31T09:00:00Z',
+      startedAt: '2026-12-31T09:00:00Z', summary: 's',
+    }],
+    ...more,
+  })
+  // What each of them is told, on connections that are new.
   async function told(change: () => unknown): Promise<string[]> {
-    const all = Object.entries({ ana, marko, eve, admin }).map(([name, who]) => ({ name, ...open(who) }))
+    const all = Object.entries({ ana, marko, walt, rita, eve, admin }).map(([name, who]) => ({ name, ...open(who) }))
     await change()
     await new Promise(setImmediate)
     const names = all.filter(c => c.read().includes(CHANGE)).map(c => c.name)
@@ -58,56 +73,113 @@ async function setUp() {
   }
   const as = (who: Who, method: 'PUT' | 'PATCH' | 'DELETE' | 'POST', url: string, payload?: object) =>
     app.inject({ method, url, payload, headers: { cookie: who.cookie } })
-  return { app, db, ana, marko, eve, admin, report, open, told, as, later: (ms: number) => { now += ms }, now: () => now }
+  return { app, db, ana, marko, walt, rita, eve, admin, report, loose, open, told, as, later: (ms: number) => { now += ms }, now: () => now }
 }
 
 describe('who is told of a change', () => {
+  const ALL_IN = ['ana', 'marko', 'admin']
+
   test('of a report: the owner, the members of its projects, and the admins', async () => {
     const { report, told } = await setUp()
-    expect(await told(() => report())).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => report())).toEqual(ALL_IN)
   })
 
   test('of a report that takes the last session of a project away: its members too', async () => {
     const { report, told } = await setUp()
-    expect(await told(() => report({ projects: [], sessions: [] }))).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => report({ projects: [], sessions: [] }))).toEqual(ALL_IN)
   })
 
-  test('nobody, of a report that is stale or refused', async () => {
+  test('of a report of another machine with a session of its own: the owner alone', async () => {
+    const { loose, told } = await setUp()
+    expect(await told(() => loose())).toEqual(['ana'])
+    expect(await told(() => loose())).toEqual(['ana'])
+    expect(await told(() => loose({ sessions: [] }))).toEqual(['ana'])
+  })
+
+  test('of a report of somebody who waits: nobody else', async () => {
+    const { app, db, walt, told } = await setUp()
+    const { key } = createKey(db, walt.id, 'mini', app.now())
+    expect(await told(() => post(app, '/api/v1/report', {
+      v: 1, reporter: { id: REPORTER, seq: 1, version: '1', scope: 'everything' }, ended: [],
+      projects: [{ ...ref, key: 'wbp_another' }],
+      sessions: [{
+        id: 'w', kind: 'interactive', state: 'working', since: '2026-12-31T09:00:00Z',
+        startedAt: '2026-12-31T09:00:00Z', summary: 's', project: P,
+      }],
+    }, { authorization: `Bearer ${key}` }))).toEqual(['walt'])
+  })
+
+  test('of a report that makes the members wait: they are told', async () => {
     const { report, told } = await setUp()
-    const stale = { v: 1, reporter: { id: REPORTER, seq: 0, version: '1', scope: 'everything' } } as Partial<Report>
-    expect(await told(() => report(stale))).toEqual([])
+    expect(await told(() => report({ projects: [{ ...ref, approval: 'admin' }] }))).toEqual(ALL_IN)
   })
 
-  test('of a removal from a project: who was removed too', async () => {
-    const { as, told, admin, marko } = await setUp()
-    expect(await told(() => as(admin, 'PUT', `/api/v1/projects/${P}/people/${marko.id}`, { status: 'removed' })))
-      .toEqual(['ana', 'marko', 'admin'])
+  test('nobody, of a report that is stale', async () => {
+    const { report, told } = await setUp()
+    const stale = { reporter: { id: REPORTER, seq: 0, version: '1', scope: 'everything' } } as Partial<Report>
+    expect(await told(async () => expect((await report(stale)).json()).toMatchObject({ stale: true }))).toEqual([])
   })
 
-  test('of a change of a project, and of forgetting it', async () => {
+  test('of a click on one person: that person, the members and the admins', async () => {
+    const { as, told, admin, marko, walt, rita } = await setUp()
+    const put = (who: { id: string }, status: string) =>
+      () => as(admin, 'PUT', `/api/v1/projects/${P}/people/${who.id}`, { status, keepKey: status === 'member' || undefined })
+    expect(await told(put(marko, 'removed'))).toEqual(ALL_IN)
+    expect(await told(put(walt, 'member'))).toEqual(['ana', 'walt', 'admin'])
+    expect(await told(put(rita, 'member'))).toEqual(['ana', 'walt', 'rita', 'admin'])
+  })
+
+  test('of a change of a project: those who are in before or after it', async () => {
+    const { as, told, admin, walt } = await setUp()
+    const patch = (body: object) => () => as(admin, 'PATCH', `/api/v1/projects/${P}`, body)
+    expect(await told(patch({ approval: 'admin' }))).toEqual(ALL_IN) // Ana and Marko wait now
+    expect(await told(patch({ approval: null }))).toEqual(ALL_IN)
+    expect(await told(patch({ acceptKeyOf: walt.id }))).toEqual(['ana', 'marko', 'walt', 'admin'])
+  })
+
+  test('of forgetting a project: whoever had it on their wall', async () => {
     const { as, told, admin } = await setUp()
-    expect(await told(() => as(admin, 'PATCH', `/api/v1/projects/${P}`, { approval: 'admin' })))
-      .toEqual(['ana', 'marko', 'admin'])
-    expect(await told(() => as(admin, 'DELETE', `/api/v1/projects/${P}`))).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => as(admin, 'DELETE', `/api/v1/projects/${P}`)))
+      .toEqual(['ana', 'marko', 'walt', 'rita', 'admin'])
   })
 
-  test('of a dismissal', async () => {
-    const { as, told, ana, later } = await setUp()
+  test('of a dismissal: who saw the session', async () => {
+    const { as, told, loose, ana, later } = await setUp()
+    await loose()
     later(121_000)
-    expect(await told(() => as(ana, 'POST', '/api/v1/sessions/a/dismiss'))).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => as(ana, 'POST', '/api/v1/sessions/own/dismiss'))).toEqual(['ana'])
+    expect(await told(() => as(ana, 'POST', '/api/v1/sessions/a/dismiss'))).toEqual(ALL_IN)
   })
 
-  test('of a new name: the person and who sees them', async () => {
-    const { as, told, ana, eve } = await setUp()
-    expect(await told(() => as(ana, 'PUT', '/api/v1/me', { name: 'Ana B' }))).toEqual(['ana', 'marko', 'admin'])
+  test('of a new name: the person, who sees them, and the admins', async () => {
+    const { as, told, ana, walt, eve } = await setUp()
+    expect(await told(() => as(ana, 'PUT', '/api/v1/me', { name: 'Ana B' }))).toEqual(ALL_IN)
+    expect(await told(() => as(walt, 'PUT', '/api/v1/me', { name: 'Walt B' }))).toEqual(['walt', 'admin'])
+    expect(await told(() => as(eve, 'PUT', '/api/v1/me', { name: 'Eve B' }))).toEqual(['eve', 'admin'])
     expect(await told(() => as(eve, 'PUT', '/api/v1/me', { view: 'team' }))).toEqual([])
   })
 
-  test('of a role and of a removal of a person', async () => {
-    const { as, told, admin, marko, ana } = await setUp()
-    expect(await told(() => as(admin, 'PATCH', `/api/v1/people/${marko.id}`, { admin: true })))
-      .toEqual(['ana', 'marko', 'admin'])
-    expect(await told(() => as(admin, 'DELETE', `/api/v1/people/${ana.id}`))).toEqual(['marko', 'admin'])
+  test('of a role of a person', async () => {
+    const { as, told, admin, marko, walt, eve } = await setUp()
+    const role = (who: { id: string }, is: boolean) => () => as(admin, 'PATCH', `/api/v1/people/${who.id}`, { admin: is })
+    expect(await told(role(eve, true))).toEqual(['eve', 'admin'])
+    expect(await told(role(marko, true))).toEqual(['ana', 'marko', 'eve', 'admin'])
+    expect(await told(role(walt, true))).toEqual(['ana', 'marko', 'walt', 'eve', 'admin']) // in by the role now
+  })
+
+  test('of a removal of a person', async () => {
+    const { as, told, admin, walt, rita, eve, ana } = await setUp()
+    const remove = (who: { id: string }) => () => as(admin, 'DELETE', `/api/v1/people/${who.id}`)
+    for (const who of [walt, rita, eve]) expect(await told(remove(who))).toEqual(['admin'])
+    expect(await told(remove(ana))).toEqual(['marko', 'admin'])
+  })
+
+  test('of an accepted invitation: the admins', async () => {
+    const { app, db, told, admin } = await setUp()
+    setTeam(db, true)
+    const token = createInvitation(db, { email: 'new@example.com', name: 'New' }, admin.id, app.now())
+    expect(await told(() => post(app, `/api/v1/invitations/${token}`, { password: 'a long password' })))
+      .toEqual(['admin'])
   })
 
   test('of what a minute brings: a session that turns grey, once, and one that goes', async () => {
@@ -115,13 +187,21 @@ describe('who is told of a change', () => {
     later(120_000)
     expect(await told(() => everyMinute(app, t0 - 60_000, now()))).toEqual([])
     later(1000)
-    expect(await told(() => everyMinute(app, t0 + 120_000, now()))).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => everyMinute(app, t0 + 120_000, now()))).toEqual(ALL_IN)
     const last = now()
     later(60_000)
     expect(await told(() => everyMinute(app, last, now()))).toEqual([])
     later(3 * 24 * 60 * 60 * 1000)
-    expect(await told(() => everyMinute(app, now() - 60_000, now()))).toEqual(['ana', 'marko', 'admin'])
+    expect(await told(() => everyMinute(app, now() - 60_000, now()))).toEqual(ALL_IN)
     expect(app.db.prepare('SELECT count(*) AS n FROM session').get()!.n).toBe(0)
+  })
+
+  test('of a silent session of its own alone: the owner', async () => {
+    const { app, db, loose, told, later, now } = await setUp()
+    await loose()
+    db.prepare('DELETE FROM reporter WHERE id = ?').run(REPORTER)
+    later(121_000)
+    expect(await told(() => everyMinute(app, t0, now()))).toEqual(['ana'])
   })
 })
 
@@ -155,6 +235,13 @@ describe('a connection', () => {
     const all = Array.from({ length: 11 }, () => open(ana))
     expect(all.map(c => c.stream.writableEnded)).toEqual([true, ...Array(10).fill(false)])
     expect(other.stream.writableEnded).toBe(false)
+  })
+
+  test('that is closed for a newer one is told so first', async () => {
+    const { ana, open } = await setUp()
+    const all = Array.from({ length: 11 }, () => open(ana))
+    await new Promise(setImmediate)
+    expect(all.map(c => c.read())).toEqual(['event: full\ndata: \n\n', ...Array(10).fill('')])
   })
 
   test.each([

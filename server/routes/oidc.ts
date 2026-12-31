@@ -1,6 +1,7 @@
 // Signing in with Google and Microsoft. A browser opens the two GET routes itself, so they answer
 // with a redirect, also when something does not work.
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from 'fastify'
+import { adminsOf } from '../access.ts'
 import { HttpError } from '../errors.ts'
 import {
   createOidc, type Flow, FLOW_LASTS, joinWithAccount, OidcFailure, personOfAccount, type Provider, PROVIDERS,
@@ -112,8 +113,10 @@ export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: s
       }
 
       let person: string
-      if (flow.invitation !== undefined) person = (await joinWithAccount(db, provider, flow.invitation, claims, now())).id
-      else {
+      if (flow.invitation !== undefined) {
+        person = (await joinWithAccount(db, provider, flow.invitation, claims, now())).id
+        app.events.tell(adminsOf(db)) // their page of people changes
+      } else {
         const owner = personOfAccount(db, claims)
         if (!owner) throw new OidcFailure('unknown')
         person = owner

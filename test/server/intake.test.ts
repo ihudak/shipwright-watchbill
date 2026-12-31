@@ -65,7 +65,7 @@ describe('a report', () => {
     })
     const reporter = reporterRow(db)
     expect(reporter).toMatchObject({ person: ana, seq: 1, machine: 'workstation', last_seen: t0, bye: null })
-    expect(JSON.parse(reporter.machine_json as string)).toEqual(machine(58))
+    expect(JSON.parse(reporter.machine_json as string)).toEqual({ ...machine(58), loadAt: t0 })
   })
 
   test('that is older changes nothing', () => {
@@ -202,10 +202,10 @@ describe('the end of a session', () => {
     applyReport(db, ana, report({ seq: 3, bye: true, sessions: [s('b')] }), t0 + 1)
     expect(ids(db)).toEqual(['a'])
     expect(reporterRow(db)).toMatchObject({ bye: t0 + 1, last_seen: t0 + 1, machine: 'workstation' })
-    expect(JSON.parse(reporterRow(db).machine_json as string)).toEqual(machine(58))
+    expect(JSON.parse(reporterRow(db).machine_json as string)).toEqual({ ...machine(58), loadAt: t0 })
 
     applyReport(db, ana, report({ seq: 4, bye: true, machine: machine() }), t0 + 2)
-    expect(JSON.parse(reporterRow(db).machine_json as string)).toEqual(machine(58))
+    expect(JSON.parse(reporterRow(db).machine_json as string)).toEqual({ ...machine(58), loadAt: t0 })
     applyReport(db, ana, report({ seq: 5, machine: machine() }), t0 + 3)
     expect(JSON.parse(reporterRow(db).machine_json as string)).toEqual(machine())
     expect(reporterRow(db).bye).toBeNull()

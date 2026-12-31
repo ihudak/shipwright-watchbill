@@ -57,10 +57,37 @@ const DAY = 24 * 60 * 60 * 1000 // a crashed session stays this long
 
 const iso = (time: number) => new Date(time).toISOString()
 
-// Whether nothing is known of a reporter: it said no goodbye, and no word for two minutes. A server
-// that has just started has not listened that long yet.
-const isSilent = (r: { last_seen: number; bye: number | null }, now: number, startedAt: number) =>
-  r.bye === null && now - Math.max(r.last_seen, startedAt) > SILENT_AFTER
+const setting = (db: Db, name: string): number | undefined => {
+  const value = db.prepare('SELECT value FROM setting WHERE name = ?').get(name)?.value
+  return value === undefined ? undefined : Number(value)
+}
+const keep = (db: Db, name: string, time: number) =>
+  db.prepare('INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?)').run(name, String(time))
+
+// Notes in 'alive' when the server was last at work. One that has not listened for two minutes yet
+// knows nothing of who is silent, and leaves what an earlier run noted.
+export function noteAlive(db: Db, startedAt: number, now: number): void {
+  if (now - startedAt >= SILENT_AFTER) keep(db, 'alive', now)
+}
+
+// For the start of the server: keeps when the run before was last at work, since this one overwrites it.
+export function noteStart(db: Db): void {
+  const alive = setting(db, 'alive')
+  if (alive !== undefined) keep(db, 'aliveBefore', alive)
+}
+
+// Says whether nothing is known of a reporter: it said no goodbye, and no word for two minutes. A
+// server that has just started has not listened that long yet, so it gives everybody two minutes from
+// its start, but not who was silent already when the run before was last at work.
+function silence(db: Db, now: number, startedAt: number) {
+  const before = setting(db, 'aliveBefore')
+  return (r: { last_seen: number; bye: number | null }): boolean => {
+    if (r.bye !== null) return false
+    const wasSilent = before !== undefined && before - r.last_seen > SILENT_AFTER
+    return now - (wasSilent ? r.last_seen : Math.max(r.last_seen, startedAt)) > SILENT_AFTER
+  }
+}
+type IsSilent = ReturnType<typeof silence>
 
 type SessionRow = {
   id: string; person: string; project: string | null; state: State; reason: string | null
@@ -71,7 +98,8 @@ type SessionRow = {
 type ReporterRow = { machine: string; machine_json: string; last_seen: number; bye: number | null }
 type Body = { summary: string; epic?: Epic; command?: Command; place?: Place; details?: Details }
 type MachineBody = {
-  name: string; os: string; cores: number; memoryBytes: number; load?: Load; container?: { name: string }
+  name: string; os: string; cores: number; memoryBytes: number; load?: Load; loadAt?: number
+  container?: { name: string }
 }
 
 // The same for a person and a name in any case, and says nothing of either.
@@ -80,10 +108,10 @@ const machineId = (person: string, name: string) =>
 
 // One card for the reporters of one machine, which come newest first. sessions: how many run on the
 // live ones.
-function card(id: string, reporters: ReporterRow[], sessions: number, now: number, startedAt: number): WallMachine {
+function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: IsSilent): WallMachine {
   const all = reporters.map(r => ({
     ...r, body: JSON.parse(r.machine_json) as MachineBody,
-    live: r.bye === null && !isSilent(r, now, startedAt),
+    live: r.bye === null && !isSilent(r),
   }))
   const live = all.filter(r => r.live)
   const fromHost = (r: typeof all[number]) => r.body.load?.seenFrom === 'host'
@@ -99,11 +127,14 @@ function card(id: string, reporters: ReporterRow[], sessions: number, now: numbe
     const memory = live.flatMap(r => r.body.load?.sessionsMemoryBytes ?? [])
     load = { ...rest, ...(memory.length && { sessionsMemoryBytes: memory.reduce((a, b) => a + b) }) }
   }
+  const signal = live.length ? 'live' : all.some(r => r.bye === null) ? 'silent' : 'no-sessions'
   return {
     id, name: newest.body.name, os: values.os, cores: values.cores, memoryBytes: values.memoryBytes,
-    ...(load && { load, loadAt: iso(from!.last_seen) }),
-    verdict: verdict({ load, memoryBytes: values.memoryBytes, sessions }),
-    signal: live.length ? 'live' : all.some(r => r.bye === null) ? 'silent' : 'no-sessions',
+    ...(load && { load, loadAt: iso(from!.body.loadAt!) }),
+    // A machine that is not live promises nothing. The memory is that of the reporter whose load it is.
+    verdict: signal === 'live' ? verdict({ load, memoryBytes: (from ?? newest).body.memoryBytes, sessions })
+      : { level: 'unknown', text: signal === 'silent' ? 'No signal' : 'No sessions' },
+    signal,
     lastSeen: iso(newest.last_seen),
   }
 }
@@ -116,6 +147,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
     WHERE s.dismissed IS NULL ORDER BY s.started, s.person, s.id`).all() as SessionRow[]
   const sights = maySeeEach(db, viewer, rows)
+  const isSilent = silence(db, now, startedAt)
   const running = new Map<string, number>() // sessions of the live reporters, by machine
   const sessions: WallSession[] = []
 
@@ -123,12 +155,12 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
     if (sights[i] === 'none') return
     const mine = sights[i] === 'all'
     const body = JSON.parse(row.body_json) as Body
-    const silent = isSilent(row, now, startedAt)
+    const silent = isSilent(row)
     const crashed = row.crashed !== null
     const state: ShownState = crashed ? 'stopped' : silent ? 'no-signal' : row.state
     const machine = mine && row.machine_json !== null ? JSON.parse(row.machine_json) as MachineBody : undefined
-    const card = machine && machineId(viewer, row.machine!)
-    if (card && !crashed && !silent && row.bye === null) running.set(card, (running.get(card) ?? 0) + 1)
+    const cardId = machine && machineId(viewer, row.machine!)
+    if (cardId && !crashed && !silent && row.bye === null) running.set(cardId, (running.get(cardId) ?? 0) + 1)
     const { epic, command } = body
     // Field by field: what the contract gets later is nobody else's until it is added here.
     sessions.push({
@@ -149,7 +181,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
           ...(command.endedAt !== undefined && { endedAt: command.endedAt }),
         },
       }),
-      ...(card && { machine: card }),
+      ...(cardId && { machine: cardId }),
       ...(machine?.container && { container: machine.container.name }),
       ...(mine && body.place && { place: body.place }),
       ...(mine && body.details && { details: body.details }),
@@ -159,20 +191,18 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
 
   return {
     now: iso(now),
-    machines: machinesOf(db, viewer, running, now, startedAt),
+    machines: machinesOf(db, viewer, running, isSilent),
     sessions,
     projects: projectsOf(db, viewer, sessions),
   }
 }
 
 // The viewer's own: nobody is told of another's machine.
-function machinesOf(
-  db: Db, viewer: string, running: Map<string, number>, now: number, startedAt: number,
-): WallMachine[] {
+function machinesOf(db: Db, viewer: string, running: Map<string, number>, isSilent: IsSilent): WallMachine[] {
   const rows = db.prepare(`SELECT machine, machine_json, last_seen, bye FROM reporter
     WHERE person = ? AND machine_json IS NOT NULL ORDER BY last_seen DESC, rowid DESC`).all(viewer) as ReporterRow[]
   const byId = Map.groupBy(rows, row => machineId(viewer, row.machine))
-  return [...byId].map(([id, reporters]) => card(id, reporters, running.get(id) ?? 0, now, startedAt))
+  return [...byId].map(([id, reporters]) => card(id, reporters, running.get(id) ?? 0, isSilent))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
@@ -197,7 +227,7 @@ export function dismiss(db: Db, viewer: string, id: string, now: number, started
       WHERE s.person = ? AND s.id = ? AND s.dismissed IS NULL`).get(viewer, id) as
       { project: string | null; crashed: number | null; last_seen: number; bye: number | null } | undefined
     if (!row) throw new HttpError(404, 'This session is not there')
-    if (row.crashed === null && !isSilent(row, now, startedAt))
+    if (row.crashed === null && !silence(db, now, startedAt)(row))
       throw new HttpError(409, 'This session still runs. It cannot be dismissed')
     db.prepare('UPDATE session SET dismissed = ? WHERE person = ? AND id = ?').run(now, viewer, id)
     return { project: row.project }
