@@ -250,9 +250,13 @@ legend { margin-bottom: .4rem }
 .past { opacity: .6 }
 .away { position: fixed; bottom: 1rem; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); z-index: 30; background: var(--ink); color: var(--card); font-size: .85rem; border-radius: 8px; padding: .5rem 1rem }
 
+/* The grid is wide: the list beside it goes below sooner than in the other view with two parts. */
+@media (width <= 1100px) {
+  .combo { grid-template-columns: minmax(0, 1fr) }
+}
 @media (width < 1000px) {
   body { padding: 1rem }
-  .combo, .qwrap { grid-template-columns: minmax(0, 1fr) }
+  .qwrap { grid-template-columns: minmax(0, 1fr) }
 }
 @media (width < 700px) {
   .mach .hd, .desks { grid-template-columns: minmax(0, 1fr) }
