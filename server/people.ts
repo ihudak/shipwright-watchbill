@@ -92,15 +92,21 @@ export function setGreyDays(db: Db, days: number): void {
   db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('greyDays', ?)").run(String(days))
 }
 
-// Everybody, with the ways each one can sign in: a password, and the issuers of their accounts.
+// The ways a person can sign in: a password, and the issuers of their accounts.
+export function waysOf(db: Db, id: string): string[] {
+  const password = db.prepare('SELECT 1 FROM person WHERE id = ? AND password IS NOT NULL').get(id)
+  const issuers = db.prepare('SELECT DISTINCT issuer FROM identity WHERE person = ? ORDER BY issuer').all(id)
+  return [...(password ? ['password'] : []), ...issuers.map(row => row.issuer as string)]
+}
+
+// Everybody, with the ways each one can sign in.
 export function listPeople(db: Db) {
-  const issuers = db.prepare('SELECT DISTINCT issuer FROM identity WHERE person = ? ORDER BY issuer')
-  return db.prepare('SELECT id, email, name, picture, admin, password, created FROM person ORDER BY created, rowid')
-    .all().map(({ password, admin, created, ...person }) => ({
+  return db.prepare('SELECT id, email, name, picture, admin, created FROM person ORDER BY created, rowid')
+    .all().map(({ admin, created, ...person }) => ({
       ...person,
       admin: admin === 1,
       created: new Date(created as number).toISOString(),
-      ways: [...(password ? ['password'] : []), ...issuers.all(person.id as string).map(row => row.issuer)],
+      ways: waysOf(db, person.id as string),
     }))
 }
 

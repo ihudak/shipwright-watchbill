@@ -13,8 +13,9 @@ export type Config = {
   MICROSOFT_TENANT?: string
 }
 
-// consumers, a tenant's id, or one of its domain names. common and organizations are none of these.
-const TENANT = /^(consumers|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}|([a-z0-9-]+\.)+[a-z][a-z0-9-]+)$/i
+// consumers or a tenant's id. common and organizations are neither, and a domain name will not do:
+// Microsoft names a tenant by its id in what it signs.
+const TENANT = /^(consumers|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i
 
 const SWITCH: Record<string, boolean> = { on: true, true: true, 1: true, off: false, false: false, 0: false }
 
@@ -54,7 +55,8 @@ export function readConfig(env: NodeJS.ProcessEnv): Config {
     config.MICROSOFT_CLIENT_SECRET = need('MICROSOFT_CLIENT_SECRET')
     config.MICROSOFT_TENANT = need('MICROSOFT_TENANT')
     if (!TENANT.test(config.MICROSOFT_TENANT))
-      throw new Error("MICROSOFT_TENANT: this version handles one tenant's id or consumers, not common or organizations")
+      throw new Error("MICROSOFT_TENANT: this version handles one tenant's id or consumers, not common, "
+        + "organizations or a domain name; the tenant's id is in the Entra admin center, under Overview, Tenant ID")
   }
   return config
 }

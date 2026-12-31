@@ -51,8 +51,8 @@ describe('readConfig', () => {
     expect(() => readConfig({ PUBLIC_URL: '  ' })).toThrow('PUBLIC_URL is missing')
   })
 
-  test('the Microsoft tenant is consumers, an id, or a domain name', () => {
-    for (const MICROSOFT_TENANT of ['consumers', '0f8fad5b-d9cb-469f-a165-70867728950e', 'example.onmicrosoft.com'])
+  test('the Microsoft tenant is consumers or an id', () => {
+    for (const MICROSOFT_TENANT of ['consumers', '0f8fad5b-d9cb-469f-a165-70867728950e'])
       expect(readConfig({ ...url, ...microsoft, MICROSOFT_TENANT }).MICROSOFT_TENANT).toBe(MICROSOFT_TENANT)
   })
 
@@ -60,5 +60,10 @@ describe('readConfig', () => {
     for (const MICROSOFT_TENANT of ['common', 'organizations', 'Common', 'contoso', '0f8fad5b', 'a b.com',
       'example.com/v2.0', 'https://example.com', '../common', 'example.com?x=1'])
       expect(() => readConfig({ ...url, ...microsoft, MICROSOFT_TENANT })).toThrow("one tenant's id or consumers")
+  })
+
+  test('a domain name is refused, with where to find the id', () => {
+    expect(() => readConfig({ ...url, ...microsoft, MICROSOFT_TENANT: 'example.onmicrosoft.com' }))
+      .toThrow("the tenant's id is in the Entra admin center, under Overview, Tenant ID")
   })
 })

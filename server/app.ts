@@ -6,6 +6,8 @@ import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { isIP } from 'node:net'
+import type { StandIns } from './oidc.ts'
+import { oidcRoutes } from './routes/oidc.ts'
 import { peopleRoutes } from './routes/people.ts'
 import { readSignIn, signinRoutes } from './signin.ts'
 
@@ -65,9 +67,17 @@ function answer(log: (line: string) => void) {
   }
 }
 
+export type BuildOptions = {
+  db: Db
+  config: Config
+  now?: () => number
+  log?: (line: string) => void
+  standIns?: StandIns // only for the tests: they stand in for Google and Microsoft, also over http
+}
+
 // Routes are added with app.register, so that the limits and hooks set here hold for them.
-export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: (line: string) => void }): FastifyInstance {
-  const { db, config, now = Date.now, log = console.log } = o
+export function buildApp(o: BuildOptions): FastifyInstance {
+  const { db, config, now = Date.now, log = console.log, standIns } = o
   const handle = answer(log)
   const app = Fastify({
     // One proxy: the peer is believed about the last address in X-Forwarded-For, the one it added,
@@ -111,5 +121,6 @@ export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: 
   })
   app.register(signinRoutes, { log })
   app.register(peopleRoutes)
+  app.register(oidcRoutes, { log, standIns })
   return app
 }

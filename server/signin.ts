@@ -7,7 +7,7 @@ import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import {
   emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
-  textOrNull, updatePerson, VIEWS,
+  textOrNull, updatePerson, VIEWS, waysOf,
 } from './people.ts'
 import { checkPassword, hashPassword, hashToken, newToken } from './secrets.ts'
 
@@ -106,7 +106,7 @@ const WRONG = 'The e-mail address or the password is wrong'
 export const nameOrNull = Type.Union([Type.String({ maxLength: 200 }), Type.Null()])
 
 // The address as it is stored, which can be longer than what was typed.
-function pictureFrom(input: string): string {
+export function pictureFrom(input: string): string {
   const href = input.startsWith('https://') ? URL.parse(input)?.href : undefined
   if (!href) throw new HttpError(400, 'The picture has to be an https address', 'picture')
   if (href.length > 2000) throw new HttpError(400, 'The picture can have at most 2000 characters', 'picture')
@@ -120,7 +120,7 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   const code = newCode()
   if (!hasAdmin(db)) log(`Setup code: ${code.slice(0, 4)}-${code.slice(4)}`)
 
-  const me = (person: Person) => ({ ...person, team: teamOn(db) })
+  const me = (person: Person) => ({ ...person, team: teamOn(db), ways: waysOf(db, person.id) })
 
   app.get('/api/v1/start', async () => ({
     setup: !hasAdmin(db), google: !!config.GOOGLE_CLIENT_ID, microsoft: !!config.MICROSOFT_CLIENT_ID,

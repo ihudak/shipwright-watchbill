@@ -1,7 +1,7 @@
 // What the tests of the server share.
 import { randomUUID } from 'node:crypto'
 import type { FastifyInstance } from 'fastify'
-import { buildApp } from '../server/app.ts'
+import { buildApp, type BuildOptions } from '../server/app.ts'
 import { readConfig } from '../server/config.ts'
 import { type Db, openDb } from '../server/db.ts'
 import { createSignIn } from '../server/signin.ts'
@@ -16,11 +16,11 @@ export function addPerson(db: Db, name = 'Ana'): string {
 }
 
 // An app over its own database in memory. What it logs is in lines.
-export async function startApp(o: { db?: Db; env?: Record<string, string>; now?: () => number } = {}) {
+export async function startApp(o: { db?: Db; env?: Record<string, string>; now?: () => number; standIns?: BuildOptions['standIns'] } = {}) {
   const db = o.db ?? memoryDb()
   const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com', ...o.env })
   const lines: string[] = []
-  const app = buildApp({ db, config, now: o.now, log: line => lines.push(line) })
+  const app = buildApp({ db, config, now: o.now, standIns: o.standIns, log: line => lines.push(line) })
   await app.ready()
   return { app, db, config, lines }
 }

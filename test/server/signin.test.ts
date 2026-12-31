@@ -54,7 +54,7 @@ describe('setup', () => {
     const { app, cookie } = await setUp()
     expect((await me(app, cookie)).json()).toEqual({
       id: expect.any(String), email: 'ana@example.com', name: 'Ana', picture: null, gitName: null,
-      admin: true, view: 'grid', team: false,
+      admin: true, view: 'grid', team: false, ways: ['password'],
     })
   })
 
