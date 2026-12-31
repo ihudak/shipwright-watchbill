@@ -91,7 +91,7 @@ export function Form({ fields, button, send, done, children }: FormProps) {
       {children}
       {error && !wrong && <Wrong>{error.message}</Wrong>}
       <div className="send">
-        <button type="submit" className="main" aria-disabled={busy}>{button}</button>
+        <button type="submit" className="main" aria-disabled={busy} data-sending={busy || undefined}>{button}</button>
         {done && <span role="status">{said && done}</span>}
       </div>
     </form>
@@ -119,6 +119,7 @@ export function Act({ children, name, ask, run, off = false }: ActProps) {
   return (
     <>
       <button type="button" ref={button} aria-label={name} aria-disabled={busy || off}
+        data-sending={busy || undefined}
         onClick={() => {
           if (off) return
           if (ask) setAsked(true)
@@ -147,7 +148,7 @@ export function Ask({ title, action, text, run, close, ready = true }: AskProps)
       {error && <Wrong>{error.message}</Wrong>}
       <div className="answers">
         <Cancel close={close} />
-        <button type="button" className="main" aria-disabled={busy || !ready}
+        <button type="button" className="main" aria-disabled={busy || !ready} data-sending={busy || undefined}
           onClick={() => {
             if (ready) void work(async () => {
               await run()

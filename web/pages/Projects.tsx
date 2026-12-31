@@ -173,7 +173,7 @@ function useTrial(change: Change, project: ListedProject, first?: Found) {
 
 const APPROVAL_AFTER = {
   admin: 'From then on joining needs an admin.',
-  off: 'From then on joining needs no admin.',
+  off: 'From then on whoever reports the project\'s key is in, unless they were removed.',
   undecided: 'The approval is then undecided, and no longer switched off.',
 }
 
@@ -192,19 +192,21 @@ function Follows({ outcome: { approval, key, changes }, about, nobody }: Follows
   }
   const waits = who('waits', 'wait', c => c.after === 'pending')
   const stays = who('stays', 'stay', c => c.after === 'removed' && c.before === 'pending')
+  // Without the need for an admin, the key is the way back in: unless a report ends that first.
+  const until = approval.after === 'admin' ? ' from then on, until an admin lets them in.'
+    : ' from then on. Reporting this key gets them in again, unless a report says that joining needs an admin.'
   const sentences = [
     about && key === 'new' && `${nameOf(about)}'s key becomes the project's.`,
     who('comes in.', 'come in.', c => c.after === 'member'),
-    waits && `${waits} from then on, until `
-      + (approval.after === 'admin' ? 'an admin lets them in.' : 'their machine reports this key.'),
+    waits && waits + until,
     who('no longer sees what the others do in it.', 'no longer see what the others do in it.',
       c => c.after === 'removed' && c.before === 'member' && !c.stillSees),
     who('is an admin of this server and still sees it.', 'are admins of this server and still see it.', c => c.stillSees),
     stays && `${stays} out, also when they report it again, until an admin lets them in.`,
     who('is no longer in it.', 'are no longer in it.', c => c.after === null && c.before === 'member'),
-    who('no longer waits.', 'no longer wait.', c => c.after === null && c.before === 'pending'),
+    who('no longer waits, and is not let in.', 'no longer wait, and are not let in.', c => c.after === null && c.before === 'pending'),
     !changes.length && nobody,
-    about && changes.every(c => c.id === about.id) && 'Nobody else comes in or has to wait.',
+    about && changes.every(c => c.id === about.id) && 'Nobody else comes in, and nobody else who is in has to wait.',
     approval.before !== approval.after && APPROVAL_AFTER[approval.after ?? 'undecided'],
   ]
   return <p>{sentences.filter(Boolean).join(' ')}</p>
@@ -309,17 +311,21 @@ function OtherKey({ p, close, project, reload }: Of & { p: InProject; close: () 
   const accepting = useTrial(accept, project)
   const keeping = useTrial(keep, project)
   const { busy, error, work } = useWork()
+  const [sent, setSent] = useState<string>() // which of the two
   if (!accepting.found || !keeping.found) return null
 
   const option = (action: string, change: Change, { found, ready }: ReturnType<typeof useTrial>) => (
     <div className="option">
-      <button type="button" aria-disabled={busy || !ready} onClick={() => {
-        if (ready) void work(async () => {
-          await make(change)
-          close()
-          void reload()
-        })
-      }}>
+      <button type="button" aria-disabled={busy || !ready} data-sending={(busy && sent === action) || undefined}
+        onClick={() => {
+          if (!ready || busy) return
+          setSent(action)
+          void work(async () => {
+            await make(change)
+            close()
+            void reload()
+          })
+        }}>
         {action}
       </button>
       {found!.outcome ? <Follows outcome={found!.outcome} about={p} /> : <Wrong>{found!.error!.message}</Wrong>}
@@ -339,10 +345,10 @@ function OtherKey({ p, close, project, reload }: Of & { p: InProject; close: () 
 
 const APPROVAL = {
   admin: 'Joining needs an admin. The key alone lets nobody in.',
-  off: "An admin switched the approval off. Whoever reports the project's key is in, unless they were removed. With "
-    + 'another key the approval is undecided again.',
-  undecided: "Not decided. Whoever reports the project's key is in, unless they were removed. This ends when the report "
-    + 'of one of them, or of anybody else who is in, says that joining needs an admin.',
+  off: "An admin switched the approval off. Whoever reports the project's key is in, unless they were removed. This "
+    + 'ends when an admin accepts another key.',
+  undecided: "Not decided. Whoever reports the project's key is in, unless they were removed. This ends when somebody "
+    + 'who is in, or who comes with this key and was not removed, reports that joining needs an admin.',
 }
 
 function Approval({ people, approval, ...of }: Of & Pick<ManagedProps, 'people' | 'approval'>) {

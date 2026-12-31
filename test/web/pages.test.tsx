@@ -208,6 +208,7 @@ describe('signing in', () => {
     await user.dblClick(send)
     await user.keyboard('{Enter}')
     expect(send.getAttribute('aria-disabled')).toBe('true')
+    expect(send.hasAttribute('data-sending')).toBe(true) // which the pointer shows
     release()
     await says('Connect your first machine')
     expect(asksFor('POST /signin')).toHaveLength(1)
@@ -768,6 +769,7 @@ describe('copying', () => {
 })
 
 describe('projects', () => {
+  const AGAIN = 'Reporting this key gets them in again, unless a report says that joining needs an admin.'
   const ORCHARD = '3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10'
   const LANTERN = '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01'
   const report = (who: string, key?: string, more: Partial<Parameters<typeof resolveProject>[2]> = {}) =>
@@ -856,10 +858,10 @@ describe('projects', () => {
       const box = await asks('Let in Zoe')
       const accept = await option('Accept their key', box)
       expect(accept).toContain("Zoe's key becomes the project's. Zoe comes in. "
-        + 'Ana waits from then on, until their machine reports this key.')
-      expect(accept).not.toMatch(/joining|Nobody/)
+        + `Ana waits from then on. ${AGAIN}`)
+      expect(accept).not.toMatch(/From then on|Nobody/)
       expect(await option("Let in, keep the project's key", box))
-        .toBe("Let in, keep the project's key Zoe comes in. Nobody else comes in or has to wait.")
+        .toBe("Let in, keep the project's key Zoe comes in. Nobody else comes in, and nobody else who is in has to wait.")
       expect([changes(), statusOf(me, zoe)]).toEqual([[], 'pending'])
       await press('Accept their key', box)
       await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
@@ -970,10 +972,37 @@ describe('projects', () => {
     expect(textOf(await row('Ana'))).toContain('Has another key')
     const box = await asks("Accept Ana's key")
     expect(textOf(box)).toContain(
-      "Ana's key becomes the project's. Zoe waits from then on, until their machine reports this key.")
+      `Ana's key becomes the project's. Zoe waits from then on. ${AGAIN}`)
     await press('Accept their key', box)
     await waitFor(() => expect(statusOf(me, zoe)).toBe('pending'))
     expect(orchard(me).people!.find(p => p.id === ana)!.keyMatches).toBe(true)
+  })
+
+  test('who waits for a new key is told how to come back, and that is so for each of several', async () => {
+    const me = asMarko({ admin: true })
+    const [ana, zoe, bo, cy] = [person('Ana'), person('Zoe'), person('Bo'), person('Cy')]
+    for (const who of [ana, zoe, bo, cy]) report(who, 'wbp_k')
+    report(ana, 'wbp_new')
+    open('/projects')
+    const box = await asks("Accept Ana's key")
+    expect(textOf(box)).toContain(`Bo, Cy and Zoe wait from then on. ${AGAIN}`)
+    await press('Accept their key', box)
+    await closed()
+    expect([zoe, bo, cy].map(who => statusOf(me, who))).toEqual(['pending', 'pending', 'pending'])
+    report(zoe, 'wbp_new')
+    expect([zoe, bo].map(who => statusOf(me, who))).toEqual(['member', 'pending'])
+  })
+
+  test('letting one in does not say that others no longer wait', async () => {
+    const me = asMarko({ admin: true })
+    const [ana, zoe] = [person('Ana'), person('Zoe')]
+    report(ana, 'wbp_k', approve)
+    report(zoe, 'wbp_other')
+    open('/projects')
+    const box = await asks('Let in Zoe')
+    expect(await option("Let in, keep the project's key", box))
+      .toBe("Let in, keep the project's key Zoe comes in. Nobody else comes in, and nobody else who is in has to wait.")
+    expect(statusOf(me, ana)).toBe('pending')
   })
 
   test('a new key, after the approval was switched off, brings the question back', async () => {
@@ -985,7 +1014,7 @@ describe('projects', () => {
     open('/projects')
     const box = await asks("Accept Ana's key")
     expect(textOf(box)).toContain('The approval is then undecided, and no longer switched off.')
-    expect(textOf(box)).toContain('Nobody else comes in or has to wait.')
+    expect(textOf(box)).toContain('Nobody else comes in, and nobody else who is in has to wait.')
   })
 
   test('an open question follows what changes elsewhere, and cannot be answered before it does', async () => {
@@ -997,7 +1026,7 @@ describe('projects', () => {
     open('/projects')
     const box = await asks("Accept Ana's key")
     const accept = await button('Accept their key', box)
-    expect(textOf(box)).toContain('Zoe waits from then on, until their machine reports this key.')
+    expect(textOf(box)).toContain(`Zoe waits from then on. ${AGAIN}`)
     expect(accept.getAttribute('aria-disabled')).toBe('false')
 
     let trial = new Promise<void>(() => {})
@@ -1014,7 +1043,7 @@ describe('projects', () => {
     await user.click(accept)
     release()
     await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'))
-    expect(textOf(box)).toContain('Bo and Zoe wait from then on, until their machine reports this key.')
+    expect(textOf(box)).toContain(`Bo and Zoe wait from then on. ${AGAIN}`)
     expect(changes()).toEqual([])
 
     // Without an answer nobody can say what would follow.
@@ -1071,7 +1100,7 @@ describe('projects', () => {
     expect(textOf(box)).toContain('Joining needs an admin')
 
     const off = await asks('Switch the approval off', box)
-    expect(textOf(off)).toContain('Zoe comes in. From then on joining needs no admin.')
+    expect(textOf(off)).toContain("Zoe comes in. From then on whoever reports the project's key is in, unless they were removed.")
     await press('Switch the approval off', off)
     await waitFor(() => expect(orchard(me).approval).toBe('off'))
     expect(statusOf(me, zoe)).toBe('member')
@@ -1124,7 +1153,7 @@ describe('projects', () => {
     setStatus(db, ORCHARD, ana, 'member', { by: me })
     open('/projects')
     const box = await asks('Forget this project')
-    expect(textOf(box)).toContain('Ana and Bo are no longer in it. Zoe no longer waits.')
+    expect(textOf(box)).toContain('Ana and Bo are no longer in it. Zoe no longer waits, and is not let in.')
     expect(textOf(box)).toContain('Its sessions are then shown to their owners alone.')
     expect(textOf(box)).not.toContain('still sees')
   })
@@ -1167,6 +1196,7 @@ describe('projects', () => {
     const refused = async () => {
       expect(chosen()).toBe('Choose a person')
       expect(add.getAttribute('aria-disabled')).toBe('true')
+      expect(add.hasAttribute('data-sending')).toBe(false) // it waits for a choice, not for the server
       await user.click(add)
       expect([...tries(), ...changes()]).toEqual([])
     }
@@ -1200,7 +1230,7 @@ describe('projects', () => {
     await user.selectOptions(await screen.findByLabelText('Add a person who does not report it'), 'Zoe')
     const box = await asks('Add')
     screen.getByRole('dialog', { name: 'Add Zoe?' })
-    expect(textOf(box)).toContain('Zoe comes in. Ana waits from then on, until their machine reports this key.')
+    expect(textOf(box)).toContain(`Zoe comes in. Ana waits from then on. ${AGAIN}`)
     expect(changes()).toEqual([])
     report(zoe, 'wbp_k') // who is asked about needs it no more
     await change()

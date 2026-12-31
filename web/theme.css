@@ -186,7 +186,8 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .box button, .button, .ask button { border: 1px solid var(--line); background: none; border-radius: 6px; padding: .35rem .8rem; font-size: .85rem; text-decoration: none; display: inline-block; line-height: 1.4 }
 .box button:hover, .button:hover, .ask button:hover { border-color: var(--ink2) }
 .box button.main, .ask button.main { background: var(--ink); border-color: var(--ink); color: var(--card) }
-.box button[aria-disabled=true], .ask button[aria-disabled=true] { opacity: .55; cursor: progress }
+.box button[aria-disabled=true], .ask button[aria-disabled=true] { opacity: .55; cursor: not-allowed }
+.box button[data-sending], .ask button[data-sending] { cursor: progress }
 .box .seg button { border: 0; border-right: 1px solid var(--line); border-radius: 0; padding: .45rem .8rem }
 .box .seg button:last-child { border-right: 0 }
 .box .seg button[aria-pressed=true] { background: var(--ink); color: var(--card) }
