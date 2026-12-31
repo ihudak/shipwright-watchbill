@@ -92,21 +92,25 @@ export function setGreyDays(db: Db, days: number): void {
   db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('greyDays', ?)").run(String(days))
 }
 
-// The ways a person can sign in: a password, and the issuers of their accounts.
-export function waysOf(db: Db, id: string): string[] {
-  const password = db.prepare('SELECT 1 FROM person WHERE id = ? AND password IS NOT NULL').get(id)
-  const issuers = db.prepare('SELECT DISTINCT issuer FROM identity WHERE person = ? ORDER BY issuer').all(id)
-  return [...(password ? ['password'] : []), ...issuers.map(row => row.issuer as string)]
+// Reads the ways a person can sign in: a password, and the issuers of their accounts. The statements
+// are prepared once, for however many people are asked about.
+function waysReader(db: Db): (id: string) => string[] {
+  const password = db.prepare('SELECT 1 FROM person WHERE id = ? AND password IS NOT NULL')
+  const issuers = db.prepare('SELECT DISTINCT issuer FROM identity WHERE person = ? ORDER BY issuer')
+  return id => [...(password.get(id) ? ['password'] : []), ...issuers.all(id).map(row => row.issuer as string)]
 }
+
+export const waysOf = (db: Db, id: string): string[] => waysReader(db)(id)
 
 // Everybody, with the ways each one can sign in.
 export function listPeople(db: Db) {
+  const ways = waysReader(db)
   return db.prepare('SELECT id, email, name, picture, admin, created FROM person ORDER BY created, rowid')
     .all().map(({ admin, created, ...person }) => ({
       ...person,
       admin: admin === 1,
       created: new Date(created as number).toISOString(),
-      ways: waysOf(db, person.id as string),
+      ways: ways(person.id as string),
     }))
 }
 
@@ -225,8 +229,9 @@ export function openLink(db: Db, token: string, now: number): Link {
 
 export type By = { password: string } | { issuer: string; subject: string; email: string }
 
-// Makes the person of an invitation, or sets the password of a reset's person and ends their
-// sign-ins. The caller signs the person in. name counts for an invitation only.
+// Makes the person of an invitation, or sets the password of a reset's person, ends their sign-ins and
+// removes their added accounts, so that nobody who added one of their own gets back in. The caller
+// signs the person in. name counts for an invitation only.
 export async function acceptInvitation(
   db: Db, token: string, by: By, name: string | undefined, now: number,
 ): Promise<Person> {
@@ -252,6 +257,7 @@ export async function acceptInvitation(
     if (link.kind === 'reset') {
       db.prepare('UPDATE person SET password = ? WHERE id = ?').run(password, link.person)
       db.prepare('DELETE FROM signin WHERE person = ?').run(link.person)
+      db.prepare('DELETE FROM identity WHERE person = ?').run(link.person)
       return personById(db, link.person)!
     }
     const id = insertPerson(db, { email: link.email, name: link.name, admin: false, password }, now)

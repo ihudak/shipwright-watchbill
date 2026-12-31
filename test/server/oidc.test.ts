@@ -3,9 +3,12 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import Provider, { interactionPolicy } from 'oidc-provider'
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
-import { createInvitation, createReset, insertPerson, setTeam } from '../../server/people.ts'
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest'
+import {
+  acceptInvitation, createInvitation, createReset, insertPerson, listPeople, setTeam,
+} from '../../server/people.ts'
 import { OIDC_ERRORS, providerIssuer } from '../../server/oidc.ts'
+import { createSignIn } from '../../server/signin.ts'
 import { signedIn, startApp } from '../helpers.ts'
 
 const PUBLIC = 'http://watchbill.example.com'
@@ -217,6 +220,13 @@ describe('the way to the provider', () => {
     expect(new URL((await start(app, 'google')).to).origin).toBe(google.issuer)
   })
 
+  test('the settings of a provider are asked for once and kept', async () => {
+    const { app } = await team()
+    await start(app, 'google')
+    google.down = true
+    expect(new URL((await start(app, 'google')).to).origin).toBe(google.issuer)
+  })
+
   test('without a stand-in, the providers are the real ones', () => {
     const config = { MICROSOFT_TENANT: 'consumers' }
     expect(providerIssuer('google', config)).toBe('https://accounts.google.com')
@@ -331,6 +341,15 @@ describe('accepting an invitation with an account', () => {
       expect((await start(app, 'google', `?invitation=${bad}`)).to, bad).toBe('/signin?error=gone')
   })
 
+  test('a refusal nobody foresaw is written to the log', async () => {
+    const { app, lines, invite, count } = await team()
+    const token = invite('marko@example.com', '\u0001') // a name the routes would not have let in
+    expect((await round(app, 'google', `?invitation=${token}`)).to).toBe(`/invitation/${token}?error=failed`)
+    expect(lines.join('\n')).toContain('The name is missing')
+    expect(lines.join('\n')).not.toContain(token)
+    expect(count('person')).toBe(1)
+  })
+
   test('an account or an address that is somebody’s here', async () => {
     const { app, db, clock, ana, invite, count } = await team()
     db.prepare('INSERT INTO identity (issuer, subject, person) VALUES (?, ?, ?)').run(google.issuer, 'g-marko', ana.id)
@@ -362,6 +381,16 @@ describe('signing in with a tied account', () => {
     expect([count('identity'), count('signin')]).toEqual([0, 1])
   })
 
+  test('a new password removes the added accounts', async () => {
+    const { app, db, ana, clock, me } = await team()
+    await round(app, 'google', '?tie=1', ana.cookie)
+    const reset = createReset(db, ana.id, ana.id, clock.now)
+    await acceptInvitation(db, reset, { password: 'correct horse battery' }, undefined, clock.now)
+    expect((await round(app, 'google')).to).toBe('/signin?error=unknown')
+    const cookie = `watchbill=${createSignIn(db, ana.id, clock.now)}`
+    expect((await me(cookie)).ways).toEqual(['password'])
+  })
+
   test('the same subject at the other provider is another account', async () => {
     const { app, invite } = await team()
     await round(app, 'google', `?invitation=${invite()}`)
@@ -377,6 +406,8 @@ describe('the way back', () => {
     const refused = async (path: string, cookie: string) => {
       const res = await callback(t.app, path, cookie)
       expect(signInCookie(res)).toBeUndefined()
+      expect(setCookies(res).find(c => c.name === 'watchbill_oidc'))
+        .toMatchObject({ value: '', path: '/api/v1/oidc/google', expires: new Date(0) })
       return location(res)
     }
     return { ...t, refused }
@@ -479,6 +510,25 @@ describe('adding an account in the profile', () => {
     expect((await me(ana.cookie)).ways).toEqual([])
   })
 
+  test('a second account of a provider is refused until the first is removed', async () => {
+    const { app, db, ana, me, count } = await team()
+    db.prepare("UPDATE person SET password = 'x' WHERE id = ?").run(ana.id)
+    await round(app, 'google', '?tie=1', ana.cookie)
+    google.claims = { sub: 'g-second' }
+    expect((await round(app, 'google', '?tie=1', ana.cookie)).to).toBe('/profile?error=second')
+    expect((await round(app, 'google')).to).toBe('/signin?error=unknown')
+    expect(count('identity')).toBe(1)
+    expect((await round(app, 'microsoft', '?tie=1', ana.cookie)).to).toBe('/profile') // another provider
+
+    const res = await app.inject({
+      method: 'DELETE', url: '/api/v1/me/identities/google', headers: { cookie: ana.cookie },
+    })
+    expect(res.statusCode).toBe(200)
+    expect((await round(app, 'google', '?tie=1', ana.cookie)).to).toBe('/profile')
+    expect((await me(ana.cookie)).ways).toContain(google.issuer)
+    expect((await round(app, 'google')).to).toBe('/')
+  })
+
   test('needs the same person signed in at the start and at the end', async () => {
     const { app, ana, count } = await team()
     expect((await start(app, 'google', '?tie=1')).to).toBe('/signin?error=signin')
@@ -524,6 +574,23 @@ describe('removing an account', () => {
     expect((await me(ana.cookie)).ways).toEqual(['password'])
   })
 
+  test('ends the other sign-ins of the person, and no more', async () => {
+    const { app, db, ana, clock } = await team()
+    const other = `watchbill=${createSignIn(db, ana.id, clock.now)}`
+    const marko = signedIn(app, 'Marko')
+    await round(app, 'google', '?tie=1', ana.cookie)
+    await round(app, 'microsoft', '?tie=1', ana.cookie)
+    const status = async (cookie: string) =>
+      (await app.inject({ url: '/api/v1/me', headers: { cookie } })).statusCode
+
+    // What is refused ends nothing.
+    expect((await remove(app, 'google', marko.cookie)).statusCode).toBe(404)
+    expect(await status(other)).toBe(200)
+
+    expect((await remove(app, 'google', ana.cookie)).statusCode).toBe(200)
+    expect([await status(ana.cookie), await status(other), await status(marko.cookie)]).toEqual([200, 401, 200])
+  })
+
   test('an account of a provider that is not set up any more is no way to sign in', async () => {
     const env = { GOOGLE_CLIENT_ID: 'google-id', GOOGLE_CLIENT_SECRET: 'google-secret' }
     const { app, db, ana } = await team(env)
@@ -543,6 +610,45 @@ describe('removing an account', () => {
     expect((await remove(app, 'github', ana.cookie)).statusCode).toBe(404)
     expect((await remove(app, 'google', ana.cookie, { origin: 'https://evil.example.org' })).statusCode).toBe(403)
   })
+})
+
+describe('too many tries', () => {
+  const SLOW = 'slow-down'
+
+  test('30 starts a minute, then back to the page the person came from', async () => {
+    const { app, ana } = await team()
+    for (let i = 0; i < 30; i++) expect(new URL((await start(app, 'google')).to).origin).toBe(google.issuer)
+    expect((await start(app, 'google')).to).toBe(`/signin?error=${SLOW}`)
+    expect((await start(app, 'microsoft')).to).toBe(`/signin?error=${SLOW}`)
+    expect((await start(app, 'google', '?invitation=abc')).to).toBe(`/invitation/abc?error=${SLOW}`)
+    expect((await start(app, 'google', '?tie=1', ana.cookie)).to).toBe(`/profile?error=${SLOW}`)
+    // Another caller is not held up.
+    const res = await app.inject({ url: '/api/v1/oidc/google/start', remoteAddress: '192.0.2.7' })
+    expect(new URL(res.headers.location as string).origin).toBe(google.issuer)
+  })
+
+  test('30 callbacks a minute, and the cookie goes also then', async () => {
+    const { app, ana } = await team()
+    const { cookie } = await start(app, 'google', '?tie=1', ana.cookie)
+    const url = '/api/v1/oidc/google/callback'
+    for (let i = 0; i < 30; i++) expect(location(await callback(app, url, ''))).toBe('/signin?error=state')
+    const res = await callback(app, url, cookie)
+    expect(location(res)).toBe(`/profile?error=${SLOW}`)
+    expect(setCookies(res).find(c => c.name === 'watchbill_oidc')).toMatchObject({ value: '' })
+    expect(OIDC_ERRORS[SLOW]).toBe('Too many tries. Wait a minute and try again')
+  })
+})
+
+test('the list of people prepares each statement once, however many they are', async () => {
+  const { db } = await team()
+  const prepare = vi.spyOn(db, 'prepare')
+  listPeople(db)
+  const forOne = prepare.mock.calls.length
+  for (const name of ['bo', 'cy'])
+    insertPerson(db, { email: `${name}@example.com`, name, admin: false, password: null }, 0)
+  prepare.mockClear()
+  expect(listPeople(db)).toHaveLength(3)
+  expect(prepare.mock.calls.length).toBe(forOne)
 })
 
 test('every code has a sentence', () => {

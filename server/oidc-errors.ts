@@ -17,8 +17,10 @@ export const OIDC_ERRORS = {
   reset: 'This link takes a new password',
   known: 'There is a person with this address already',
   taken: 'This account belongs to somebody here already',
+  second: 'You have added another account of this provider already. Remove it first',
   signin: 'Sign in, and add the account from your profile',
   cross_site: 'Add the account from your profile',
+  'slow-down': 'Too many tries. Wait a minute and try again',
 } as const
 
 export type OidcError = keyof typeof OIDC_ERRORS

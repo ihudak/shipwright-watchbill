@@ -43,6 +43,9 @@ function signInOf(req: FastifyRequest) {
   return { token, hash, person: personById(db, row.person as string), expires: row.expires as number }
 }
 
+// The hash of the sign-in the request came with, as the database holds it. For a signed-in person.
+export const presentSignIn = (req: FastifyRequest): string => signInOf(req)!.hash
+
 // The options of a route, to be used as they are or spread into its own. Who asks is looked at before
 // the body, so that 401 and 403 come first, and again right before the handler: a body can take a
 // while to arrive, and the sign-in or the role may end meanwhile.

@@ -193,11 +193,12 @@ function confirmedAddress(provider: Provider, claims: Claims): string {
   return email
 }
 
-// Why acceptInvitation refused, told apart by the status and by what is in the database.
-function refusal(db: Db, claims: Claims, status: number): OidcError {
+// Why acceptInvitation refused, told apart by the status and by what is in the database. Nothing for a
+// status that is not foreseen here.
+function refusal(db: Db, claims: Claims, status: number): OidcError | undefined {
   if (status === 410) return 'gone'
   if (status === 403) return 'email'
-  if (status !== 409) return 'failed'
+  if (status !== 409) return
   if (!teamOn(db)) return 'one_person'
   return personOfAccount(db, claims) ? 'taken' : 'known'
 }
@@ -227,23 +228,29 @@ export async function joinWithAccount(
     updatePerson(db, person.id, { picture: pictureOf(claims) })
     return person
   } catch (error) {
-    if (error instanceof HttpError) throw new OidcFailure(refusal(db, claims, error.statusCode))
-    throw error
+    const code = error instanceof HttpError ? refusal(db, claims, error.statusCode) : undefined
+    throw code ? new OidcFailure(code) : error // as it is, it is written to the log
   }
 }
 
-// Ties the account to a person who is signed in. Doing it again changes nothing.
+// Ties the account to a person who is signed in. Doing it again changes nothing. A person has one
+// account of a provider, since the ways to sign in name each provider once.
 export function tieAccount(db: Db, person: string, claims: Claims): void {
   tx(db, () => {
     const owner = personOfAccount(db, claims)
     if (owner === person) return
     if (owner) throw new OidcFailure('taken')
+    if (db.prepare('SELECT 1 FROM identity WHERE person = ? AND issuer = ?').get(person, claims.iss))
+      throw new OidcFailure('second')
     db.prepare('INSERT INTO identity (issuer, subject, person) VALUES (?, ?, ?)').run(claims.iss, claims.sub, person)
   })
 }
 
-// Removes the person's accounts of one provider, unless nothing would be left to sign in with.
-export function untieAccount(db: Db, oidc: ReturnType<typeof createOidc>, person: Person, provider: Provider): void {
+// Removes the person's accounts of one provider, unless nothing would be left to sign in with. Their
+// other sign-ins end: keep is the hash of the present one.
+export function untieAccount(
+  db: Db, oidc: ReturnType<typeof createOidc>, person: Person, provider: Provider, keep: string,
+): void {
   // Every account is Google's or Microsoft's, also that of a Microsoft tenant that was set before.
   const ofProvider = (issuer: string) => (issuer === oidc.issuerOf('google')) === (provider === 'google')
   // An account is a way to sign in only while its provider is set up.
@@ -256,5 +263,6 @@ export function untieAccount(db: Db, oidc: ReturnType<typeof createOidc>, person
     if (!ways.some(way => !gone.includes(way) && (way === 'password' || usable.includes(way))))
       throw new HttpError(409, 'This is your only way to sign in')
     for (const issuer of gone) db.prepare('DELETE FROM identity WHERE person = ? AND issuer = ?').run(person.id, issuer)
+    db.prepare('DELETE FROM signin WHERE person = ? AND token <> ?').run(person.id, keep)
   })
 }

@@ -6,12 +6,17 @@ import {
   createOidc, type Flow, FLOW_LASTS, joinWithAccount, OidcFailure, personOfAccount, type Provider, PROVIDERS,
   type StandIns, tieAccount, untieAccount,
 } from '../oidc.ts'
-import { createSignIn, personOnly, readSignIn, requirePerson, setSignInCookie } from '../signin.ts'
+import { createSignIn, personOnly, presentSignIn, readSignIn, requirePerson, setSignInCookie } from '../signin.ts'
 
 const COOKIE = 'watchbill_oidc'
 
+// For each caller, as the limit of the sign-in counts them.
+const TRIES = { rateLimit: { max: 30, timeWindow: 60_000 } }
+
+const isToken = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,100}$/.test(value)
+
 type Params = { Params: { provider: string } }
-type Query = { invitation?: unknown; tie?: unknown }
+type Start = Params & { Querystring: { invitation?: unknown; tie?: unknown } }
 type Intent = Pick<Flow, 'invitation' | 'person'>
 
 export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: string) => void }> = async (app, o) => {
@@ -39,8 +44,30 @@ export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: s
     return reply.redirect(`${page}?error=${code}`)
   }
 
-  // No HEAD: it would run the handler, and a code works once.
-  app.get<Params & { Querystring: Query }>('/api/v1/oidc/:provider/start', { exposeHeadRoute: false }, async (req, reply) => {
+  // What the person set out to do, as the start is asked.
+  function intentOf({ query: { invitation, tie }, person }: FastifyRequest<Start>): Intent {
+    if (tie !== undefined) return { person: person?.id }
+    return isToken(invitation) ? { invitation } : {}
+  }
+
+  // What both routes share. Too many tries are answered with a redirect too.
+  const opened = <R extends Params>(intent: (req: FastifyRequest<R>, reply: FastifyReply) => Intent) => ({
+    config: TRIES,
+    exposeHeadRoute: false, // HEAD would run the handler, and a code works once
+    errorHandler: (error: unknown, req: FastifyRequest, reply: FastifyReply) => {
+      if (!(error instanceof HttpError) || error.statusCode !== 429) throw error // for the server's handler
+      return back(req, reply, intent(req as FastifyRequest<R>, reply), new OidcFailure('slow-down'))
+    },
+  })
+
+  // The flow of the callback's cookie, which is deleted whatever comes of the request.
+  function takeFlow(req: FastifyRequest<Params>, reply: FastifyReply): Flow | undefined {
+    const provider = providerOf(req)
+    reply.clearCookie(COOKIE, cookieFor(provider))
+    return oidc.openFlow(req.cookies[COOKIE], provider, now())
+  }
+
+  app.get<Start>('/api/v1/oidc/:provider/start', opened<Start>(intentOf), async (req, reply) => {
     const provider = providerOf(req)
     const { invitation, tie } = req.query
     const intent: Intent = {}
@@ -52,7 +79,7 @@ export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: s
         const site = req.headers['sec-fetch-site']
         if (site === 'cross-site' || site === 'same-site') throw new OidcFailure('cross_site')
       } else if (invitation !== undefined) {
-        if (typeof invitation !== 'string' || !/^[\w-]{1,100}$/.test(invitation)) throw new OidcFailure('gone')
+        if (!isToken(invitation)) throw new OidcFailure('gone')
         intent.invitation = invitation
       }
       const { url, cookie } = await oidc.begin(provider, intent, now())
@@ -63,10 +90,11 @@ export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: s
     }
   })
 
-  app.get<Params>('/api/v1/oidc/:provider/callback', { exposeHeadRoute: false }, async (req, reply) => {
+  const tooMany = (req: FastifyRequest<Params>, reply: FastifyReply): Intent => takeFlow(req, reply) ?? {}
+
+  app.get<Params>('/api/v1/oidc/:provider/callback', opened<Params>(tooMany), async (req, reply) => {
     const provider = providerOf(req)
-    const flow = oidc.openFlow(req.cookies[COOKIE], provider, now())
-    reply.clearCookie(COOKIE, cookieFor(provider)) // whatever comes of it
+    const flow = takeFlow(req, reply)
     let intent: Intent = {}
     try {
       if (!oidc.set(provider)) throw new OidcFailure('off')
@@ -98,7 +126,7 @@ export const oidcRoutes: FastifyPluginAsync<{ standIns?: StandIns; log: (line: s
   })
 
   app.delete<Params>('/api/v1/me/identities/:provider', personOnly, async (req) => {
-    untieAccount(db, oidc, requirePerson(req), providerOf(req))
+    untieAccount(db, oidc, requirePerson(req), providerOf(req), presentSignIn(req))
     return { ok: true }
   })
 }
