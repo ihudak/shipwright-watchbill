@@ -246,6 +246,24 @@ describe('a reset', () => {
     expect(count(app, 'signin')).toBe(1) // Ana's
   })
 
+  test('a new link ends the older ones of that person, and using it leaves none', async () => {
+    const { app, marko, ana, reset, open, accept } = await withMarko()
+    const anas = await reset(ana.id)
+    const first = await reset(marko.id)
+    const second = await reset(marko.id)
+    const third = await reset(marko.id)
+    for (const token of [first, second]) {
+      expect(answer(await open(token))).toEqual(GONE)
+      expect(answer(await accept(token, { password: PASSWORD }))).toEqual(GONE)
+    }
+    expect((await accept(third, { password: PASSWORD })).statusCode).toBe(200)
+    for (const token of [first, second, third]) expect(answer(await open(token))).toEqual(GONE)
+    expect((await open(anas)).statusCode).toBe(200)
+    // A link that was used stays in the table, and the next one does not touch it.
+    await reset(marko.id)
+    expect(count(app, 'invitation')).toBe(3)
+  })
+
   test('for nobody gives 404', async () => {
     const { as } = await team()
     expect(answer(await as('POST', '/api/v1/people/nobody/reset'))).toEqual([404, { error: 'This person is not there' }])
@@ -415,6 +433,15 @@ describe('cli.ts', () => {
     expect((await app.inject(`/api/v1/invitations/${token}`)).json()).toMatchObject({ kind: 'reset', email })
     expect((await post(app, `/api/v1/invitations/${token}`, { password: PASSWORD })).statusCode).toBe(200)
     expect((await post(app, '/api/v1/signin', { email, password: PASSWORD })).statusCode).toBe(200)
+  })
+
+  test('ends the link it printed before', async () => {
+    const { env, app } = await running()
+    const tokenOf = async () => /invitation\/([\w-]{43})/.exec((await run(env, 'reset-admin-password')).stdout)![1]!
+    const first = await tokenOf()
+    const second = await tokenOf()
+    expect((await app.inject(`/api/v1/invitations/${first}`)).statusCode).toBe(410)
+    expect((await app.inject(`/api/v1/invitations/${second}`)).statusCode).toBe(200)
   })
 
   test.each([

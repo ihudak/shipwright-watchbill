@@ -1,5 +1,6 @@
 // People, the links that invite them or reset a password, and the settings of the server.
 import { randomUUID } from 'node:crypto'
+import type { Config } from './config.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { hashPassword, hashToken, newToken } from './secrets.ts'
@@ -142,6 +143,9 @@ export type Link =
   | { kind: 'invite'; email: string; name: string | null; person: null }
   | { kind: 'reset'; email: string; name: string | null; person: string }
 
+// The link that is passed on by hand: the server sends no mail.
+export const linkFor = (config: Config, token: string): string => `${config.PUBLIC_URL}/invitation/${token}`
+
 const ONE_PERSON = 'This server is for one person'
 
 const refuseOnePerson = (db: Db): void => {
@@ -165,11 +169,13 @@ export function createInvitation(db: Db, to: { email: string; name: string | nul
   return token
 }
 
-// Returns the token of a link that sets this person's password.
+// Returns the token of a link that sets this person's password. Their older reset links end, so that
+// only one ever works.
 export function createReset(db: Db, person: string, now: number): string {
   const token = newToken('')
   tx(db, () => {
     existing(db, person)
+    db.prepare("DELETE FROM invitation WHERE kind = 'reset' AND person = ? AND used IS NULL").run(person)
     db.prepare("INSERT INTO invitation (token, kind, person, expires) VALUES (?, 'reset', ?, ?)")
       .run(hashToken(token), person, now + RESET_LASTS)
   })

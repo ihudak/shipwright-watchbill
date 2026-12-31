@@ -1,10 +1,9 @@
 // What the person who runs the server can do on its machine, while the server runs or not.
 import { existsSync } from 'node:fs'
 import { parseArgs } from 'node:util'
-import { linkFor } from './app.ts'
 import { dbFile, readConfig } from './config.ts'
 import { openDb } from './db.ts'
-import { createReset, hasAdmin, normalEmail } from './people.ts'
+import { createReset, hasAdmin, linkFor, normalEmail } from './people.ts'
 
 const USAGE = 'Usage: node server/cli.ts reset-admin-password [--email <address>]'
 
