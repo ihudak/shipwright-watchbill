@@ -83,6 +83,11 @@
   #wb .panel h3 { margin:.3rem 0 .1rem } #wb .panel h5 { margin:1rem 0 .3rem; font-size:.78rem; color:var(--ink2); font-weight:600 }
   #wb .panel dl { display:grid; grid-template-columns:7.2rem 1fr; gap:.25rem .8rem; margin:0; font-size:.82rem } #wb .panel dt { color:var(--ink2) } #wb .panel dd { margin:0; overflow-wrap:anywhere }
   #wb .panel .x { float:right; font:inherit; border:1px solid var(--line); background:none; color:var(--ink); border-radius:6px; padding:.2rem .6rem; cursor:pointer }
+  /* sessions without a place */
+  #wb .flat { grid-column:2 / -1; display:grid; grid-template-columns:repeat(auto-fill,minmax(11.5rem,1fr)); gap:.4rem; align-content:start }
+  #wb .loose { grid-column:2 / -1; display:grid; grid-template-columns:5.2rem 1fr; gap:.5rem; align-items:start; margin-top:-.1rem } #wb .loose > .slot { padding-top:.4rem }
+  #wb .loose .flat { grid-column:auto }
+  #wb .mini .dz.one { grid-template-columns:1fr }
   /* people */
   #wb .who { display:inline-flex; align-items:center; gap:.35rem; font-weight:600; font-size:.78rem }
   #wb .who em { font-style:normal; width:1.35rem; height:1.35rem; border-radius:50%; display:grid; place-items:center; font-size:.68rem; background:var(--ink); color:var(--card) }
@@ -100,6 +105,7 @@
     </div>
     <div class="key" id="key"></div>
   </div>
+  <div class="bar"><span class="slot" id="nl">Sessions named S1D1P1:</span><div class="seg" id="names" role="group" aria-labelledby="nl"><button data-n="all" aria-pressed="true">all</button><button data-n="some" aria-pressed="false">some</button><button data-n="none" aria-pressed="false">none</button></div></div>
   <div id="stage"></div>
   <div class="veil" id="veil"><div class="panel" id="panel" role="dialog" aria-label="Session details"></div></div>
 </div>
@@ -140,7 +146,10 @@
     [3,2,1,'done','No project','','Weekly report script','20 min',22,'Personal'],
     [3,2,2,'work','Lantern','LAMP-1-01 · specify','Second review round','10 min',57,'Personal']
   ].map(a => ({ h:a[0], d:a[1], p:a[2], st:a[3], pr:a[4], ep:a[5], tx:a[6], t:a[7], cx:a[8], ac:a[9], who:'You', slot:`S1D${a[1]}P${a[2]}` }));
-  S.forEach((s, i) => s.i = i);
+  S.forEach((s, i) => { s.i = i; s.dir = '~/dev/' + (s.ep ? s.pr.toLowerCase() : ['notes','dotfiles','scripts'][i % 3]); });
+  let mode = 'all', view = 'D';
+  const placed = s => mode === 'all' || (mode === 'some' && (s.h === 0 ? s.i !== 8 && s.i !== 4 : s.h === 1 && s.d === 1));
+  const at = (h, d) => S.filter(s => s.h === h && s.d === d && placed(s)), loose = h => S.filter(s => s.h === h && !placed(s)), any = h => S.some(s => s.h === h && placed(s));
   const TEAM = [
     ['Ana','work','Orchard','ORCH-010-01 · conformance','Tracing requirement 6 of 19','5 min'], ['Ana','done','Orchard','ORCH-020-02 · design','Design pushed, pull request open','40 min'],
     ['Ana','work','Orchard','ORCH-010-03 · design','Comparing two interfaces','2 min'], ['Marko','needs','Orchard','ORCH-022-03 · specify','Waits for an answer','9 min'],
@@ -151,39 +160,41 @@
   const short = { needs:'Needs you', stop:'Stopped', done:'Done', work:'Working', gone:'No signal' };
   const load = h => ['cpu','mem','disk'].map(k => `<div class="load" style="--c:${col(lv(h[k]))}"><span>${{cpu:'CPU',mem:'Memory',disk:'Disk'}[k]}</span><div class="track"><u style="width:${h[k]}%"></u></div><span>${h[k]}%</span></div>`).join('');
   const verdict = h => `<span class="verdict st ${ {good:'work',warn:'needs',crit:'stop'}[h.c] }"><i>${ {good:'+',warn:'–',crit:'!'}[h.c] }</i>${h.v}</span>`;
-  const box = (s, big, where) => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}"><div class="top">${st(s.st, `${short[s.st]} ${s.t.replace(' min','m').replace(' h','h')}`)}<span class="slot">${where ? HOSTS[s.h].n + ' ' : ''}${s.slot}</span></div>${s.ep ? `<b>${s.ep}</b>` : `<b>${s.pr}</b>`}<span class="t">${s.tx}</span>${big ? `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac} · ctx ${s.cx}%</span>` : ''}</div>`;
-  const cell = s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}, ${s.t}, ${s.slot}"><div class="top">${st(s.st, s.t.replace(' min','m').replace(' h','h'))}<span class="slot">P${s.p}</span></div><b>${s.ep ? s.ep.split(' · ')[0] : s.pr}</b>${s.ep ? `<span>${s.ep.split(' · ')[1]}</span>` : ''}<span class="t">${s.tx}</span></div>`;
-  const desk = (h, d, big, tight) => { const l = S.filter(s => s.h === h && s.d === d); return l.length ? `<div class="desk">${l.map(s => tight ? cell(s) : box(s, big)).join('')}</div>` : `<div class="desk empty">free</div>`; };
+  const box = (s, big, where) => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}"><div class="top">${st(s.st, `${short[s.st]} ${s.t.replace(' min','m').replace(' h','h')}`)}<span class="slot">${where ? HOSTS[s.h].n + ' ' : ''}${placed(s) ? s.slot : ''}</span></div>${s.ep ? `<b>${s.ep}</b>` : `<b>${s.pr}</b>`}<span class="t">${s.tx}</span>${big ? `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac} · ctx ${s.cx}%</span>` : ''}</div>`;
+  const cell = s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}, ${s.t}, ${s.slot}"><div class="top">${st(s.st, s.t.replace(' min','m').replace(' h','h'))}<span class="slot">${placed(s) ? 'P' + s.p : ''}</span></div><b>${s.ep ? s.ep.split(' · ')[0] : s.pr}</b>${s.ep ? `<span>${s.ep.split(' · ')[1]}</span>` : ''}<span class="t">${s.tx}</span></div>`;
+  const desk = (h, d, big, tight) => { const l = at(h, d); return l.length ? `<div class="desk">${l.map(s => tight ? cell(s) : box(s, big)).join('')}</div>` : `<div class="desk empty">free</div>`; };
   const list = (narrow) => { const min = t => t.includes('h') ? parseFloat(t) * 60 : parseFloat(t), o = { needs:0, stop:1, done:2 };
-    return S.filter(s => s.st in o).sort((a, b) => o[a.st] - o[b.st] || min(b.t) - min(a.t)).map(s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0"><div class="where">${HOSTS[s.h].n}<small>${narrow ? s.slot : `desktop ${s.d}, part ${s.p} (${s.slot})`}</small></div><div><b>${s.ep || s.pr}</b><div class="t">${s.tx}</div>${narrow ? '' : `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac}</span>`}</div>${st(s.st, `${short[s.st]} ${s.t}`)}</div>`).join(''); };
+    return S.filter(s => s.st in o).sort((a, b) => o[a.st] - o[b.st] || min(b.t) - min(a.t)).map(s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0"><div class="where">${HOSTS[s.h].n}<small>${!placed(s) ? s.dir : narrow ? s.slot : `desktop ${s.d}, part ${s.p} (${s.slot})`}</small></div><div><b>${s.ep || s.pr}</b><div class="t">${s.tx}</div>${narrow ? '' : `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac}</span>`}</div>${st(s.st, `${short[s.st]} ${s.t}`)}</div>`).join(''); };
   const tile = s => `<div class="s ${s.st}"${s.i === undefined ? '' : ` data-i="${s.i}" tabindex="0"`}><div class="top"><span class="who"><em>${s.who[0]}</em>${s.who}</span>${st(s.st, `${short[s.st]} ${s.t.replace(' min','m').replace(' h','h')}`)}</div><b>${s.ep}</b><span class="t">${s.tx}</span></div>`;
   const V = {
     D: () => `<div class="combo">${V.A()}<div class="side"><h4>Go here next</h4><div class="q">${list(true)}</div></div></div>`,
     T: () => `<p class="note">What everybody in the team sees: who, which Epic, which command, and the state. Limits, costs, accounts, machine load, and your other projects stay on your own server.</p>` + ['Orchard','Bookstore'].map(p => { const l = S.concat(TEAM).filter(s => s.pr === p).sort((a, b) => a.who === b.who ? 0 : a.who === 'You' ? -1 : b.who === 'You' ? 1 : a.who < b.who ? -1 : 1); return `<div class="proj"><div class="ph"><h3 style="margin:0">${p}</h3><span class="slot">${l.length} sessions, ${new Set(l.map(s => s.who)).size} people</span></div>${p === 'Orchard' ? `<div class="clash">${st('needs','Two people on ORCH-010-03: you (fix) and Ana (design)')}</div>` : ''}<div class="grid">${l.map(tile).join('')}</div></div>`; }).join(''),
-    A: () => `<div class="scroll"><div class="matrix" style="grid-template-columns:10.5rem ${[1,2,3,4].map(d => `minmax(0,${Math.max(1.1, ...HOSTS.map((h, i) => S.filter(s => s.h === i && s.d === d).length))}fr)`).join(" ")}"><span></span>${[1,2,3,4].map(d => `<span class="ch">Desktop ${d}</span>`).join('')}${HOSTS.map((h, i) => `<div class="host"><h4>${h.n}</h4>${verdict(h)}${load(h)}</div>${[1,2,3,4].map(d => desk(i, d, false, true)).join('')}`).join('')}</div></div>`,
-    B: () => `<div class="cards2">${HOSTS.map((h, i) => `<div class="mach" style="--hc:${col(h.c)}"><div class="hd"><div class="host"><h4>${h.n}</h4><span class="slot">${h.os}</span>${verdict(h)}</div><div>${load(h)}</div></div><div class="desks">${[1,2,3,4].map(d => `<div><div class="dl">Screen 1, desktop ${d}</div>${desk(i, d, true)}</div>`).join('')}</div></div>`).join('')}</div>`,
-    C: () => { return `<div class="qwrap"><div class="q">${list(false)}</div><div class="map">${HOSTS.map((h, i) => `<div class="mini" style="--hc:${col(h.c)}"><div class="top"><h4 style="margin:0;font-size:.9rem">${h.n}</h4>${verdict(h)}</div>${load(h)}<div class="dz">${[1,2,3,4].map(d => `<div class="dd">${S.filter(s => s.h === i && s.d === d).map(s => `<span class="${s.st}" title="${s.slot}: ${s.tx}">${ST[s.st][0]}</span>`).join('')}</div>`).join('')}</div></div>`).join('')}</div></div>`; },
+    A: () => { const none = !S.some(placed), cols = none ? '1fr' : [1,2,3,4].map(d => `minmax(0,${Math.max(1.1, ...HOSTS.map((h, i) => at(i, d).length))}fr)`).join(' ');
+      return `<div class="scroll"><div class="matrix" style="grid-template-columns:10.5rem ${cols}">${none ? '' : `<span></span>${[1,2,3,4].map(d => `<span class="ch">Desktop ${d}</span>`).join('')}`}${HOSTS.map((h, i) => `<div class="host"><h4>${h.n}</h4>${verdict(h)}${load(h)}</div>${any(i) ? [1,2,3,4].map(d => desk(i, d, false, true)).join('') + (loose(i).length ? `<span></span><div class="loose"><span class="slot">not placed</span><div class="flat">${loose(i).map(cell).join('')}</div></div>` : '') : `<div class="flat">${loose(i).map(cell).join('')}</div>`}`).join('')}</div></div>`; },
+    B: () => `<div class="cards2">${HOSTS.map((h, i) => `<div class="mach" style="--hc:${col(h.c)}"><div class="hd"><div class="host"><h4>${h.n}</h4><span class="slot">${h.os}</span>${verdict(h)}</div><div>${load(h)}</div></div>${any(i) ? `<div class="desks">${[1,2,3,4].map(d => `<div><div class="dl">Screen 1, desktop ${d}</div>${desk(i, d, true)}</div>`).join('')}</div>` : ''}${loose(i).length ? `${any(i) ? '<div class="dl" style="margin-top:.7rem">Not placed</div>' : ''}<div class="flat">${loose(i).map(s => box(s, true)).join('')}</div>` : ''}</div>`).join('')}</div>`,
+    C: () => { return `<div class="qwrap"><div class="q">${list(false)}</div><div class="map">${HOSTS.map((h, i) => `<div class="mini" style="--hc:${col(h.c)}"><div class="top"><h4 style="margin:0;font-size:.9rem">${h.n}</h4>${verdict(h)}</div>${load(h)}<div class="dz${any(i) ? '' : ' one'}">${(any(i) ? [1,2,3,4] : [0]).map(d => `<div class="dd">${(d ? at(i, d) : loose(i)).map(s => `<span class="${s.st}" title="${s.slot}: ${s.tx}">${ST[s.st][0]}</span>`).join('')}</div>`).join('')}</div></div>`).join('')}</div></div>`; },
     P: () => ['Lantern','Orchard','Bookstore','No project'].map(p => { const l = S.filter(s => s.pr === p), n = k => l.filter(s => s.st === k).length; return `<div class="proj"><div class="ph"><h3 style="margin:0">${p}</h3><span class="slot">${l.length} sessions</span>${n('needs') ? st('needs', `${n('needs')} need${n('needs') === 1 ? 's' : ''} you`) : ''}${n('stop') ? st('stop', `${n('stop')} stopped`) : ''}${n('done') ? st('done', `${n('done')} done`) : ''}<span class="chip">reports to: ${p === 'Orchard' || p === 'Bookstore' ? 'team server and yours' : 'yours only'}</span></div><div class="grid">${l.map(s => box(s, false, true)).join('')}</div></div>`; }).join('')
   };
   document.getElementById('key').innerHTML = Object.keys(ST).map(k => st(k)).join('');
-  const show = v => { document.getElementById('stage').innerHTML = V[v](); document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
+  const show = v => { view = v; document.getElementById('stage').innerHTML = V[v](); document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
   document.getElementById('views').addEventListener('click', e => { if (e.target.dataset.v) show(e.target.dataset.v); });
   const veil = document.getElementById('veil'), panel = document.getElementById('panel');
   const rows = o => `<dl>${Object.entries(o).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
   const bar = (n, x, more) => `<div class="load" style="--c:${col(lv(x))};margin:.25rem 0">${`<span>${n}</span>`}<div class="track"><u style="width:${x}%"></u></div><span>${x}%</span></div>${more ? `<div class="slot" style="margin-left:3rem">${more}</div>` : ''}`;
   const open = i => { const s = S[i], h = HOSTS[s.h], mac = h.os.startsWith('mac'), cost = (1.7 + i * 1.13).toFixed(2);
     panel.innerHTML = `<button class="x">Close</button>${st(s.st, `${ST[s.st][1]}, ${s.t}`)}<h3>${s.ep || s.pr}</h3><p style="margin:0;font-size:.9rem">${s.tx}</p>
-    <h5>Where</h5>${rows({ Machine:`${h.n}, ${mac ? 'macOS 15.4 arm64' : 'openSUSE Tumbleweed x86_64'}`, Place:`screen 1, desktop ${s.d}, part ${s.p}`, Container: i % 3 ? 'none' : `${s.pr.toLowerCase().replace(' ','-')}-48213, v0.11.0, restricted, 4 CPU, 8 GB`, Folder:'~/dev/' + s.pr.toLowerCase().replace(' ','-'), 'Added folders': s.ep ? '~/dev/specs' : 'none' })}
+    <h5>Where</h5>${rows({ Machine:`${h.n}, ${mac ? 'macOS 15.4 arm64' : 'openSUSE Tumbleweed x86_64'}`, Place: placed(s) ? `screen 1, desktop ${s.d}, part ${s.p}` : 'not in the name', Container: i % 3 ? 'none' : `${s.pr.toLowerCase().replace(' ','-')}-48213, v0.11.0, restricted, 4 CPU, 8 GB`, Folder:s.dir, 'Added folders': s.ep ? '~/dev/specs' : 'none' })}
     <h5>Work</h5>${rows({ Project:s.pr, Epic:s.ep ? s.ep.split(' · ')[0] : 'none', Command:s.ep ? '/' + s.ep.split(' · ')[1] : 'none', Branch:s.ep ? s.ep.split(' · ')[1] + '/' + s.ep.split(' · ')[0] : 'main', 'Lines changed':`+${40 + i * 17} -${6 + i * 3}`, 'Not committed':`+${i * 4} -${i}` })}
     <h5>Claude</h5>${rows({ Account:`${s.who}, ${s.ac}`, Model:'Opus 5.6, effort high, thinking on', Agent:'none', 'Claude Code':'2.1.358', Shipwright:'1.212.1 (2026-12-31)', Running:`${1 + i % 4} h ${(i * 7) % 60} min`, Cost:`$${cost}`, Tokens:`in ${s.cx * 10}k, out ${10 + i}k, window 1M` })}
     <h5>Context and limits</h5>${bar('Context', s.cx)}${bar('5 h', 42, 'resets in 1 h 56 min')}${bar('7 d', 63, 'resets in 3 days')}
-    <h5>Session</h5>${rows({ Name:`${s.slot} ${s.tx}`, ID:'0f3a77c1-…' + (100 + i) })}`;
+    <h5>Session</h5>${rows({ Name:`${placed(s) ? s.slot + ' ' : ''}${s.tx}`, ID:'0f3a77c1-…' + (100 + i) })}`;
     veil.classList.add('on'); panel.querySelector('.x').focus(); };
   const shut = () => veil.classList.remove('on');
   document.getElementById('stage').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) open(+b.dataset.i); });
   document.getElementById('stage').addEventListener('keydown', e => { const b = e.target.closest('[data-i]'); if (b && e.key === 'Enter') open(+b.dataset.i); });
   veil.addEventListener('click', e => { if (e.target === veil || e.target.closest('.x')) shut(); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+  document.getElementById('names').addEventListener('click', e => { if (!e.target.dataset.n) return; mode = e.target.dataset.n; document.querySelectorAll('#names button').forEach(b => b.setAttribute('aria-pressed', b === e.target)); show(view); });
   show('D');
 })();
 </script>

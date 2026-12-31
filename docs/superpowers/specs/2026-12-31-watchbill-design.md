@@ -112,9 +112,19 @@ In a container on Linux these are the host's values. In a container on a Mac the
 
 ### Where a session sits, and what it is doing
 
-A session name that opens with `S<screen>D<desktop>P<part>`, such as `S1D2P3 fix the login`, gives its place, and the rest is its summary. Upper and lower case count the same. A session without a place stands in a *not placed* row of its machine. Two sessions with the same place share it and are marked.
+A session name that opens with `S<screen>D<desktop>P<part>`, such as `S1D2P3 fix the login`, gives its place, and the rest is its summary. Upper and lower case count the same. Two sessions with the same place share it and are marked.
 
-Renaming a session replaces the title that Claude makes up. Where nothing follows the place, the summary is the Shipwright command and the Epic's title, else the name of the folder.
+**Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
+
+| Names on a machine | Its row in the grid, and its card in the paper drawing |
+|---|---|
+| All with a place | Desktops and parts, as on the screen |
+| Some | Desktops as above, and a *not placed* row below with the others |
+| None | The sessions side by side, with no desktops. Where no machine has any, the desktop headings go too |
+
+Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives the folder in place of the desktop and part. The views by project and by team stay as they are. The mockup of the live views has a switch for the three cases.
+
+A session that nobody named shows the title that Claude made up, on servers that receive everything. Renaming a session replaces that title. Where nothing follows the place, the summary is the Shipwright command and the Epic's title, else the name of the folder.
 
 ### Which project a session belongs to
 
@@ -141,7 +151,7 @@ approval: admin           # optional: joining needs the admin, for a public repo
 
 ## Which server gets what
 
-Each person connects a machine, or a container group, once per server, with a command in a terminal and not in Claude: it asks for the key without showing it, so that it lands in no conversation. The servers, three at most, stand in one file in the person's Claude folder, readable by that person alone.
+Each person connects a machine, or a container group, once per server, with a command in a terminal and not in Claude: it asks for the key without showing it, so that it lands in no conversation. The servers, three at most, stand in one file, `~/.claude/dev-workflows/watchbill.json`, readable by that person alone. It holds the address, the key, and the choice below for each server. A machine has one such file, and so does each AI-Containers group, since a group has a `~/.claude` of its own. **The address of a personal server stands there and nowhere else:** never in SPECS and in no other repository.
 
 For each server the person chooses:
 
