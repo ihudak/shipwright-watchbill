@@ -6,7 +6,7 @@ import { applyReport } from '../../server/intake.ts'
 import { setGreyDays } from '../../server/people.ts'
 import { resolveProject, setStatus } from '../../server/projects.ts'
 import { everyMinute } from '../../server/events.ts'
-import { cleanUp, readWall } from '../../server/wall.ts'
+import { cleanUp, readWall, turnedSilent } from '../../server/wall.ts'
 import { addPerson, memoryDb, post, signedIn, startApp } from '../helpers.ts'
 
 const t0 = Date.parse('2026-12-31T10:00:00Z')
@@ -150,7 +150,8 @@ describe('after a restart of the server', () => {
       app = (await startApp({ db, now: () => now })).app
     }
     const state = () => readWall(db, ana, now, app.startedAt).sessions[0]!.state
-    return { db, hear, pass, restart, state, minute: () => everyMinute(app, app.startedAt, now) }
+    const turned = () => turnedSilent(db, app.startedAt, now, app.startedAt)
+    return { db, hear, pass, restart, state, turned, minute: () => everyMinute(app, app.startedAt, now) }
   }
 
   test.each([true, false])('who was silent for hours stays silent, after a clean stop: %s', async (clean) => {
@@ -163,6 +164,22 @@ describe('after a restart of the server', () => {
     expect(s.state()).toBe('no-signal')
     s.hear()
     expect(s.state()).toBe('working')
+  })
+
+  test('who was silent before the stop does not turn silent once more', async () => {
+    const s = await served()
+    s.pass(3 * HOUR)
+    s.minute()
+    await s.restart(MINUTE)
+    s.pass(121_000)
+    expect(s.turned()).toEqual([])
+  })
+
+  test('who turns silent after the start does so once', async () => {
+    const s = await served()
+    await s.restart(MINUTE)
+    s.pass(121_000)
+    expect(s.turned()).toHaveLength(1)
   })
 
   test('who was heard from shortly before the stop has two minutes', async () => {
@@ -418,6 +435,16 @@ describe('machines', () => {
     expect(wall(ana).machines).toMatchObject([
       { memoryBytes: 64e9, load: { seenFrom: 'vm' }, verdict: { level: 'good', text: 'Room for 1 more' } },
     ])
+  })
+
+  test('a load that no live reporter brought gives no verdict', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: machine('mini', { load: load('host', 99) }) }), t0)
+    send(ana, report('r1', { machine: undefined }, true), t0 + 1000)
+    send(ana, report('r2', { machine: machine('mini'), sessions: [session('a')] }), t0 + 2000)
+    expect(wall(ana, t0 + 2000).machines).toMatchObject([{
+      signal: 'live', load: { cpu: 99 }, loadAt: iso(t0), verdict: { level: 'unknown', text: 'Load not known' },
+    }])
   })
 
   test('a machine without load says so', () => {

@@ -131,8 +131,10 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
   return {
     id, name: newest.body.name, os: values.os, cores: values.cores, memoryBytes: values.memoryBytes,
     ...(load && { load, loadAt: iso(from!.body.loadAt!) }),
-    // A machine that is not live promises nothing. The memory is that of the reporter whose load it is.
-    verdict: signal === 'live' ? verdict({ load, memoryBytes: (from ?? newest).body.memoryBytes, sessions })
+    // A machine that is not live promises nothing, and the load of a reporter that is gone says nothing
+    // of a live one. The memory is that of the reporter whose load it is.
+    verdict: signal === 'live'
+      ? verdict({ load: from?.live ? load : undefined, memoryBytes: (from ?? newest).body.memoryBytes, sessions })
       : { level: 'unknown', text: signal === 'silent' ? 'No signal' : 'No sessions' },
     signal,
     lastSeen: iso(newest.last_seen),
@@ -253,11 +255,13 @@ export function expired(db: Db, now: number) {
 // Those whose reporter fell silent after from and before now. Time alone does this, so no report
 // tells of it.
 export function turnedSilent(db: Db, from: number, now: number, startedAt: number): Touched[] {
-  return db.prepare(`SELECT r.person, s.project FROM reporter r
+  const wasSilent = silence(db, from, startedAt)
+  const isSilent = silence(db, now, startedAt)
+  const rows = db.prepare(`SELECT r.person, s.project, r.last_seen, r.bye FROM reporter r
       LEFT JOIN session s ON s.person = r.person AND s.reporter = r.id
-    WHERE r.bye IS NULL AND max(r.last_seen, :startedAt) + :after >= :from
-      AND max(r.last_seen, :startedAt) + :after < :now`)
-    .all({ from, now, startedAt, after: SILENT_AFTER }) as Touched[]
+    WHERE r.bye IS NULL AND r.last_seen < ?`)
+    .all(now - SILENT_AFTER) as (Touched & { last_seen: number; bye: number | null })[]
+  return rows.filter(r => isSilent(r) && !wasSilent(r))
 }
 
 // Removes what has expired, and sign-ins and invitations that are past their time by more than a day.

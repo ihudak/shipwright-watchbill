@@ -61,15 +61,20 @@ export function whoSeesEach(db: Db, sessions: Owned[]): Set<string> {
 // For a change that touches projects: call this before the change, and what it returns after it. The
 // members before and after and the admins hear. With by, the person whose report or profile changes,
 // they hear only of a project in which that person is or was, or whose members are others now: what
-// somebody who waits or was removed does is for their eyes alone.
+// somebody who waits or was removed does is for their eyes alone. But where that person's own status
+// changes, as when they start to wait, the admins hear: their page of projects shows it.
 export function hearingOf(db: Db, projects: string[], by?: string): () => Set<string> {
-  const before = new Map([...new Set(projects)].map(project => [project, membersOf(db, project)]))
+  const status = (project: string) => by === undefined ? undefined
+    : db.prepare('SELECT status FROM membership WHERE project = ? AND person = ?').get(project, by)?.status
+  const before = [...new Set(projects)]
+    .map(project => ({ project, was: membersOf(db, project), had: status(project) }))
   return () => {
     const told = new Set<string>()
-    for (const [project, was] of before) {
+    for (const { project, was, had } of before) {
       const is = membersOf(db, project)
       const concerned = by === undefined || was.includes(by) || is.includes(by) || was.join() !== is.join()
-      if (concerned) for (const person of [...was, ...is, ...adminsOf(db)]) told.add(person)
+      if (concerned) for (const person of [...was, ...is]) told.add(person)
+      if (concerned || status(project) !== had) for (const person of adminsOf(db)) told.add(person)
     }
     return told
   }

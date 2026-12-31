@@ -6,6 +6,7 @@ import { createKey } from '../../server/keys.ts'
 import { createInvitation, removePerson, setTeam } from '../../server/people.ts'
 import { resolveProject, setStatus } from '../../server/projects.ts'
 import { hashToken } from '../../server/secrets.ts'
+import { createSignIn } from '../../server/signin.ts'
 import { post, signedIn, startApp } from '../helpers.ts'
 
 const t0 = Date.parse('2026-12-31T10:00:00Z')
@@ -107,6 +108,18 @@ describe('who is told of a change', () => {
         startedAt: '2026-12-31T09:00:00Z', summary: 's', project: P,
       }],
     }, { authorization: `Bearer ${key}` }))).toEqual(['walt'])
+  })
+
+  test('of a report that makes somebody start to wait: that person and the admins', async () => {
+    const { app, db, eve, told } = await setUp()
+    const { key } = createKey(db, eve.id, 'mini', app.now())
+    let seq = 0
+    const send = () => post(app, '/api/v1/report', {
+      v: 1, reporter: { id: REPORTER, seq: ++seq, version: '1', scope: 'everything' }, ended: [], sessions: [],
+      projects: [{ ...ref, key: 'wbp_another' }],
+    }, { authorization: `Bearer ${key}` })
+    expect(await told(send)).toEqual(['eve', 'admin'])
+    expect(await told(send)).toEqual(['eve']) // waits still: nothing new for the admins
   })
 
   test('of a report that makes the members wait: they are told', async () => {
@@ -242,6 +255,16 @@ describe('a connection', () => {
     const all = Array.from({ length: 11 }, () => open(ana))
     await new Promise(setImmediate)
     expect(all.map(c => c.read())).toEqual(['event: full\ndata: \n\n', ...Array(10).fill('')])
+  })
+
+  test('where the oldest of 11 has a sign-in that ended, only that one is closed', async () => {
+    const { app, db, ana, open } = await setUp()
+    const old = open(ana)
+    const cookie = `watchbill=${createSignIn(db, ana.id, app.now())}`
+    await post(app, '/api/v1/signout', undefined, { cookie: ana.cookie })
+    const all = [old, ...Array.from({ length: 10 }, () => open({ id: ana.id, cookie }))]
+    await new Promise(setImmediate)
+    expect(all.map(c => c.stream.writableEnded)).toEqual([true, ...Array(10).fill(false)])
   })
 
   test.each([

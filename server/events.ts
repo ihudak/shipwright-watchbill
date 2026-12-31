@@ -67,8 +67,10 @@ export function createEvents(db: Db, now: () => number) {
       stream.on('close', () => drop(line))
       if (all.length > MOST_LINES) {
         // Told why, so that its page asks from now on and does not push another line out in turn.
-        write(all[0]!, 'event: full\ndata: \n\n')
-        drop(all[0]!)
+        // Kept in a constant: writing to one whose sign-in has ended takes it out of the list.
+        const oldest = all[0]!
+        write(oldest, 'event: full\ndata: \n\n')
+        drop(oldest)
       }
       stream.write(':\n\n') // so that the browser learns at once that the line is open
     },
