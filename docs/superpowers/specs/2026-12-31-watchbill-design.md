@@ -1,6 +1,6 @@
 # Watchbill: who is working on what, and which session needs you
 
-Design of the first version. Status: read by a second reader, waiting for approval.
+Design of the first version. Status: approved by the product owner on 2026-12-31.
 
 A ship's *watch bill* is the posted list of who stands which watch at which station. Watchbill is that list for Claude Code sessions that run with Shipwright.
 
@@ -112,17 +112,17 @@ In a container on Linux these are the host's values. In a container on a Mac the
 
 ### Where a session sits, and what it is doing
 
-A session name that opens with `S<screen>D<desktop>P<part>`, such as `S1D2P3 fix the login`, gives its place, and the rest is its summary. Upper and lower case count the same. Two sessions with the same place share it and are marked.
+A session name that opens with `S<screen>D<desktop>` gives its place: that screen and that desktop. **Everything after it only sorts** the sessions on that desktop, from left to right. So `S1D2P1 fix the login` and `S1D2P2 tests` stand side by side in this order, and two names that both open with `S1D2P1` are no conflict: both stand on desktop 2, sorted by what follows. Numbers sort as numbers, so `P2` comes before `P10`, and where two names are the same, the session that started first comes first **(call)**. Upper and lower case count the same. `P<number>` is a habit and not a rule: `S1D2 fix the login` works as well.
 
-**Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
+The summary is what follows the place, without a leading `P<number>`. **Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
 
 | Names on a machine | Its row in the grid, and its card in the paper drawing |
 |---|---|
-| All with a place | Desktops and parts, as on the screen |
+| All with a place | The desktops, with their sessions side by side as on the screen |
 | Some | Desktops as above, and a *not placed* row below with the others |
 | None | The sessions side by side, with no desktops. Where no machine has any, the desktop headings go too |
 
-Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives the folder in place of the desktop and part. The views by project and by team stay as they are. The mockup of the live views has a switch for the three cases.
+Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives the folder in place of the desktop. The views by project and by team stay as they are. The mockup of the live views has a switch for the three cases.
 
 A session that nobody named shows the title that Claude made up, on servers that receive everything. Renaming a session replaces that title. Where nothing follows the place, the summary is the Shipwright command and the Epic's title, else the name of the folder.
 
