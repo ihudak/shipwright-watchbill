@@ -1,0 +1,150 @@
+// The one SQLite file that holds everything. Times are milliseconds.
+import { DatabaseSync } from 'node:sqlite'
+
+export type Db = DatabaseSync
+
+// Each text takes the database one version further. A released one is never changed: add another.
+const UPGRADES = [
+  `
+  CREATE TABLE person (
+    id TEXT NOT NULL PRIMARY KEY,
+    email TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    name TEXT,
+    picture TEXT,
+    git_name TEXT,
+    admin INTEGER NOT NULL,
+    password TEXT,            -- none for one who signs in with Google or Microsoft only
+    view TEXT,
+    created INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE identity (
+    issuer TEXT NOT NULL,
+    subject TEXT NOT NULL,
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    PRIMARY KEY (issuer, subject)
+  ) STRICT;
+  CREATE INDEX identity_person ON identity (person);
+
+  CREATE TABLE signin (
+    token TEXT NOT NULL PRIMARY KEY, -- the SHA-256 of the token
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    expires INTEGER NOT NULL
+  ) STRICT;
+  CREATE INDEX signin_person ON signin (person);
+
+  CREATE TABLE invitation (
+    token TEXT NOT NULL PRIMARY KEY, -- the SHA-256 of the token
+    kind TEXT NOT NULL CHECK (kind IN ('invite', 'reset')),
+    email TEXT,
+    name TEXT,
+    person TEXT,              -- whose password a reset sets
+    expires INTEGER NOT NULL,
+    used INTEGER              -- when
+  ) STRICT;
+
+  CREATE TABLE api_key (
+    id TEXT NOT NULL PRIMARY KEY,
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    hash TEXT NOT NULL UNIQUE, -- the SHA-256 of the key
+    created INTEGER NOT NULL,
+    last_used INTEGER,
+    revoked INTEGER           -- when
+  ) STRICT;
+  CREATE INDEX api_key_person ON api_key (person);
+
+  CREATE TABLE project (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    key_hash TEXT,
+    approval TEXT,
+    created INTEGER NOT NULL
+  ) STRICT;
+
+  CREATE TABLE member (
+    project TEXT NOT NULL REFERENCES project ON DELETE CASCADE,
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    status TEXT NOT NULL CHECK (status IN ('member', 'pending', 'removed')),
+    key_hash TEXT,            -- of the key this person reported last
+    servers TEXT,
+    PRIMARY KEY (project, person)
+  ) STRICT;
+  CREATE INDEX member_person ON member (person);
+
+  CREATE TABLE reporter (
+    id TEXT NOT NULL,
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    seq INTEGER NOT NULL,
+    machine TEXT,
+    machine_json TEXT,
+    last_seen INTEGER NOT NULL,
+    bye INTEGER,
+    PRIMARY KEY (person, id)
+  ) STRICT;
+
+  CREATE TABLE session (
+    id TEXT NOT NULL,
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    reporter TEXT NOT NULL,
+    project TEXT,
+    state TEXT NOT NULL,
+    reason TEXT,
+    since INTEGER NOT NULL,
+    started INTEGER NOT NULL,
+    crashed INTEGER,
+    dismissed INTEGER,
+    body_json TEXT NOT NULL,
+    PRIMARY KEY (person, id)
+  ) STRICT;
+  CREATE INDEX session_project ON session (project);
+  CREATE INDEX session_reporter ON session (person, reporter);
+
+  CREATE TABLE setting (
+    name TEXT NOT NULL PRIMARY KEY,
+    value TEXT NOT NULL
+  ) STRICT;
+  `,
+]
+
+const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)
+
+// Opens the file, or ':memory:', and brings its tables up to date.
+export function openDb(file: string): Db {
+  // The command line writes to the same file as the running server, so a writer waits for the other.
+  const db = new DatabaseSync(file, { enableForeignKeyConstraints: true, timeout: 5000 })
+  try {
+    // Before anything is written: a newer database stays as it is.
+    if (version(db) > UPGRADES.length) throw new Error('This database is from a newer Watchbill')
+    db.exec('PRAGMA journal_mode = WAL') // a database in memory keeps its own mode
+    for (let done = false; !done;) {
+      done = tx(db, () => {
+        // Read inside the transaction: another process may have upgraded in the meantime.
+        const from = version(db)
+        if (from >= UPGRADES.length) return true
+        db.exec(UPGRADES[from]!)
+        db.exec(`PRAGMA user_version = ${from + 1}`)
+        return false
+      })
+    }
+    return db
+  } catch (error) {
+    db.close()
+    throw error
+  }
+}
+
+// Runs the work in one transaction: all of it is kept, or none. It does not nest, and the work
+// must not wait for anything.
+export function tx<T>(db: Db, work: () => T): T {
+  db.exec('BEGIN IMMEDIATE')
+  try {
+    const result = work()
+    db.exec('COMMIT')
+    return result
+  } catch (error) {
+    // SQLite ends the transaction by itself after some errors.
+    if (db.isTransaction) db.exec('ROLLBACK')
+    throw error
+  }
+}
