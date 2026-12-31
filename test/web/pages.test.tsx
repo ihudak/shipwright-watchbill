@@ -621,6 +621,19 @@ describe('keys', () => {
     expect((await row('mini')).previousElementSibling).toBe(await row('macbook')) // what still works stands first
   })
 
+  test('what is typed while the answer is on its way stays', async () => {
+    asMarko()
+    open('/keys')
+    const name = await field('Name')
+    await user.type(name, 'one')
+    let release = () => {}
+    held = new Promise((ok) => { release = ok })
+    await user.type(name, '{Enter} and two')
+    release()
+    await row('one', await region('Your keys'))
+    expect(name.value).toBe('one and two')
+  })
+
   test('a key that is revoked is shown no more, also where it was just made', async () => {
     asMarko()
     open('/keys')
