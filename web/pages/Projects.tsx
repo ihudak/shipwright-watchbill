@@ -193,8 +193,10 @@ function Follows({ outcome: { approval, key, changes }, about, nobody }: Follows
   const waits = who('waits', 'wait', c => c.after === 'pending')
   const stays = who('stays', 'stay', c => c.after === 'removed' && c.before === 'pending')
   // Without the need for an admin, the key is the way back in: unless a report ends that first.
+  const again = changes.filter(c => c.after === 'pending').length > 1
+    ? 'Each gets in again by reporting this key' : 'Reporting this key gets them in again'
   const until = approval.after === 'admin' ? ' from then on, until an admin lets them in.'
-    : ' from then on. Reporting this key gets them in again, unless a report says that joining needs an admin.'
+    : ` from then on. ${again}, unless a report says that joining needs an admin.`
   const sentences = [
     about && key === 'new' && `${nameOf(about)}'s key becomes the project's.`,
     who('comes in.', 'come in.', c => c.after === 'member'),

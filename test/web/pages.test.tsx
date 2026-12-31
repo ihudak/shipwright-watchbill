@@ -770,6 +770,7 @@ describe('copying', () => {
 
 describe('projects', () => {
   const AGAIN = 'Reporting this key gets them in again, unless a report says that joining needs an admin.'
+  const EACH_AGAIN = 'Each gets in again by reporting this key, unless a report says that joining needs an admin.'
   const ORCHARD = '3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10'
   const LANTERN = '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01'
   const report = (who: string, key?: string, more: Partial<Parameters<typeof resolveProject>[2]> = {}) =>
@@ -985,7 +986,7 @@ describe('projects', () => {
     report(ana, 'wbp_new')
     open('/projects')
     const box = await asks("Accept Ana's key")
-    expect(textOf(box)).toContain(`Bo, Cy and Zoe wait from then on. ${AGAIN}`)
+    expect(textOf(box)).toContain(`Bo, Cy and Zoe wait from then on. ${EACH_AGAIN}`)
     await press('Accept their key', box)
     await closed()
     expect([zoe, bo, cy].map(who => statusOf(me, who))).toEqual(['pending', 'pending', 'pending'])
@@ -1043,7 +1044,7 @@ describe('projects', () => {
     await user.click(accept)
     release()
     await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'))
-    expect(textOf(box)).toContain(`Bo and Zoe wait from then on. ${AGAIN}`)
+    expect(textOf(box)).toContain(`Bo and Zoe wait from then on. ${EACH_AGAIN}`)
     expect(changes()).toEqual([])
 
     // Without an answer nobody can say what would follow.
