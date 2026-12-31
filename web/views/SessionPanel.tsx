@@ -1,5 +1,5 @@
 // Everything the server has of one session, in a panel over the page.
-import { type MouseEvent, type ReactNode, useEffect, useRef, useState } from 'react'
+import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { level } from '../../contract/load.ts'
 import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
@@ -11,7 +11,7 @@ import { Person } from './Person.tsx'
 import { projectOf, reasonOf, workOf } from './SessionTile.tsx'
 import { StateMeaning } from './State.tsx'
 
-type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => void }
+type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
 
 export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
   const panel = useDialog(close)
@@ -70,21 +70,29 @@ function useDialog(close: () => void) {
 }
 
 // For a session that is silent or has crashed.
-function Dismiss({ s, done }: { s: WallSession; done: () => void }) {
+function Dismiss({ s, done }: { s: WallSession; done: () => Promise<void> }) {
   const [sent, setSent] = useState(false)
   const [error, setError] = useState<string>()
+  const block = useRef<HTMLDivElement>(null)
+  // Where it goes away while it has the focus, the panel takes it.
+  useLayoutEffect(() => {
+    const here = block.current!
+    return () => {
+      if (here.contains(document.activeElement)) here.closest<HTMLElement>('[role=dialog]')!.focus()
+    }
+  }, [])
   async function dismiss() {
     setSent(true)
     try {
       await call('POST', `/sessions/${encodeURIComponent(s.id)}/dismiss`)
-      done() // the panel closes when the session is gone from the wall
+      await done() // the panel closes when the session is gone from the wall
     } catch (e) {
       setError((e as Error).message)
-      setSent(false)
     }
+    setSent(false) // also where the wall could not be asked for
   }
   return (
-    <div className="dismiss">
+    <div className="dismiss" ref={block}>
       <button type="button" onClick={sent ? undefined : dismiss} aria-disabled={sent}>Dismiss</button>
       <span className="slot">It leaves the wall. If its machine reports it again, it comes back.</span>
       {error && <p role="alert">{error}</p>}

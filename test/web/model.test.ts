@@ -5,7 +5,7 @@ import { clashes } from '../../web/model/clash.ts'
 import { goHereNext } from '../../web/model/next.ts'
 import { inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
-import { ago, agoInWords, lasting, when } from '../../web/model/time.ts'
+import { ago, agoInWords, clockAhead, lasting, serverTime, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
@@ -54,7 +54,7 @@ describe('layOut', () => {
   test('no places at all: no columns, everything loose, by start', () => {
     const s1 = session({ startedAt: iso(-200), state: 'done' })
     const s2 = session({ startedAt: iso(-100), state: 'needs-you' })
-    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, desktops: [], loose: [s1, s2] }] })
+    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [s1, s2] }] })
   })
 
   test('two machines share the columns, with those between on each screen', () => {
@@ -82,15 +82,15 @@ describe('layOut', () => {
     const loose = session()
     const l = layOut([m, mini], [loose, placed])
     expect(l.rows).toEqual([
-      { machine: m, desktops: [[placed]], loose: [loose] },
-      { machine: mini, desktops: [[]], loose: [] },
+      { machine: m, screens: [1], desktops: [[placed]], loose: [loose] },
+      { machine: mini, screens: [], desktops: [[]], loose: [] },
     ])
   })
 
   test("only one's own sessions on the machines given", () => {
     const l = layOut([m], [at(1, 1, '', { mine: false }), at(2, 1, '', { machine: 'gone' }),
       at(2, 2, '', { machine: undefined }), session({ mine: false })])
-    expect(l).toEqual({ columns: [], rows: [{ machine: m, desktops: [], loose: [] }] })
+    expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [] }] })
   })
 })
 
@@ -259,5 +259,25 @@ describe('clashes', () => {
 
   test('a session that waits or is done still counts', () => {
     expect(clashes([mine({ state: 'done' }), on('Marko', { state: 'needs-you' })])).toHaveLength(1)
+  })
+})
+
+describe('the screens of a machine', () => {
+  test('are those on which it has a session: what is free is free of its own screens only', () => {
+    const mini = machine('mini')
+    const l = layOut([m, mini], [at(1, 1, 'a'), at(2, 1, 'b'), at(2, 2, 'c', { machine: mini.id })])
+    expect(l.rows.map(r => r.screens)).toEqual([[1, 2], [2]])
+  })
+})
+
+describe("the server's time by the browser's clock", () => {
+  const said = '2026-12-31T12:00:00.000Z'
+  const hour = 3_600_000
+
+  test.each([-5 * hour, 0, 5 * hour])('is right where that clock is off by %s ms', (off) => {
+    const asked = Date.parse(said) + off
+    const ahead = clockAhead(said, asked)
+    expect(serverTime(ahead, asked)).toBe(said)
+    expect(serverTime(ahead, asked + 2 * hour)).toBe('2026-12-31T14:00:00.000Z') // what a sleep passed counts
   })
 })

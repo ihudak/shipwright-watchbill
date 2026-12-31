@@ -141,6 +141,19 @@ function textOf(element: Element): string {
     text += (last && last.parentNode !== node.parentNode ? ' ' : '') + node.nodeValue
   return text.replace(/\s+/g, ' ').trim()
 }
+// The stream as it is while the server is well: a beat every 25 seconds.
+async function beating(ms: number) {
+  for (let left = ms; left > 0; left -= 25_000) {
+    await pass(Math.min(left, 25_000))
+    if (left >= 25_000) await Stream.last.tell('beat')
+  }
+}
+// The page is hidden or shown, as the browser tells it.
+async function shown(state: DocumentVisibilityState) {
+  vi.spyOn(document, 'visibilityState', 'get').mockReturnValue(state)
+  await act(async () => { document.dispatchEvent(new Event('visibilitychange')) })
+  await pass(0)
+}
 const region = (name: string) => screen.getByRole('region', { name })
 const tiles = (where: HTMLElement) =>
   within(where).getAllByRole('button').map(b => /summary of ([\w-]+)/.exec(textOf(b))![1])
@@ -163,9 +176,43 @@ describe('grid and list', () => {
     expect(groups('workstation')).toEqual(['Desktop 1', 'Desktop 2', 'Desktop 3'])
     expect(groups('macbook')).toEqual(['Desktop 1', 'Desktop 2', 'Desktop 3', 'Not placed'])
     expect(tiles(within(region('macbook')).getByRole('group', { name: 'Not placed' }))).toEqual(['b-loose'])
-    expect(groups('mini')).toEqual([])
+    expect(groups('mini')).toEqual(['Not placed'])
     expect(tiles(region('mini'))).toEqual(['i-early', 'i-late'])
     expect(textOf(within(region('workstation')).getByRole('group', { name: 'Desktop 2' }))).toContain('free')
+  })
+
+  test.each<View>(['grid', 'paper'])('%s: free is said of the screens that the machine uses, and of no other', async (view) => {
+    server.wall.sessions[0]!.place = { screen: 2, desktop: 1, order: '' } // workstation uses both screens
+    server.wall.sessions.push(session('b-two', 'macbook', at(2, 2, ''))) // and so does macbook
+    server.wall.machines.push(machine('spare'))
+    server.wall.sessions.push(session('s-one', 'spare', at(2, 1, ''))) // this one the second alone
+    await show(view)
+    // What stands in each desktop's cell, and whether it has a frame.
+    const cells = [...region('spare').querySelectorAll(view === 'grid' ? ':scope > :not(.host)' : '.desks > *')]
+    const free = cells.map(c => /free/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')
+    // Screen 1 has the desktops 1 to 3, screen 2 the desktops 1 and 2.
+    expect(free).toEqual(['empty', 'empty', 'empty', 'full', 'free'])
+    for (const cell of cells.slice(0, 3)) expect(cell.outerHTML).toBe('<div></div>')
+  })
+
+  test('under desktop headings, a machine without places says so too', async () => {
+    await show()
+    const loose = (name: string) => within(region(name)).queryByRole('group', { name: 'Not placed' })
+    expect(textOf(loose('mini')!)).toContain('not placed')
+    expect(textOf(loose('homeserver')!)).toContain('not placed')
+    cleanup()
+    for (const s of server.wall.sessions) delete s.place
+    server.asked = []
+    await show()
+    expect(screen.queryByText(/not placed/i)).toBeNull()
+  })
+
+  test.each<View>(['grid', 'paper', 'needs-me'])('%s: a load seen from a virtual machine says so', async (view) => {
+    server.wall.machines[2]!.load!.seenFrom = 'vm'
+    await show(view)
+    const said = 'Seen from inside Docker, not the whole machine'
+    expect(textOf(region('mini'))).toContain(`Disk 62% ${said}`)
+    expect(textOf(region('workstation'))).not.toContain(said)
   })
 
   test('where no session has a place, the headings of the desktops go too', async () => {
@@ -472,6 +519,45 @@ describe('the panel', () => {
     expect(document.activeElement).toBe(screen.getByRole('main')) // its tile is gone
   })
 
+  test('when Dismiss goes away while it has the focus, the focus stays in the panel', async () => {
+    await show()
+    await user.click(tile(/h-grey/))
+    screen.getByRole('button', { name: 'Dismiss' }).focus()
+    server.wall.sessions.find(s => s.id === 'h-grey')!.canDismiss = false // heard of again
+    await Stream.last.tell('change')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull())
+    expect(document.activeElement).toBe(dialog())
+  })
+
+  test('where the reload after a dismiss fails, Dismiss can be pressed again', async () => {
+    await show()
+    await user.click(tile(/h-grey/))
+    const button = screen.getByRole('button', { name: 'Dismiss' })
+    const answer = server.answer.bind(server)
+    vi.spyOn(server, 'answer').mockImplementation((method, path, body) => {
+      if (method === 'POST') server.status = 500 // the next request, which is for the wall, fails
+      return answer(method, path, body)
+    })
+    await user.click(button)
+    await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('false'))
+    await user.click(button)
+    expect(asked('POST /sessions/h-grey/dismiss')).toBe(2)
+  })
+
+  test('a panel closed because its session left stays closed when the session is back', async () => {
+    await show()
+    await user.click(tile(/w-one/))
+    const all = server.wall.sessions
+    server.wall = { ...server.wall, sessions: all.filter(s => s.id !== 'w-one') }
+    await Stream.last.tell('change')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(document.activeElement).toBe(screen.getByRole('main')) // its tile is gone
+    server.wall = { ...server.wall, sessions: all }
+    await Stream.last.tell('change')
+    await waitFor(() => tile(/w-one/))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
   test('what the server says against it is shown', async () => {
     await show()
     await user.click(tile(/h-grey/))
@@ -618,6 +704,15 @@ describe('staying up to date', () => {
     await waitFor(() => expect(screen.queryByText(/does not answer/)).toBeNull())
   })
 
+  test('a hidden page does not ask who is signed in again and again', async () => {
+    server.down = true
+    render(<App />)
+    await screen.findByText(/The server does not answer/)
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    await pass(60_000)
+    expect(asked('GET /me')).toBe(1)
+  })
+
   test('a server that is away from the start is asked again', async () => {
     server.down = true
     render(<App />)
@@ -636,7 +731,7 @@ describe('staying up to date', () => {
     await Stream.last.tell('change')
     expect(await screen.findAllByText('summary of fresh')).not.toHaveLength(0)
     expect(walls()).toBe(3)
-    await pass(60_000)
+    await beating(59_000)
     expect(walls()).toBe(3)
   })
 
@@ -659,7 +754,7 @@ describe('staying up to date', () => {
     expect(walls()).toBe(n + 2)
     await Stream.last.open()
     expect(walls()).toBe(n + 3)
-    await pass(60_000)
+    await beating(59_000)
     expect(walls()).toBe(n + 3)
     expect(Stream.all).toHaveLength(1)
   })
@@ -672,7 +767,7 @@ describe('staying up to date', () => {
     expect(Stream.all).toHaveLength(2)
     await Stream.last.open()
     const n = walls()
-    await pass(60_000)
+    await beating(59_000)
     expect(walls()).toBe(n)
   })
 
@@ -687,13 +782,174 @@ describe('staying up to date', () => {
     expect(Stream.all).toHaveLength(1)
   })
 
+  test('a failed fetch is tried again after 15 seconds, although the stream is open', async () => {
+    await show()
+    await Stream.last.open()
+    server.down = true
+    await Stream.last.tell('change')
+    await screen.findByText(/does not answer/)
+    const n = walls()
+    await beating(15_000)
+    expect(walls()).toBe(n + 1)
+    server.down = false
+    change()
+    await beating(15_000)
+    expect(walls()).toBe(n + 2)
+    expect(screen.queryByText(/does not answer/)).toBeNull()
+    expect(await screen.findAllByText('summary of fresh')).not.toHaveLength(0)
+    await beating(45_000) // the try again is over
+    expect(walls()).toBe(n + 2)
+  })
+
+  test('a page that goes asks no more, also after a failed fetch', async () => {
+    await show()
+    server.down = true
+    await Stream.last.tell('change')
+    await screen.findByText(/does not answer/)
+    await user.click(screen.getByRole('link', { name: 'Keys' }))
+    const n = walls()
+    await pass(120_000)
+    expect(walls()).toBe(n)
+    expect(Stream.all).toHaveLength(1)
+  })
+
+  test('while the stream is up it asks once a minute all the same', async () => {
+    await show()
+    await Stream.last.open()
+    const n = walls()
+    await beating(60_000)
+    expect(walls()).toBe(n + 1)
+    await beating(60_000)
+    expect(walls()).toBe(n + 2)
+    expect(Stream.all).toHaveLength(1)
+  })
+
+  test('it asks when the browser says that it is online again', async () => {
+    await show()
+    const n = walls()
+    await act(async () => { dispatchEvent(new Event('online')) })
+    await pass(0)
+    expect(walls()).toBe(n + 1)
+  })
+
+  test('a stream that says nothing for 60 seconds is opened anew', async () => {
+    await show()
+    await Stream.last.open()
+    await beating(100_000)
+    expect(Stream.all).toHaveLength(1)
+    const [first, n] = [Stream.last, walls()]
+    await pass(59_000)
+    expect(Stream.all).toHaveLength(1)
+    await pass(1000)
+    expect(Stream.all).toHaveLength(2)
+    expect(first.readyState).toBe(2)
+    expect(walls()).toBeGreaterThan(n)
+    await Stream.last.open()
+    await Stream.last.tell('change')
+    expect(Stream.all).toHaveLength(2)
+  })
+
+  test('a new stream that never opens is given up too', async () => {
+    await show()
+    await pass(60_000)
+    expect(Stream.all).toHaveLength(2)
+    await pass(60_000)
+    expect(Stream.all).toHaveLength(3)
+  })
+
+  test('a hidden page closes its stream and asks for nothing, and asks at once when it is shown', async () => {
+    await show()
+    await Stream.last.open()
+    await shown('hidden')
+    expect(Stream.last.readyState).toBe(2)
+    const n = walls()
+    await act(async () => { dispatchEvent(new Event('online')) })
+    await pass(600_000)
+    expect(walls()).toBe(n)
+    expect(Stream.all).toHaveLength(1)
+    change()
+    await shown('visible')
+    expect(walls()).toBe(n + 1)
+    expect(Stream.all).toHaveLength(2)
+    expect(await screen.findAllByText('summary of fresh')).not.toHaveLength(0)
+  })
+
+  test('a page that is hidden from the start waits until it is shown', async () => {
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    render(<App />)
+    await pass(60_000)
+    expect(walls()).toBe(0)
+    expect(Stream.all).toHaveLength(0)
+    await shown('visible')
+    await screen.findByRole('region', { name: 'workstation' })
+  })
+
+  test('a hidden page does not try again after a failure, until it is shown', async () => {
+    await show()
+    server.down = true
+    await Stream.last.tell('change')
+    await shown('hidden')
+    const n = walls()
+    await pass(60_000)
+    expect(walls()).toBe(n)
+  })
+
+  test('after "full" a page that is shown again asks, and opens no stream', async () => {
+    await show()
+    await Stream.last.tell('full')
+    await shown('hidden')
+    const n = walls()
+    await shown('visible')
+    expect(walls()).toBe(n + 1)
+    await pass(15_000)
+    expect(walls()).toBe(n + 2)
+    expect(Stream.all).toHaveLength(1)
+  })
+
+  test('after a sleep the ages are right before a new wall has come', async () => {
+    await show()
+    await shown('hidden')
+    vi.setSystemTime(Date.now() + 2 * 3_600_000) // asleep: the timers stood still
+    server.down = true
+    await shown('visible')
+    expect(textOf(tile(/w-one/, region('workstation')))).toContain('2h')
+  })
+
+  test('an answer that waited out a sleep gives no age that is too short', async () => {
+    await show()
+    let answer = () => {}
+    const real = fetch
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      const res = await real(...args) // the server answers with its time of now
+      await new Promise<void>((done) => { answer = done })
+      return res
+    })
+    await Stream.last.tell('change')
+    vi.setSystemTime(Date.now() + 2 * 3_600_000)
+    await act(async () => answer())
+    await pass(0)
+    expect(textOf(tile(/w-one/, region('workstation')))).toContain('2h')
+  })
+
+  test.each(['2001-01-01T00:00:00Z', '2031-01-01T00:00:00Z'])(
+    'a browser clock that says %s gives the same ages, after each fetch', async (wrong) => {
+      vi.setSystemTime(wrong)
+      await show()
+      const grid = () => textOf(tile(/w-one/, region('workstation')))
+      expect(grid()).toContain('12m')
+      vi.setSystemTime(Date.now() + 3_600_000) // somebody sets the clock
+      await Stream.last.tell('change')
+      await pass(0)
+      expect(grid()).toContain('12m')
+    })
+
   test("times go on by themselves, from the server's clock", async () => {
     vi.setSystemTime('2031-01-01T00:00:00Z') // the browser's is wrong
     await show()
     const grid = region('workstation')
     expect(textOf(tile(/w-one/, grid))).toContain('12m')
+    server.down = true // no later wall says what time it is
     await pass(60_000)
     expect(textOf(tile(/w-one/, grid))).toContain('13m')
-    expect(walls()).toBe(1)
   })
 })

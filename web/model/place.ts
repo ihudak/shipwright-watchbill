@@ -5,7 +5,8 @@ import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { byTime } from './time.ts'
 
 type Column = { screen: number; desktop: number; width: number } // width: in sessions, to share the room
-type Row = { machine: WallMachine; desktops: WallSession[][]; loose: WallSession[] } // loose: not placed
+// screens: those that the machine uses. loose: not placed.
+type Row = { machine: WallMachine; screens: number[]; desktops: WallSession[][]; loose: WallSession[] }
 
 const NARROWEST = 1.1
 
@@ -23,6 +24,7 @@ export function layOut(machines: WallMachine[], sessions: WallSession[]): { colu
     const here = shown.filter(s => s.machine === machine.id)
     return {
       machine,
+      screens: [...new Set(here.flatMap(s => s.place?.screen ?? []))],
       desktops: columns.map(c => here
         .filter(s => s.place?.screen === c.screen && s.place.desktop === c.desktop).sort(byName)),
       loose: here.filter(s => !s.place).sort(byStart),

@@ -12,7 +12,7 @@ export function Paper(p: ViewProps) {
 
   return (
     <div className="cards">
-      {rows.map(({ machine: m, desktops, loose }) => {
+      {rows.map(({ machine: m, screens, desktops, loose }) => {
         const placed = desktops.some(d => d.length)
         return (
           <section key={m.id} className={`mach ${colorOf(m)}`} aria-label={m.name}>
@@ -26,14 +26,14 @@ export function Paper(p: ViewProps) {
             </div>
             {placed && (
               <div className="desks">
-                {columns.map(({ screen, desktop }, i) => (
+                {columns.map(({ screen, desktop }, i) => screens.includes(screen) ? (
                   <div key={`${screen} ${desktop}`} role="group" aria-label={`Screen ${screen}, desktop ${desktop}`}>
                     <div className="dl" aria-hidden="true">Screen {screen}, desktop {desktop}</div>
                     <div className={desktops[i]!.length ? 'desk' : 'desk empty'}>
                       {desktops[i]!.length ? tiles(desktops[i]!) : 'free'}
                     </div>
                   </div>
-                ))}
+                ) : <div key={`${screen} ${desktop}`} />)}
               </div>
             )}
             {placed && loose.length > 0 && (

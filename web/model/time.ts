@@ -34,3 +34,11 @@ export function lasting(ms: number): string {
     : [days(Math.floor(time / DAY)), Math.floor((time % DAY) / HOUR), 'h']
   return small ? `${large} ${small} ${unit}` : large
 }
+
+// How far the server's clock is ahead of the browser's, which may be wrong by hours. asked: when the
+// browser asked, by Date.now(). Counted from the asking, so that an answer that waited out a sleep
+// gives no age that is too short.
+export const clockAhead = (serverNow: string, asked: number): number => Date.parse(serverNow) - asked
+
+// The server's time at this moment. now: by Date.now(), which goes on while the computer sleeps.
+export const serverTime = (ahead: number, now: number): string => new Date(now + ahead).toISOString()

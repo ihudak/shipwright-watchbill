@@ -248,12 +248,12 @@ describe('a connection', () => {
     expect(times()).toBe(2)
   })
 
-  test('gets a comment every 25 seconds', async () => {
+  test('gets an event "beat" every 25 seconds, which the page can hear', async () => {
     const { ana, open } = await setUp()
     vi.useFakeTimers()
     const { read } = open(ana)
     await vi.advanceTimersByTimeAsync(50_000)
-    expect(read()).toBe(':\n\n:\n\n')
+    expect(read()).toBe('event: beat\ndata: \n\n'.repeat(2))
   })
 
   test('is one of at most 10 of a person: the oldest is closed', async () => {

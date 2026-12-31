@@ -39,6 +39,15 @@ function Grid(p: ViewProps) {
   const widths = columns.map(c => `minmax(${Math.floor(c.width) * 6.3 + 0.5}rem, ${c.width}fr)`)
   const template = `10.5rem ${widths.join(' ') || 'minmax(12rem, 1fr)'}`
   const tiles = (sessions: WallSession[]) => sessions.map(s => <GridTile key={keyOf(s)} s={s} {...p} />)
+  // Under desktop headings, what has no place says so, or it would seem to stand under the first.
+  const unplaced = (sessions: WallSession[]) => columns.length === 0
+    ? <div className="flat">{tiles(sessions)}</div>
+    : (
+      <div className="loose" role="group" aria-label="Not placed">
+        <span className="slot" aria-hidden="true">not placed</span>
+        <div className="flat">{tiles(sessions)}</div>
+      </div>
+    )
 
   return (
     <div className="scroll">
@@ -50,27 +59,23 @@ function Grid(p: ViewProps) {
         {columns.length > 0 && <span className="host" />}
         {columns.map(c => <span key={keyFor(c)} className="ch">Desktop {c.desktop}</span>)}
 
-        {rows.map(({ machine, desktops, loose }) => {
+        {rows.map(({ machine, screens, desktops, loose }) => {
           const placed = desktops.some(d => d.length)
           return (
             <section key={machine.id} className="row" aria-label={machine.name}>
               <Host machine={machine} now={now} />
-              {placed && columns.map((c, i) => (
+              {placed && columns.map((c, i) => screens.includes(c.screen) ? (
                 <div key={keyFor(c)} className={desktops[i]!.length ? 'desk' : 'desk empty'} role="group"
                   aria-label={nameOf(c)}>
                   {desktops[i]!.length ? tiles(desktops[i]!) : 'free'}
                 </div>
-              ))}
-              {placed && loose.length > 0 && (
+              ) : <div key={keyFor(c)} />)}
+              {loose.length > 0 && (
                 <>
-                  <span className="host" />
-                  <div className="loose" role="group" aria-label="Not placed">
-                    <span className="slot" aria-hidden="true">not placed</span>
-                    <div className="flat">{tiles(loose)}</div>
-                  </div>
+                  {placed && <span className="host" />}
+                  {unplaced(loose)}
                 </>
               )}
-              {!placed && loose.length > 0 && <div className="flat">{tiles(loose)}</div>}
               {!placed && !loose.length && <div className="desk empty none">no sessions</div>}
             </section>
           )
@@ -79,7 +84,7 @@ function Grid(p: ViewProps) {
         {others.length > 0 && (
           <section className="row" aria-label={NO_MACHINE}>
             <UnknownHost />
-            <div className="flat">{tiles(others)}</div>
+            {unplaced(others)}
           </section>
         )}
       </div>

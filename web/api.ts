@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Person } from '../server/people.ts'
 import type { Wall } from '../server/wall.ts'
+import { clockAhead } from './model/time.ts'
 import { go } from './router.tsx'
 
 export type Me = Person & { team: boolean; ways: string[] }
@@ -59,8 +60,13 @@ export function useMe(): { me?: Me; offline: boolean; set: (me: Me) => void } {
       } catch (error) {
         if (ended || isSignedOut(error)) return
         setOffline(true)
-        timer = setTimeout(ask, AGAIN)
+        timer = setTimeout(retry, AGAIN)
       }
+    }
+    // A hidden page asks for nothing.
+    function retry() {
+      if (document.visibilityState === 'hidden') timer = setTimeout(retry, AGAIN)
+      else void ask()
     }
     void ask()
     return () => {
@@ -71,74 +77,124 @@ export function useMe(): { me?: Me; offline: boolean; set: (me: Me) => void } {
   return { me, offline, set }
 }
 
-type Known = { wall?: Wall; came: number; offline: boolean }
+type Known = { wall?: Wall; ahead: number; offline: boolean }
 
-// The wall as the server said it last. came: when that was, by performance.now(). offline: the last
-// try to ask failed. reload: asks at once.
-export function useWall(): Known & { reload: () => void } {
-  const [known, setKnown] = useState<Known>({ came: 0, offline: false })
-  const load = useRef(() => {})
+const SAFETY = 60_000 // how soon to ask again while the stream is up, in case it lost a change
+const SILENCE = 60_000 // a stream that says nothing for this long is dead, though it may look open
+
+// The wall as the server said it last. ahead: of this browser's clock, see clockAhead. offline: the
+// last try to ask failed. reload: asks at once, and resolves when the answer is there, good or not.
+// A hidden page holds no stream and asks for nothing.
+export function useWall(): Known & { reload: () => Promise<void> } {
+  const [known, setKnown] = useState<Known>({ ahead: 0, offline: false })
+  const load = useRef(async () => {})
 
   useEffect(() => {
     let ended = false
-    let asking = false
+    let asking: Promise<void> | undefined
     let again = false // something changed while an answer was on its way
-    let timer: ReturnType<typeof setInterval> | undefined
-    let stream: EventSource
+    let next: ReturnType<typeof setTimeout> | undefined
+    let silence: ReturnType<typeof setTimeout> | undefined
+    let stream: EventSource | undefined
+    let down = false // no stream tells of changes
     let full = false
+    const hidden = () => document.visibilityState === 'hidden'
 
-    load.current = async () => {
-      if (asking) {
-        again = true
-        return
+    load.current = () => {
+      if (ended || hidden()) return Promise.resolve()
+      if (asking) again = true
+      else {
+        clearTimeout(next)
+        asking = ask()
       }
-      asking = true
-      do {
-        again = false
-        try {
-          const wall = await call<Wall>('GET', '/wall')
-          if (!ended) setKnown({ wall, came: performance.now(), offline: false })
-        } catch (error) {
-          if (!ended && !isSignedOut(error)) setKnown(last => ({ ...last, offline: true }))
-        }
-      } while (again && !ended)
-      asking = false
+      return asking
     }
 
-    // While no stream tells of changes.
-    function askOnAndOn() {
-      if (timer) return
+    async function ask() {
+      let failed = false
+      do {
+        again = false
+        const asked = Date.now()
+        try {
+          const wall = await call<Wall>('GET', '/wall')
+          failed = false
+          if (!ended) setKnown({ wall, ahead: clockAhead(wall.now, asked), offline: false })
+        } catch (error) {
+          failed = true
+          if (!ended && !isSignedOut(error)) setKnown(last => ({ ...last, offline: true }))
+        }
+      } while (again && !ended && !hidden())
+      asking = undefined
+      if (!ended && !hidden()) next = setTimeout(onTime, failed || down ? AGAIN : SAFETY)
+    }
+
+    function onTime() {
       load.current()
-      timer = setInterval(() => {
+      // The browser tries again by itself, but not after an answer such as a proxy's 502.
+      if (!full && stream?.readyState === EventSource.CLOSED) listen()
+    }
+
+    // The server says something every 25 seconds. Where nothing comes, the stream is opened anew.
+    function heard() {
+      clearTimeout(silence)
+      silence = setTimeout(() => {
+        down = true
+        listen()
         load.current()
-        // The browser tries again by itself, but not after an answer such as a proxy's 502.
-        if (!full && stream.readyState === EventSource.CLOSED) listen()
-      }, AGAIN)
+      }, SILENCE)
     }
 
     function listen() {
+      stream?.close()
       stream = new EventSource('/api/v1/events')
       stream.addEventListener('open', () => {
-        clearInterval(timer)
-        timer = undefined
+        down = false
+        heard()
         load.current() // for what changed before it was open
       })
-      stream.addEventListener('change', () => load.current())
+      stream.addEventListener('beat', heard)
+      stream.addEventListener('change', () => {
+        heard()
+        load.current()
+      })
       // Too many pages of this person are open. Another try would only push out the next one.
       stream.addEventListener('full', () => {
         full = true
-        stream.close()
-        askOnAndOn()
+        down = true
+        clearTimeout(silence)
+        stream!.close()
+        load.current()
       })
-      stream.addEventListener('error', askOnAndOn)
+      stream.addEventListener('error', () => {
+        if (down) return
+        down = true
+        load.current()
+      })
+      heard()
     }
 
-    load.current()
-    listen()
+    function start() {
+      down = full
+      load.current()
+      if (!full) listen()
+    }
+
+    function stop() {
+      clearTimeout(next)
+      clearTimeout(silence)
+      stream?.close()
+    }
+
+    const onVisibility = () => hidden() ? stop() : start()
+    const onOnline = () => void load.current()
+    document.addEventListener('visibilitychange', onVisibility)
+    addEventListener('online', onOnline)
+    if (!hidden()) start()
     return () => {
       ended = true
-      clearInterval(timer)
-      stream.close()
+      stop()
+      document.removeEventListener('visibilitychange', onVisibility)
+      removeEventListener('online', onOnline)
     }
   }, [])
 

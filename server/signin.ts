@@ -73,6 +73,7 @@ export function createSignIn(db: Db, person: string, now: number): string {
 
 export function setSignInCookie(reply: FastifyReply, token: string): void {
   const { PUBLIC_URL } = reply.server.config
+  reply.header('cache-control', 'private, no-store')
   reply.setCookie(COOKIE, token, {
     path: '/', httpOnly: true, sameSite: 'lax', secure: PUBLIC_URL.startsWith('https:'), maxAge: LASTS / 1000,
   })

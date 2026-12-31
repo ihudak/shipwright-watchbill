@@ -80,6 +80,9 @@ function answer(log: (line: string) => void) {
   }
 }
 
+// The path of a request, or that of its route: a route also answers to its path written another way.
+const underApi = (path = '') => /^\/api(?![^/?])/.test(path)
+
 // Serves the built pages from this folder. The paths of the pages are known to the page itself, so
 // index.html answers every path that is neither a file nor under /api.
 function servePages(app: FastifyInstance, dist: string): void {
@@ -87,13 +90,15 @@ function servePages(app: FastifyInstance, dist: string): void {
   if (built) app.register(fastifyStatic, {
     root: dist,
     cacheControl: false,
-    // Files in assets have a hash in their name. private: any answer can renew the sign-in, and a cache
-    // that others share must not keep that cookie.
-    setHeaders: (reply, path) => void reply.header('cache-control',
-      path.startsWith(join(dist, 'assets') + sep) ? 'private, max-age=31536000, immutable' : 'no-cache'),
+    // Files in assets have a hash in their name, and are kept for a year, but not with a sign-in cookie.
+    setHeaders: (reply, path) => {
+      if (path.startsWith(join(dist, 'assets') + sep) && reply.getHeader('cache-control') !== 'private, no-store')
+        reply.header('cache-control', 'private, max-age=31536000, immutable')
+    },
   })
   app.setNotFoundHandler((req, reply) => {
-    if (/^\/api(?![^/?])/.test(req.url) || !['GET', 'HEAD'].includes(req.method))
+    // A missing file must not be answered with the page, which a browser would take for the file.
+    if (underApi(req.url) || /^\/assets\//.test(req.url) || !['GET', 'HEAD'].includes(req.method))
       return reply.code(404).send({ error: 'Not found' })
     if (built) return reply.sendFile('index.html')
     return reply.code(503).type('text/plain; charset=utf-8')
@@ -127,7 +132,7 @@ export function buildApp(o: BuildOptions): FastifyInstance {
     ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
     // A broken address is refused before any hook runs.
     frameworkErrors: (error: FastifyError, req: FastifyRequest, reply: FastifyReply) =>
-      handle(error, req, reply.header('content-security-policy', CSP)),
+      handle(error, req, reply.headers({ 'content-security-policy': CSP, 'cache-control': 'no-store' })),
   })
   // The same for its headers, which Node gives 60 seconds unless told. The whole request gets no less.
   app.server.headersTimeout = 30_000
@@ -148,6 +153,10 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   const origin = config.PUBLIC_URL
   app.addHook('onRequest', async (req, reply) => {
     reply.header('content-security-policy', CSP)
+    // Any answer can carry the sign-in cookie, so no cache that others share may store one. What has a
+    // better rule sets it afterwards.
+    reply.header('cache-control',
+      underApi(req.url) || underApi(req.routeOptions.url) ? 'no-store' : 'private, no-cache')
     // What a proxy forwards may be no address, such as one with its port. The peer's then counts:
     // a new port must not be a new caller.
     if (config.TRUST_PROXY && !isIP(req.ip)) delete req.headers['x-forwarded-for']

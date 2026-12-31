@@ -7,7 +7,7 @@ import { cleanUp, expired, noteAlive, turnedSilent } from './wall.ts'
 
 const MOST_LINES = 10 // of one person, one for each browser tab
 const BETWEEN = 1000 // at most one event in this time for each line
-const BEAT = 25_000 // a comment line, so that nothing on the way takes a quiet line for a dead one
+const BEAT = 25_000 // an event: nothing on the way takes the line for dead, and the page knows that it lives
 
 type Line = {
   person: string
@@ -59,7 +59,7 @@ export function createEvents(db: Db, now: () => number) {
       stream.on('error', () => {}) // the line is gone, which close says too
       if (closed) return void stream.end()
       const line: Line = {
-        person, signin, stream, again: false, beat: setInterval(() => write(line, ':\n\n'), BEAT).unref(),
+        person, signin, stream, again: false, beat: setInterval(() => write(line, 'event: beat\ndata: \n\n'), BEAT).unref(),
       }
       const all = lines.get(person) ?? []
       lines.set(person, all)

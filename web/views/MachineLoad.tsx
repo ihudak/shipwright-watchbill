@@ -41,6 +41,7 @@ export function Loads({ machine: { load, loadAt, signal }, now }: { machine: Wal
       <Bar name="CPU" percent={load.cpu} color={level('cpu', load.cpu)} />
       <Bar name="Memory" percent={load.memory} color={level('memory', load.memory)} />
       <Bar name="Disk" percent={load.disk} color={level('disk', load.disk)} />
+      {load.seenFrom === 'vm' && <span className="slot">Seen from inside Docker, not the whole machine</span>}
       {old && loadAt && <span className="slot">Load as it was {when(loadAt, now)}</span>}
     </div>
   )

@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, test } from 'vitest'
-import { post, startApp } from '../helpers.ts'
+import { post, signedIn, startApp } from '../helpers.ts'
 
 const folders: string[] = []
 afterEach(() => { for (const folder of folders.splice(0)) rmSync(folder, { recursive: true }) })
@@ -23,7 +23,7 @@ test('the page is served for every path outside /api, and asked for again each t
   for (const path of ['/', '/index.html', '/people', '/invitation/abc.def', '/signin?error=denied', '/apiary']) {
     const res = await app.inject(path)
     expect([res.statusCode, res.headers['content-type'], res.headers['cache-control']], path)
-      .toEqual([200, 'text/html; charset=utf-8', 'no-cache'])
+      .toEqual([200, 'text/html; charset=utf-8', 'private, no-cache'])
     expect(res.body).toContain('<title>Watchbill</title>')
     expect(res.headers['content-security-policy']).toContain("default-src 'self'")
   }
@@ -67,4 +67,42 @@ test('without built pages one line says what to run', async () => {
     expect(res.body).toBe('The pages are not built. Run npm run build and start the server again.\n')
   }
   expect((await app.inject('/api/v1/start')).statusCode).toBe(200)
+})
+
+test('a missing file under /assets/ is 404 and not the page', async () => {
+  const { app } = await startApp({ pages: built() })
+  for (const path of ['/assets/index-old.js', '/assets/', '/assets/more/x.css?v=1']) {
+    const res = await app.inject(path)
+    expect([res.statusCode, res.json(), res.headers['cache-control']], path)
+      .toEqual([404, { error: 'Not found' }, 'private, no-cache'])
+  }
+  expect((await app.inject('/assets')).statusCode).toBe(200) // no file is asked for
+})
+
+test('nothing under /api may be stored, errors too', async () => {
+  const { app } = await startApp({ pages: built() })
+  const { cookie } = signedIn(app, 'Ana')
+  for (const [res, status] of [
+    [await app.inject('/api/v1/start'), 200],
+    [await app.inject({ url: '/api/v1/wall', headers: { cookie } }), 200],
+    [await app.inject('/api/v1/wall'), 401],
+    [await app.inject('/api/v1/nothing'), 404],
+    [await app.inject('/%61pi/v1/start'), 200], // the same route, written another way
+    [await app.inject('/api/v1/%'), 400], // refused before any hook
+    [await post(app, '/api/v1/signin', { email: 'x' }), 400],
+    [await post(app, '/api/v1/signin', {}, { origin: 'http://other.example.com' }), 403],
+  ] as const) expect([res.statusCode, res.headers['cache-control']]).toEqual([status, 'no-store'])
+})
+
+test('an answer that sets the sign-in cookie is for this browser alone, and is not stored', async () => {
+  let now = Date.parse('2026-12-31T10:00:00Z')
+  const { app } = await startApp({ pages: built(), now: () => now })
+  let n = 0
+  for (const url of ['/api/v1/me', '/', '/a/page', '/assets/gone.js', '/assets/index-B1x2y3z4.js']) {
+    const { cookie } = signedIn(app, `Person${n++}`)
+    now += 2 * 24 * 60 * 60 * 1000 // a sign-in in use is renewed
+    const res = await app.inject({ url, headers: { cookie } })
+    expect(res.headers['set-cookie'], url).toContain('watchbill=')
+    expect(res.headers['cache-control'], url).toBe('private, no-store')
+  }
 })

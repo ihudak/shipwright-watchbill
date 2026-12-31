@@ -2,6 +2,7 @@
 import { type ComponentType, useEffect, useState } from 'react'
 import type { View } from '../../server/people.ts'
 import { useWall } from '../api.ts'
+import { serverTime } from '../model/time.ts'
 import { Link } from '../router.tsx'
 import { Away } from '../views/Away.tsx'
 import { ByProject } from '../views/ByProject.tsx'
@@ -17,13 +18,15 @@ const VIEWS: Record<View, ComponentType<ViewProps>> = {
 }
 
 export function WallPage({ view }: { view: View }) {
-  const { wall, came, offline, reload } = useWall()
-  const now = useNow(wall?.now, came)
+  const { wall, ahead, offline, reload } = useWall()
+  const now = useNow(ahead)
   const [opened, setOpened] = useState<string>()
   if (!wall) return offline && <Away />
 
   const Chosen = VIEWS[view]
   const session = wall.sessions.find(s => keyOf(s) === opened)
+  // Its session has left the wall: the panel must not open by itself when it comes back.
+  if (opened !== undefined && !session) setOpened(undefined)
   const own = wall.sessions.some(s => s.mine)
   return (
     <>
@@ -42,15 +45,20 @@ export function WallPage({ view }: { view: View }) {
   )
 }
 
-// The server's time at this moment: what the wall says, and what has passed since it came. The
-// browser's own clock may be wrong. The texts follow every 30 seconds.
-function useNow(wallNow: string | undefined, came: number): string {
+// The server's time at this moment. The texts follow every 30 seconds, and as soon as a hidden page
+// is shown.
+function useNow(ahead: number): string {
   const [, setCount] = useState(0)
   useEffect(() => {
-    const timer = setInterval(() => setCount(n => n + 1), 30_000)
-    return () => clearInterval(timer)
+    const tick = () => setCount(n => n + 1)
+    const timer = setInterval(tick, 30_000)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(timer)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [])
-  return wallNow === undefined ? '' : new Date(Date.parse(wallNow) + performance.now() - came).toISOString()
+  return serverTime(ahead, Date.now())
 }
 
 // again: this person has connected a machine already.
