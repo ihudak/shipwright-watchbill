@@ -67,6 +67,26 @@ test('a work report names no private project, in a session either', () => {
   expect(isAllowed({ ...report, reporter: { ...work.reporter, scope: 'everything' } })).toBe(true)
 })
 
+test('a work report has no session without a project', () => {
+  const { project: _, ...loose } = s
+  expect(isAllowed({ ...work, sessions: [loose] })).toBe(false)
+  expect(isAllowed({ ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions: [loose] })).toBe(true)
+})
+
+test('a work report gives no reason for a state', () => {
+  const sessions = [{ ...s, reason: 'Usage limit until 21:00' }]
+  expect(isAllowed({ ...work, sessions })).toBe(false)
+  expect(isAllowed({ ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions })).toBe(true)
+})
+
+test('the id of a reporter is a random UUID, so that it says nothing about the machine', () => {
+  expect(Value.Check(Report, withValue('reporter.id', 'macbook-host'))).toBe(false)
+})
+
+test('the schema file needs no other reading of digits than 0 to 9', () => {
+  expect(JSON.stringify(schemaFile())).not.toContain('\\\\d')
+})
+
 const check = { v: 1, scope: 'work', project: p, key: 'ORCH-010-03', sessionId: s.id }
 
 test('an Epic check says nothing about where a project lives', () => {

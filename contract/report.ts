@@ -9,7 +9,10 @@ const closed = { additionalProperties: false } as const
 // The limits live here, so that both sides of the contract have the same ones.
 const Name = Type.String({ minLength: 1, maxLength: 300 }) // an id, a name, a key or a code
 const Text = Type.String({ maxLength: 10_000 }) // free text; the server cuts it to what it shows
-const Time = Type.String({ pattern: '^\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d{1,3})?Z$' })
+// [0-9] and not \d, which matches other digits too in the reporter's language.
+const Time = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$' })
+// Random, so that it says nothing about the machine: a team server gets it too.
+const Uuid = Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' })
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
 const Amount = Type.Number({ minimum: 0 }) // bytes, costs, processors
 const Count = Type.Integer({ minimum: 0 }) // counts and milliseconds
@@ -138,7 +141,7 @@ const Ended = Type.Object({
 export const Report = Type.Object({
   v: Type.Literal(1),
   reporter: Type.Object({
-    id: Name,
+    id: Uuid,
     seq: Count,
     version: Name,
     scope: Scope,
@@ -197,15 +200,17 @@ export type Details = Static<typeof Details>
 const isPrivate = (id: string) => id.startsWith('addr:')
 
 // The schema, and the rules it does not hold. Every project that a session names is in the list.
-// A report of scope 'work' goes to a team, so it says nothing about the machine, the place,
-// the details, or where a project lives, and names no private project, nor one that was private.
+// A report of scope 'work' goes to a team. Every session in it belongs to a project. It says nothing
+// about the machine, the place, the details, the reason for a state (which can tell of a person's
+// limits), or where a project lives, and names no private project, nor one that was private.
 export function isAllowed(report: unknown): boolean {
   if (!Value.Check(Report, report)) return false
   const listed = new Set(report.projects.map(p => p.id))
   if (!report.sessions.every(s => s.project === undefined || listed.has(s.project))) return false
   if (report.reporter.scope === 'everything') return true
   return report.machine === undefined
-    && report.sessions.every(s => s.place === undefined && s.details === undefined)
+    && report.sessions.every(s =>
+      s.project !== undefined && s.place === undefined && s.details === undefined && s.reason === undefined)
     && report.projects.every(p =>
       !isPrivate(p.id) && p.was === undefined && p.address === undefined && p.servers === undefined)
 }

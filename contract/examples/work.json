@@ -1,7 +1,7 @@
 {
   "v": 1,
   "reporter": {
-    "id": "macbook-host",
+    "id": "4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b",
     "seq": 7,
     "version": "0.1.0",
     "scope": "work"
@@ -25,7 +25,6 @@
       "id": "5c9d21e4-7a3b-4f18-9d02-000000000001",
       "kind": "interactive",
       "state": "needs-you",
-      "reason": "Waits for an answer",
       "since": "2026-12-31T09:51:00Z",
       "startedAt": "2026-12-31T08:40:00Z",
       "summary": "specify, sharing a list",
