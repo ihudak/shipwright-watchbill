@@ -148,7 +148,7 @@ approval: admin           # optional: joining needs the admin, for a public repo
 - **Existing repositories get it too.** The shared start step looks for it on every run of somebody who has a server connected. Where it is missing, it asks once, with a name to correct: *add it*, *not now* (asks again after a week), or *never here*. Where the person has a team server connected, the question also says which one goes into `server:`. A server that receives everything is never offered there, so that no private address lands in a shared repository. Where the file exists without a `server:`, a person who has a team server connected is asked once whether to add it **(call)**. The file goes out as a pull request of its own. It never joins the commit of the run that asked, and never moves that run's checkout.
 - **Until it is there,** the project is reported only to servers that receive everything, under the repository's address with every credential removed. When the identity arrives, the server moves what it has to it.
 - **In a public repository the key is no secret.** The command finds out whether the repository is public, asks where it cannot tell, and then writes `approval: admin`.
-- **The key is for joining.** The server checks it when a person reports to a project for the first time, and not again. So a new key, made by command and accepted by the admin on the server, interrupts nobody who is in already **(call)**.
+- **The key is what lets a person in,** and a new one, made by command, counts once an admin accepts it on the server. Until then everybody who is in stays in. Afterwards, whoever still reports the old key waits until their machine has pulled the new one: that is what a new key is for **(call, changed on 2026-12-31 after a security review)**. The command that writes `approval: admin` always makes a new key too, since the old one stays readable in the history of a repository that turns public.
 - Shipwright's own secret scan has to know this key as one that may be committed.
 
 ## Which server gets what
@@ -208,8 +208,10 @@ Each person makes named API keys, sees each once, sees when it was last used, an
 
 ### Who sees a project
 
-- Whoever reports to a project with its right key joins it, and sees it from then on. A new project exists from its first report.
-- With `approval: admin`, or a key that does not match, the admin is asked first. Until then the server keeps that person's sessions of it for that person's eyes alone: they are in no project view, no answer of the Epic check, and no project state, and they learn nothing about the project from it.
+- A person is in a project if an admin let them in, or if they have shown the project's present key and the project needs no approval. The server works this out each time and never stores it, so that no order of events leaves somebody in. A new project exists from its first report.
+- As soon as somebody who is in, or who has the key, reports `approval: admin`, everybody whom no admin let in waits. An admin can also ask for the approval, or switch it off.
+- Who waits: the server keeps their sessions of the project for their eyes alone. They are in no project view, no answer of the Epic check, and no project state, and they learn nothing about the project from it, not even its name.
+- An admin who forgets a project does not let anybody back in: the next one to report it waits, and whoever was removed stays removed.
 - The admin sees every project, can add people who do not report, and can remove people. Whoever was removed does not come back by reporting.
 - Everybody always sees their own sessions.
 - These rules are applied in one place, for every page and every answer of the API, the Epic check included.
