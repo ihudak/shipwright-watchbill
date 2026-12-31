@@ -331,14 +331,21 @@ describe('admins', () => {
   test.each([
     ['lost the role', 'PATCH', { admin: false }],
     ['was removed', 'DELETE', undefined],
-  ] as const)('a reset link for another admin ends when its maker %s', async (_what, method, payload) => {
-    const { app, ana, as, open } = await team()
+  ] as const)('the links of an admin end when their maker %s, and no others', async (_what, method, payload) => {
+    const { app, ana, as, invite, reset, open } = await team()
     const marko = signedIn(app, { name: 'Marko', admin: true })
-    const made = await send(app, marko.cookie, 'POST', `/api/v1/people/${ana.id}/reset`)
-    const token = made.json().link.split('/').at(-1)
-    expect((await open(token)).statusCode).toBe(200)
+    const bo = signedIn(app, 'Bo')
+    const byMarko = async (url: string, body?: object) =>
+      (await send(app, marko.cookie, 'POST', url, body)).json().link.split('/').at(-1) as string
+    const markos = [
+      await byMarko('/api/v1/invitations', { email: 'cy@example.com' }),
+      await byMarko(`/api/v1/people/${ana.id}/reset`),
+    ]
+    const anas = [await invite('di@example.com'), await reset(bo.id)]
+    for (const token of [...markos, ...anas]) expect((await open(token)).statusCode).toBe(200)
     expect((await as(method, `/api/v1/people/${marko.id}`, payload)).statusCode).toBe(200)
-    expect(answer(await open(token))).toEqual(GONE)
+    for (const token of markos) expect(answer(await open(token))).toEqual(GONE)
+    for (const token of anas) expect((await open(token)).statusCode).toBe(200)
   })
 
   test('removing somebody who is no admin leaves the reset links of others', async () => {
@@ -350,36 +357,51 @@ describe('admins', () => {
     expect((await open(token)).statusCode).toBe(200)
   })
 
-  test.each([
-    ['the role is taken away', 'UPDATE person SET admin = 0', 403],
-    ['the person is removed', 'DELETE FROM person', 401],
-  ])('a request held open is refused when %s before its body arrives', async (_what, change, status) => {
-    const { app, db, ana } = await team()
+  // A request whose headers are in and whose body follows only after the change.
+  async function heldOpen(app: App, cookie: string, path: string, payload: object, change: string) {
     await app.listen({ port: 0, host: '127.0.0.1' })
     try {
-      const body = JSON.stringify({ greyDays: 9 })
+      const body = JSON.stringify(payload)
       const asked = once(app.server, 'request')
       const req = request({
-        host: '127.0.0.1', port: (app.server.address() as AddressInfo).port, method: 'PUT', path: '/api/v1/settings',
-        headers: { cookie: ana.cookie, 'content-type': 'application/json', 'content-length': body.length },
+        host: '127.0.0.1', port: (app.server.address() as AddressInfo).port, method: 'PUT', path,
+        headers: { cookie, 'content-type': 'application/json', 'content-length': body.length },
       })
       const answered = once(req, 'response')
       req.flushHeaders()
       await asked
       await new Promise(setImmediate) // the hooks that run before the body are through
-      db.exec(change)
+      app.db.exec(change)
       req.end(body)
       const [res] = await answered as [IncomingMessage]
       res.resume()
-      expect(res.statusCode).toBe(status)
-      expect(db.prepare("SELECT value FROM setting WHERE name = 'greyDays'").get()).toBeUndefined()
+      return res.statusCode
     } finally {
       await app.close()
     }
+  }
+
+  test.each([
+    ['the role is taken away', 'UPDATE person SET admin = 0', 403],
+    ['the person is removed', 'DELETE FROM person', 401],
+    ['the sign-in is ended', 'DELETE FROM signin', 401],
+    ['the sign-in gets too old', 'UPDATE signin SET expires = 0', 401],
+  ])('an admin request held open is refused when %s before its body arrives', async (_what, change, status) => {
+    const { app, db, ana } = await team()
+    expect(await heldOpen(app, ana.cookie, '/api/v1/settings', { greyDays: 9 }, change)).toBe(status)
+    expect(db.prepare("SELECT value FROM setting WHERE name = 'greyDays'").get()).toBeUndefined()
   })
 
-  test('a request has 30 seconds to arrive', async () => {
-    expect((await team()).app.server.requestTimeout).toBe(30_000)
+  test('a change of oneself held open is refused when the sign-in is ended before its body arrives', async () => {
+    const { app, db } = await team()
+    const marko = signedIn(app, 'Marko')
+    expect(await heldOpen(app, marko.cookie, '/api/v1/me', { name: 'Somebody' }, 'DELETE FROM signin')).toBe(401)
+    expect(db.prepare('SELECT name FROM person WHERE id = ?').get(marko.id)!.name).toBe('Marko')
+  })
+
+  test('headers and a whole request have 30 seconds each to arrive, as Node counts them', async () => {
+    const { server } = (await team()).app
+    expect([server.headersTimeout, server.requestTimeout]).toEqual([30_000, 30_000])
   })
 
   test('each admin route gives 401 without a sign-in and 403 to a person who is no admin', async () => {

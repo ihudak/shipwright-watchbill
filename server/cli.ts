@@ -36,7 +36,7 @@ function resetAdminPassword(email: string | undefined): string {
     const admin = db.prepare(`SELECT id, email FROM person WHERE admin = 1 AND (?1 IS NULL OR email = ?1)
       ORDER BY created, rowid LIMIT 1`).get(address)
     if (!admin) throw new Error(`There is no admin with the address ${address}`)
-    const link = linkFor(config, createReset(db, admin.id as string, Date.now()))
+    const link = linkFor(config, createReset(db, admin.id as string, null, Date.now()))
     return `Open within one day to set a new password for ${admin.email}: ${link}`
   } finally {
     db.close()

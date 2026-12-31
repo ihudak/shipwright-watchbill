@@ -112,10 +112,10 @@ function existing(db: Db, id: string): Person {
   return person
 }
 
-// A reset link signs its bearer in as its person, and whoever was an admin may have kept one for
-// another. So when somebody stops being an admin, every unused one ends.
-const endResets = (db: Db): void => {
-  db.prepare("DELETE FROM invitation WHERE kind = 'reset' AND used IS NULL").run()
+// A link lets its bearer in, and an admin who made one may have kept it. So the unused ones end when
+// their maker stops being an admin. Those of a removed person go by the table's cascade.
+const endLinksOf = (db: Db, creator: string): void => {
+  db.prepare('DELETE FROM invitation WHERE creator = ? AND used IS NULL').run(creator)
 }
 
 // There is always an admin: the last one stays, and stays an admin.
@@ -128,7 +128,7 @@ export function setAdmin(db: Db, id: string, admin: boolean): void {
   tx(db, () => {
     const person = existing(db, id)
     if (!admin) keepAnAdmin(db, person)
-    if (person.admin && !admin) endResets(db)
+    if (person.admin && !admin) endLinksOf(db, id)
     db.prepare('UPDATE person SET admin = ? WHERE id = ?').run(Number(admin), id)
   })
 }
@@ -136,9 +136,7 @@ export function setAdmin(db: Db, id: string, admin: boolean): void {
 // What belongs to the person goes with them.
 export function removePerson(db: Db, id: string): void {
   tx(db, () => {
-    const person = existing(db, id)
-    keepAnAdmin(db, person)
-    if (person.admin) endResets(db)
+    keepAnAdmin(db, existing(db, id))
     db.prepare('DELETE FROM person WHERE id = ?').run(id)
   })
 }
@@ -166,27 +164,29 @@ const refuseKnown = (db: Db, email: string): void => {
 }
 
 // Returns the token of the link. An open invitation to the same address is replaced.
-export function createInvitation(db: Db, to: { email: string; name: string | null }, now: number): string {
+export function createInvitation(
+  db: Db, to: { email: string; name: string | null }, creator: string, now: number,
+): string {
   const token = newToken('')
   tx(db, () => {
     refuseOnePerson(db)
     refuseKnown(db, to.email)
     db.prepare("DELETE FROM invitation WHERE kind = 'invite' AND email = ? AND used IS NULL").run(to.email)
-    db.prepare("INSERT INTO invitation (token, kind, email, name, expires) VALUES (?, 'invite', ?, ?, ?)")
-      .run(hashToken(token), to.email, to.name, now + INVITE_LASTS)
+    db.prepare("INSERT INTO invitation (token, kind, email, name, creator, expires) VALUES (?, 'invite', ?, ?, ?, ?)")
+      .run(hashToken(token), to.email, to.name, creator, now + INVITE_LASTS)
   })
   return token
 }
 
 // Returns the token of a link that sets this person's password. Their older reset links end, so that
-// only one ever works.
-export function createReset(db: Db, person: string, now: number): string {
+// only one ever works. creator is the admin who asks, or null for the command line.
+export function createReset(db: Db, person: string, creator: string | null, now: number): string {
   const token = newToken('')
   tx(db, () => {
     existing(db, person)
     db.prepare("DELETE FROM invitation WHERE kind = 'reset' AND person = ? AND used IS NULL").run(person)
-    db.prepare("INSERT INTO invitation (token, kind, person, expires) VALUES (?, 'reset', ?, ?)")
-      .run(hashToken(token), person, now + RESET_LASTS)
+    db.prepare("INSERT INTO invitation (token, kind, person, creator, expires) VALUES (?, 'reset', ?, ?, ?)")
+      .run(hashToken(token), person, creator, now + RESET_LASTS)
   })
   return token
 }

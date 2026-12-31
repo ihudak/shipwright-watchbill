@@ -32,18 +32,32 @@ export function requireAdmin(req: FastifyRequest): Person {
   return person
 }
 
-// The same as a route's onRequest hook, which answers before the body is looked at.
-export const personOnly = async (req: FastifyRequest): Promise<void> => { requirePerson(req) }
-
-// The options of a route for admins, to be used as they are or spread into its own. The role is
-// looked at before the body, and again right before the handler: a body can take a while to arrive.
-export const adminOnly = {
-  onRequest: async (req: FastifyRequest): Promise<void> => { requireAdmin(req) },
-  preHandler: async (req: FastifyRequest): Promise<void> => {
-    req.person = personById(req.server.db, requireAdmin(req).id)
-    requireAdmin(req)
-  },
+// The sign-in of the request's cookie, if it is one and not too old, and whose it is.
+function signInOf(req: FastifyRequest) {
+  const token = req.cookies[COOKIE]
+  if (!token) return
+  const { db, now } = req.server
+  const hash = hashToken(token)
+  const row = db.prepare('SELECT person, expires FROM signin WHERE token = ? AND expires > ?').get(hash, now())
+  if (!row) return
+  return { token, hash, person: personById(db, row.person as string), expires: row.expires as number }
 }
+
+// The options of a route, to be used as they are or spread into its own. Who asks is looked at before
+// the body, so that 401 and 403 come first, and again right before the handler: a body can take a
+// while to arrive, and the sign-in or the role may end meanwhile.
+function only(check: (req: FastifyRequest) => Person) {
+  return {
+    onRequest: async (req: FastifyRequest): Promise<void> => { check(req) },
+    preHandler: async (req: FastifyRequest): Promise<void> => {
+      req.person = signInOf(req)?.person ?? null
+      check(req)
+    },
+  }
+}
+
+export const personOnly = only(requirePerson)
+export const adminOnly = only(requireAdmin)
 
 // Returns the token for the cookie. The database holds only its hash.
 export function createSignIn(db: Db, person: string, now: number): string {
@@ -62,15 +76,13 @@ export function setSignInCookie(reply: FastifyReply, token: string): void {
 
 // Sets req.person from the cookie. A sign-in in use is renewed, at most once a day.
 export async function readSignIn(req: FastifyRequest, reply: FastifyReply): Promise<void> {
-  const token = req.cookies[COOKIE]
-  if (!token) return
+  const found = signInOf(req)
+  if (!found) return
   const { db, now } = req.server
-  const hash = hashToken(token)
+  const { token, hash, person, expires } = found
+  req.person = person
   const at = now()
-  const row = db.prepare('SELECT person, expires FROM signin WHERE token = ? AND expires > ?').get(hash, at)
-  if (!row) return
-  req.person = personById(db, row.person as string)
-  if ((row.expires as number) > at + LASTS - DAY) return
+  if (expires > at + LASTS - DAY) return
   db.prepare('UPDATE signin SET expires = ? WHERE token = ?').run(at + LASTS, hash)
   setSignInCookie(reply, token)
 }
@@ -174,7 +186,7 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   app.get('/api/v1/me', async req => me(requirePerson(req)))
 
   app.put('/api/v1/me', {
-    onRequest: personOnly,
+    ...personOnly,
     schema: {
       body: Type.Object({
         name: Type.Optional(nameOrNull),

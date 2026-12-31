@@ -5,7 +5,7 @@ import {
   acceptInvitation, createInvitation, createReset, emailFrom, greyDays, linkFor, listPeople, openInvitations,
   openLink, PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
 } from '../people.ts'
-import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, setSignInCookie } from '../signin.ts'
+import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, requireAdmin, setSignInCookie } from '../signin.ts'
 
 // People, invitations, resets, and the settings of the server.
 export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
@@ -24,7 +24,7 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     },
   }, async (req) => {
     const to = { email: emailFrom(req.body.email), name: textOrNull(req.body.name ?? null) }
-    return { link: linkFor(config, createInvitation(db, to, now())) }
+    return { link: linkFor(config, createInvitation(db, to, requireAdmin(req).id, now())) }
   })
 
   app.delete<{ Params: { id: string } }>('/api/v1/invitations/:id', adminOnly, async (req) => {
@@ -33,7 +33,7 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
   })
 
   app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', adminOnly, async req =>
-    ({ link: linkFor(config, createReset(db, req.params.id, now())) }))
+    ({ link: linkFor(config, createReset(db, req.params.id, requireAdmin(req).id, now())) }))
 
   app.patch('/api/v1/people/:id', {
     ...adminOnly,

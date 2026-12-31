@@ -39,11 +39,13 @@ const UPGRADES = [
     email TEXT,
     name TEXT,
     person TEXT REFERENCES person ON DELETE CASCADE, -- whose password a reset sets
+    creator TEXT REFERENCES person ON DELETE CASCADE, -- the admin who made it, none from cli.ts
     expires INTEGER NOT NULL,
     used INTEGER,             -- when
     CHECK (CASE kind WHEN 'invite' THEN email IS NOT NULL ELSE person IS NOT NULL END)
   ) STRICT;
   CREATE INDEX invitation_person ON invitation (person);
+  CREATE INDEX invitation_creator ON invitation (creator);
 
   CREATE TABLE api_key (
     id TEXT NOT NULL PRIMARY KEY,
