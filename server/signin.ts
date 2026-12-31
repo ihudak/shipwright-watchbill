@@ -5,6 +5,7 @@ import { randomInt } from 'node:crypto'
 import { Type } from 'typebox'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
+import { aboutPerson } from './events.ts'
 import {
   emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
   textOrNull, updatePerson, VIEWS, waysOf,
@@ -201,12 +202,15 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
   }, async (req) => {
     const { id } = requirePerson(req)
     const { name, picture, gitName, view } = req.body
-    updatePerson(db, id, {
+    const changes = {
       name: name === undefined ? undefined : nameFrom(name),
       picture: typeof picture === 'string' ? pictureFrom(picture) : picture,
       gitName: gitName === undefined ? undefined : textOrNull(gitName),
       view,
-    })
+    }
+    // Others see the name and the picture, and nothing else of this.
+    const shown = changes.name !== undefined || changes.picture !== undefined
+    app.events.around(() => shown ? aboutPerson(db, id) : [], () => updatePerson(db, id, changes))
     return me(personById(db, id)!)
   })
 }

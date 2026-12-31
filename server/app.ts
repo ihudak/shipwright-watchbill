@@ -5,6 +5,7 @@ import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, ty
 import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
+import { createEvents, type Events } from './events.ts'
 import { isIP } from 'node:net'
 import type { StandIns } from './oidc.ts'
 import { keyRoutes } from './routes/keys.ts'
@@ -12,6 +13,7 @@ import { oidcRoutes } from './routes/oidc.ts'
 import { peopleRoutes } from './routes/people.ts'
 import { projectRoutes } from './routes/projects.ts'
 import { reportRoutes } from './routes/report.ts'
+import { wallRoutes } from './routes/wall.ts'
 import { readSignIn, signinRoutes } from './signin.ts'
 
 declare module 'fastify' {
@@ -19,6 +21,8 @@ declare module 'fastify' {
     db: Db
     config: Config
     now: () => number
+    startedAt: number // by the same clock
+    events: Events
   }
 }
 
@@ -102,6 +106,10 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.decorate('db', db)
   app.decorate('config', config)
   app.decorate('now', now)
+  app.decorate('startedAt', now())
+  app.decorate('events', createEvents(db, now))
+  // An event stream never ends by itself, and a stop waits for the requests that run.
+  app.addHook('preClose', async () => app.events.close())
   app.decorateRequest('person', null)
   app.decorateRequest('keyOwner', null)
   app.setErrorHandler(handle)
@@ -130,6 +138,7 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.register(keyRoutes)
   app.register(reportRoutes)
   app.register(projectRoutes)
+  app.register(wallRoutes)
   app.register(oidcRoutes, { log, standIns })
   return app
 }

@@ -3,6 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { buildApp } from './app.ts'
 import { type Config, dbFile, readConfig } from './config.ts'
 import { openDb } from './db.ts'
+import { everyMinute } from './events.ts'
 
 let config: Config
 try {
@@ -16,6 +17,18 @@ mkdirSync(config.DATA_DIR, { recursive: true })
 const db = openDb(dbFile(config))
 const app = buildApp({ db, config })
 
+// What time alone changes. from: when it last worked.
+let from = app.startedAt
+const minute = setInterval(() => {
+  try {
+    const now = Date.now()
+    everyMinute(app, from, now)
+    from = now
+  } catch (error) {
+    console.error(`Error in the work of each minute: ${(error as Error).stack ?? error}`)
+  }
+}, 60_000)
+
 // How long a stop waits for open connections. Only the tests give another time, as an argument.
 const deadline = Number(process.argv[2] ?? 5000)
 const cut = () => app.server.closeAllConnections()
@@ -26,6 +39,7 @@ let stopping: Promise<void> | undefined
 for (const signal of ['SIGTERM', 'SIGINT'] as const)
   process.on(signal, () => {
     if (stopping) return cut()
+    clearInterval(minute)
     stopping = app.close().then(() => db.close())
     setTimeout(cut, deadline).unref()
   })

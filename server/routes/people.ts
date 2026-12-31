@@ -5,11 +5,13 @@ import {
   acceptInvitation, createInvitation, createReset, emailFrom, greyDays, linkFor, listPeople, openInvitations,
   openLink, PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
 } from '../people.ts'
+import { aboutPerson } from '../events.ts'
 import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, requireAdmin, setSignInCookie } from '../signin.ts'
 
 // People, invitations, resets, and the settings of the server.
 export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
-  const { db, config, now } = app
+  const { db, config, events, now } = app
+  const changing = (id: string, change: () => void) => events.around(() => aboutPerson(db, id), change)
   const settings = () => ({ team: teamOn(db), greyDays: greyDays(db) })
 
   app.get('/api/v1/people', adminOnly, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
@@ -42,12 +44,12 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
       body: Type.Object({ admin: Type.Boolean() }, { additionalProperties: false }),
     },
   }, async (req) => {
-    setAdmin(db, req.params.id, req.body.admin)
+    changing(req.params.id, () => setAdmin(db, req.params.id, req.body.admin))
     return { ok: true }
   })
 
   app.delete<{ Params: { id: string } }>('/api/v1/people/:id', adminOnly, async (req) => {
-    removePerson(db, req.params.id)
+    changing(req.params.id, () => removePerson(db, req.params.id))
     return { ok: true }
   })
 

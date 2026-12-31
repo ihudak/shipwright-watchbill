@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify'
 import { Type } from 'typebox'
 import { mayManage } from '../access.ts'
 import { HttpError } from '../errors.ts'
+import { aboutProject } from '../events.ts'
 import { changeProject, forgetProject, listProjects, setStatus } from '../projects.ts'
 import { only, personOnly, requirePerson } from '../signin.ts'
 
@@ -16,7 +17,8 @@ const managersOnly = only((req: FastifyRequest) => {
 
 // The projects, and what the admins decide about them.
 export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
-  const { db } = app
+  const { db, events } = app
+  const changing = (id: string, change: () => void) => events.around(() => aboutProject(db, id), change)
 
   app.get('/api/v1/projects', personOnly, async req => listProjects(db, requirePerson(req).id))
 
@@ -31,7 +33,8 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
     },
   }, async (req) => {
     const { status, keepKey } = req.body
-    setStatus(db, req.params.id, req.params.person, status, { by: requirePerson(req).id, keepKey })
+    const by = requirePerson(req).id
+    changing(req.params.id, () => setStatus(db, req.params.id, req.params.person, status, { by, keepKey }))
     return ok
   })
 
@@ -46,12 +49,13 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
       }, { additionalProperties: false }),
     },
   }, async (req) => {
-    changeProject(db, req.params.id, req.body, requirePerson(req).id)
+    const by = requirePerson(req).id
+    changing(req.params.id, () => changeProject(db, req.params.id, req.body, by))
     return ok
   })
 
   app.delete<{ Params: { id: string } }>('/api/v1/projects/:id', managersOnly, async (req) => {
-    forgetProject(db, req.params.id)
+    changing(req.params.id, () => forgetProject(db, req.params.id))
     return ok
   })
 }
