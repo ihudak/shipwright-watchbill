@@ -3,10 +3,34 @@
 // The earlier first.
 export const byTime = (a: string, b: string): number => Date.parse(a) - Date.parse(b)
 
-// How long ago, in one unit, always rounded down.
-export function ago(since: string, now: string): string {
-  const minutes = Math.max(0, Math.floor((Date.parse(now) - Date.parse(since)) / 60_000))
-  if (minutes < 60) return `${minutes}m`
-  const hours = Math.floor(minutes / 60)
-  return hours < 24 ? `${hours}h` : `${Math.floor(hours / 24)}d`
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+const DAY = 24 * HOUR
+
+// A time ahead is now: a machine's clock can be wrong.
+const passed = (since: string, now: string) => Math.max(0, Date.parse(now) - Date.parse(since))
+const days = (n: number) => `${n} ${n === 1 ? 'day' : 'days'}`
+
+// How long ago, in one unit, always rounded down: "12 min", "1 h", "2 days".
+export function agoInWords(since: string, now: string): string {
+  const time = passed(since, now)
+  if (time < HOUR) return `${Math.floor(time / MINUTE)} min`
+  return time < DAY ? `${Math.floor(time / HOUR)} h` : days(Math.floor(time / DAY))
+}
+
+// The same where there is little room: "12m", "1h", "2d".
+export const ago = (since: string, now: string): string => agoInWords(since, now).replace(/ (.).*/, '$1')
+
+// When something was: "just now", "12 min ago".
+export const when = (at: string, now: string): string =>
+  passed(at, now) < MINUTE ? 'just now' : `${agoInWords(at, now)} ago`
+
+// A length of time in two units at most, rounded down.
+export function lasting(ms: number): string {
+  const time = Math.max(0, ms)
+  if (time < HOUR) return `${Math.floor(time / MINUTE)} min`
+  const [large, small, unit] = time < DAY
+    ? [`${Math.floor(time / HOUR)} h`, Math.floor((time % HOUR) / MINUTE), 'min']
+    : [days(Math.floor(time / DAY)), Math.floor((time % DAY) / HOUR), 'h']
+  return small ? `${large} ${small} ${unit}` : large
 }

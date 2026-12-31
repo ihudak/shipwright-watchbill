@@ -3,8 +3,9 @@ import type { Command, Place } from '../../contract/report.ts'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { clashes } from '../../web/model/clash.ts'
 import { goHereNext } from '../../web/model/next.ts'
-import { layOut } from '../../web/model/place.ts'
-import { ago } from '../../web/model/time.ts'
+import { inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
+import { ownProjects, teamProjects } from '../../web/model/project.ts'
+import { ago, agoInWords, lasting, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
@@ -93,6 +94,69 @@ describe('layOut', () => {
   })
 })
 
+describe('places', () => {
+  test.each<[string, number | undefined, string]>([
+    ['P1 fix the login', 1, 'S1D2P1'],
+    ['p12', 12, 'S1D2P12'],
+    [' P3', 3, 'S1D2P3'],
+    ['', undefined, 'S1D2'],
+    ['fix the login', undefined, 'S1D2'],
+    ['P1a', undefined, 'S1D2'],
+    ['Paint it', undefined, 'S1D2'],
+    ['fix P1', undefined, 'S1D2'],
+  ])('the part of "%s" is %s', (order, part, name) => {
+    const place = { screen: 1, desktop: 2, order }
+    expect([partOf(place), placeName(place)]).toEqual([part, name])
+  })
+
+  test('own sessions of no machine that the wall knows, by start', () => {
+    const late = session({ machine: undefined, startedAt: iso(-100) })
+    const early = session({ machine: 'gone', startedAt: iso(-200) })
+    const others = session({ machine: undefined, mine: false })
+    expect(withoutMachine([m], [late, others, session(), early])).toEqual([early, late])
+  })
+
+  test('in order: machine by machine, from left to right, then not placed, then without a machine', () => {
+    const mini = machine('mini')
+    const [none, onMini, loose, two, one] = [
+      session({ machine: undefined }), at(1, 1, '', { machine: mini.id }), session(), at(1, 2, 'P1'), at(1, 1, 'P2')]
+    expect(inOrder([m, mini], [none, onMini, loose, two, one])).toEqual([one, two, loose, onMini, none])
+  })
+
+  test.each([
+    ['/home/ana/dev/lantern', '~/dev/lantern'], ['/Users/ana', '~'], ['/root/x', '~/x'],
+    ['/srv/home/ana/x', '/srv/home/ana/x'], ['/rootless', '/rootless'], ['C:\\dev', 'C:\\dev'],
+  ])('the folder %s is short as %s', (folder, short) => expect(shortFolder(folder)).toBe(short))
+})
+
+describe('projects', () => {
+  const projects = [{ id: 'b', name: 'Bookstore', servers: ['https://a.example.com'] }, { id: 'l', name: 'Lantern' },
+    { id: 'o', name: 'Orchard' }]
+  const ids = (list: { id?: string; sessions: WallSession[] }[]) => list.map(p => [p.id, p.sessions.map(s => s.id)])
+
+  test("one's own, in the wall's order, no project last, none without sessions", () => {
+    const [free, inOrchard, inBookstore, others] = [
+      session(), session({ project: 'o' }), session({ project: 'b' }), session({ project: 'l', mine: false })]
+    const wall = { now, machines: [m], projects, sessions: [free, inOrchard, inBookstore, others] }
+    expect(ownProjects(wall)).toEqual([
+      { ...projects[0], sessions: [inBookstore] },
+      { ...projects[2], sessions: [inOrchard] },
+      { name: 'No project', sessions: [free] },
+    ])
+  })
+
+  test("the team's: everybody's, one's own first, then by person and start", () => {
+    const of = (id: string, name: string, seconds: number, over: Partial<WallSession> = {}) =>
+      session({ id, project: 'o', mine: false, person: { id: name, name }, startedAt: iso(seconds), ...over })
+    const sessions = [
+      of('marko', 'Marko', -900), of('ana-late', 'Ana', -100), of('mine', 'Zoe', -50, { mine: true }),
+      of('ana-early', 'Ana', -500), session({ id: 'free' }),
+    ]
+    expect(ids(teamProjects({ now, machines: [m], projects, sessions })))
+      .toEqual([['o', ['mine', 'ana-early', 'ana-late', 'marko']]])
+  })
+})
+
 test('go here next: needs you, stopped, done, the longest wait first', () => {
   const waiting = (id: string, state: WallSession['state'], minutes: number, over: Partial<WallSession> = {}) =>
     session({ id, state, since: iso(-60 * minutes), ...over })
@@ -124,6 +188,21 @@ test('times', () => {
 test('times are rounded down at each step', () => {
   const times = [-59, -60, -3599, -3600, -86_399, -86_400].map(s => ago(iso(s), now))
   expect(times).toEqual(['0m', '1m', '59m', '1h', '23h', '1d'])
+})
+
+test('times in words', () => {
+  const times = [+500, -720, -3600, -86_400, -200_000].map(s => agoInWords(iso(s), now))
+  expect(times).toEqual(['0 min', '12 min', '1 h', '1 day', '2 days'])
+})
+
+test('when something was', () => {
+  expect([+500, -59, -60, -7200].map(s => when(iso(s), now))).toEqual(['just now', 'just now', '1 min ago', '2 h ago'])
+})
+
+test('how long something lasts, in two units', () => {
+  const minute = 60_000
+  const times = [-1, 0, 59.9, 60, 116, 1440, 1500, 4 * 1440 + 30].map(n => lasting(n * minute))
+  expect(times).toEqual(['0 min', '0 min', '59 min', '1 h', '1 h 56 min', '1 day', '1 day 1 h', '4 days'])
 })
 
 describe('clashes', () => {

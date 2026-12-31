@@ -1,5 +1,6 @@
 // Where one's own sessions stand: machines as rows, their desktops as columns. What a session does
 // never changes its place, so that nothing jumps.
+import type { Place } from '../../contract/report.ts'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { byTime } from './time.ts'
 
@@ -43,3 +44,31 @@ function columnsOf(sessions: WallSession[]): { screen: number; desktop: number }
     return Array.from({ length: Math.max(...used) - first + 1 }, (_, i) => ({ screen, desktop: first + i }))
   })
 }
+
+// One's own sessions of which no machine is known: a server that gets only a team's projects is not
+// told about machines.
+export function withoutMachine(machines: WallMachine[], sessions: WallSession[]): WallSession[] {
+  const known = new Set(machines.map(m => m.id))
+  return sessions.filter(s => s.mine && (s.machine === undefined || !known.has(s.machine))).sort(byStart)
+}
+
+// All one's own sessions one after the other, as the grid is read.
+export const inOrder = (machines: WallMachine[], sessions: WallSession[]): WallSession[] => [
+  ...layOut(machines, sessions).rows.flatMap(r => [...r.desktops.flat(), ...r.loose]),
+  ...withoutMachine(machines, sessions),
+]
+
+// The number in a leading P<number>, which is a habit and not a rule.
+export function partOf(place: Place): number | undefined {
+  const part = /^\s*P([0-9]+)\b/i.exec(place.order)?.[1]
+  return part === undefined ? undefined : Number(part)
+}
+
+export function placeName(place: Place): string {
+  const part = partOf(place)
+  return `S${place.screen}D${place.desktop}${part === undefined ? '' : `P${part}`}`
+}
+
+// A folder with the home folder as ~, on Linux and macOS.
+export const shortFolder = (folder: string): string =>
+  folder.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/, '~')

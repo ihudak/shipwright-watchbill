@@ -1,0 +1,699 @@
+// @vitest-environment jsdom
+import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { type UserEvent, userEvent } from '@testing-library/user-event'
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { Command, Details } from '../../contract/report.ts'
+import type { View } from '../../server/people.ts'
+import type { Wall, WallMachine, WallSession } from '../../server/wall.ts'
+import type { Me } from '../../web/api.ts'
+import { App } from '../../web/App.tsx'
+
+const NOW = '2026-12-31T12:00:00.000Z'
+const before = (minutes: number) => new Date(Date.parse(NOW) - minutes * 60_000).toISOString()
+
+const marko = { id: 'marko', name: 'Marko' } // the viewer
+const ana = { id: 'ana', name: 'Ana' }
+
+const machine = (name: string, more: Partial<WallMachine> = {}): WallMachine => ({
+  id: `m-${name}`, name, os: 'Linux', cores: 24, memoryBytes: 64 * 2 ** 30,
+  load: { cpu: 58, memory: 71, disk: 62, seenFrom: 'host' }, loadAt: NOW,
+  verdict: { level: 'good', text: 'Room for 2 more' }, signal: 'live', lastSeen: NOW, ...more,
+})
+const session = (id: string, on: string | undefined, more: Partial<WallSession> = {}): WallSession => ({
+  id, person: marko, mine: true, state: 'working', since: before(5), startedAt: before(60), lastSeen: NOW,
+  summary: `summary of ${id}`, ...(on && { machine: `m-${on}` }), canDismiss: false, ...more,
+})
+const at = (screen: number, desktop: number, order: string) => ({ place: { screen, desktop, order } })
+const on = (project: string, key: string, name: string, more: Partial<Command> = {}) =>
+  ({ project, epic: { key }, command: { name, works: true, startedAt: before(50), ...more } })
+
+// Places on all of workstation, on some of macbook, on none of mini. Nothing is heard of homeserver.
+const wall = (): Wall => ({
+  now: NOW,
+  machines: [
+    machine('homeserver', {
+      signal: 'silent', verdict: { level: 'unknown', text: 'No signal' }, loadAt: before(130), lastSeen: before(130),
+    }),
+    machine('macbook', {
+      load: { cpu: 91.4, memory: 94, disk: 81, seenFrom: 'host' },
+      verdict: { level: 'crit', text: 'Overloaded: move something' },
+    }),
+    machine('mini'),
+    machine('workstation'),
+  ],
+  sessions: [
+    session('w-two', 'workstation', { ...at(1, 1, 'P10 later'), ...on('orchard', 'ORCH-010-03', 'fix') }),
+    session('w-one', 'workstation', {
+      ...at(1, 1, 'P2 first'), ...on('lantern', 'LAMP-4-05', 'design'), state: 'needs-you', since: before(12),
+      reason: 'Asks which of two interfaces to keep',
+    }),
+    session('w-three', 'workstation', { ...at(1, 3, 'alone'), state: 'done', since: before(31) }),
+    session('b-one', 'macbook', {
+      ...at(1, 1, 'P1'), ...on('orchard', 'ORCH-020-03', 'design'), state: 'stopped', since: before(37),
+      reason: 'Usage limit until 21:00',
+    }),
+    session('b-loose', 'macbook', { state: 'done', since: before(75), details: { folder: '/home/marko/dev/notes' } }),
+    session('i-late', 'mini', { startedAt: before(10) }),
+    session('i-early', 'mini', { startedAt: before(20) }),
+    session('h-grey', 'homeserver', { state: 'no-signal', since: before(130), canDismiss: true }),
+    session('colleague', undefined, {
+      ...on('orchard', 'ORCH-010-03', 'design'), person: ana, mine: false, summary: 'Comparing two interfaces',
+    }),
+  ],
+  projects: [
+    { id: 'lantern', name: 'Lantern', servers: ['https://home.example.com:8443'] },
+    { id: 'orchard', name: 'Orchard', servers: ['https://watch.example.com', 'https://home.example.com:8443'] },
+  ],
+})
+
+// Stands in for the server. down: it does not answer.
+const server = {
+  wall: wall(), me: {} as Me, status: 200, down: false, asked: [] as string[],
+  answer(method: string, path: string, body: unknown): [number, unknown] {
+    if (path === '/me' && method === 'PUT') this.me = { ...this.me, ...body as Partial<Me> }
+    if (path === '/me') return [200, this.me]
+    if (path === '/wall') return [200, this.wall]
+    return [200, { ok: true }]
+  },
+}
+const asked = (what: string) => server.asked.filter(line => line === what).length
+const walls = () => asked('GET /wall')
+
+// Stands in for the browser's own: opened, broken and told by the tests.
+class Stream extends EventTarget {
+  static CLOSED = 2
+  static all: Stream[] = []
+  static get last() { return Stream.all.at(-1)! }
+  readyState = 0
+  url: string
+  constructor(url: string) { super(); this.url = url; Stream.all.push(this) }
+  close() { this.readyState = 2 }
+  tell(event: string) { return act(async () => { this.dispatchEvent(new Event(event)) }) }
+  open() { this.readyState = 1; return this.tell('open') }
+  fail(readyState = 0) { this.readyState = readyState; return this.tell('error') }
+}
+
+let user: UserEvent
+const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
+
+beforeEach(() => {
+  vi.useFakeTimers({ shouldAdvanceTime: true })
+  user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+  Object.assign(server, {
+    wall: wall(), status: 200, down: false, asked: [],
+    me: {
+      id: 'marko', email: 'marko@example.com', name: 'Marko', picture: null, gitName: null, admin: false,
+      view: 'grid', team: true, ways: ['password'],
+    },
+  })
+  Stream.all = []
+  vi.stubGlobal('EventSource', Stream)
+  vi.stubGlobal('fetch', async (url: string, { method = 'GET', body }: { method?: string; body?: string } = {}) => {
+    const path = url.replace('/api/v1', '')
+    server.asked.push(`${method} ${path}${body ? ` ${body}` : ''}`)
+    if (server.down) throw new TypeError('Failed to fetch')
+    if (server.status !== 200) return Response.json({ error: 'No' }, { status: server.status })
+    const [status, answer] = server.answer(method, path, body && JSON.parse(body))
+    return Response.json(answer, { status })
+  })
+  history.replaceState(null, '', '/')
+})
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
+
+// Opens the page with this view, and waits for the wall.
+async function show(view: View = 'grid') {
+  server.me.view = view
+  render(<App />)
+  await waitFor(() => expect(walls()).toBe(1))
+  await screen.findByRole('main')
+  await pass(0)
+}
+// What an element says, with a space between two elements.
+function textOf(element: Element): string {
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  let text = ''
+  for (let node = walker.nextNode(), last: Node | null = null; node; last = node, node = walker.nextNode())
+    text += (last && last.parentNode !== node.parentNode ? ' ' : '') + node.nodeValue
+  return text.replace(/\s+/g, ' ').trim()
+}
+const region = (name: string) => screen.getByRole('region', { name })
+const tiles = (where: HTMLElement) =>
+  within(where).getAllByRole('button').map(b => /summary of ([\w-]+)/.exec(textOf(b))![1])
+const tile = (text: RegExp, where = screen.getByRole('main')) =>
+  within(where).getAllByRole('button', { name: text })[0]!
+
+describe('grid and list', () => {
+  test("a machine's verdict and percentages, and its sessions in the order of the place", async () => {
+    await show()
+    const macbook = region('macbook')
+    expect(textOf(macbook)).toContain('Overloaded: move something')
+    for (const part of ['CPU 91%', 'Memory 94%', 'Disk 81%']) expect(textOf(macbook)).toContain(part)
+    expect(tiles(region('workstation'))).toEqual(['w-one', 'w-two', 'w-three'])
+    expect(tiles(within(region('workstation')).getByRole('group', { name: 'Desktop 1' }))).toEqual(['w-one', 'w-two'])
+  })
+
+  test('all with a place: desktops. Some: also a row not placed. None: neither', async () => {
+    await show()
+    const groups = (name: string) => within(region(name)).queryAllByRole('group').map(g => g.getAttribute('aria-label'))
+    expect(groups('workstation')).toEqual(['Desktop 1', 'Desktop 2', 'Desktop 3'])
+    expect(groups('macbook')).toEqual(['Desktop 1', 'Desktop 2', 'Desktop 3', 'Not placed'])
+    expect(tiles(within(region('macbook')).getByRole('group', { name: 'Not placed' }))).toEqual(['b-loose'])
+    expect(groups('mini')).toEqual([])
+    expect(tiles(region('mini'))).toEqual(['i-early', 'i-late'])
+    expect(textOf(within(region('workstation')).getByRole('group', { name: 'Desktop 2' }))).toContain('free')
+  })
+
+  test('where no session has a place, the headings of the desktops go too', async () => {
+    for (const s of server.wall.sessions) delete s.place
+    await show()
+    expect(screen.queryByText(/desktop/i)).toBeNull()
+    expect(tiles(region('workstation'))).toHaveLength(3)
+  })
+
+  test('with more than one screen, each has its heading', async () => {
+    await show()
+    screen.getByText('Desktop 1')
+    expect(screen.queryByText(/screen/i)).toBeNull()
+    cleanup()
+    server.wall.sessions[2]!.place = { screen: 2, desktop: 1, order: '' }
+    server.asked = []
+    await show()
+    expect(screen.getAllByText(/^Screen/).map(e => e.textContent)).toEqual(['Screen 1', 'Screen 2'])
+    const other = within(region('workstation')).getByRole('group', { name: 'Screen 2, desktop 1' })
+    expect(tiles(other)).toEqual(['w-three'])
+  })
+
+  test('a tile says the time, the part, the Epic, the command and the summary', async () => {
+    await show()
+    const grid = region('workstation')
+    expect(textOf(tile(/w-one/, grid))).toMatch(/^! Needs you 12m P2 LAMP-4-05 design summary of w-one$/)
+    expect(textOf(tile(/w-three/, grid))).toMatch(/^✓ Done 31m No project summary of w-three$/)
+  })
+
+  test('go here next: where to go, and the folder where there is no place', async () => {
+    await show()
+    const next = region('Go here next')
+    expect(tiles(next)).toEqual(['w-one', 'b-one', 'b-loose', 'w-three'])
+    expect(textOf(tile(/w-one/, next))).toContain('workstation S1D1P2')
+    expect(textOf(tile(/w-one/, next))).toContain('Needs you 12 min')
+    expect(textOf(tile(/w-one/, next))).toContain('Asks which of two interfaces to keep')
+    expect(textOf(tile(/b-loose/, next))).toContain('macbook ~/dev/notes')
+    expect(textOf(tile(/b-loose/, next))).toContain('Done 1 h')
+  })
+
+  test('nobody waits: the list says so', async () => {
+    for (const s of server.wall.sessions) s.state = 'working'
+    await show()
+    expect(textOf(region('Go here next'))).toContain('No session waits for you.')
+  })
+
+  test('a silent machine shows its last load faded, with its age, and a grey session never its old state', async () => {
+    await show()
+    const row = region('homeserver')
+    expect(textOf(row)).toContain('No signal')
+    expect(textOf(row)).toContain('CPU 58%')
+    expect(textOf(row)).toContain('Load as it was 2 h ago')
+    expect(row.querySelector('.loads.old')).not.toBeNull()
+    expect(region('macbook').querySelector('.loads.old')).toBeNull()
+    expect(textOf(region('macbook'))).not.toContain('Load as')
+    expect(textOf(tile(/h-grey/, row))).toMatch(/^\? No signal 2h/)
+  })
+
+  test('a machine without sessions, and one without a load', async () => {
+    server.wall.machines.push(machine('spare', {
+      load: undefined, loadAt: undefined, signal: 'no-sessions', verdict: { level: 'unknown', text: 'No sessions' },
+    }))
+    await show()
+    expect(textOf(region('spare'))).toContain('No sessions')
+    expect(textOf(region('spare'))).not.toContain('CPU')
+  })
+
+  test.each<View>(['grid', 'paper'])('%s: own sessions of no known machine are shown too', async (view) => {
+    server.wall.sessions.push(session('nowhere', undefined, on('orchard', 'ORCH-1', 'fix')))
+    await show(view)
+    expect(tiles(region('Machine not known'))).toEqual(['nowhere'])
+  })
+})
+
+test.each<[View]>([['grid'], ['paper'], ['needs-me'], ['project'], ['team']])(
+  'each state has its sign and its word in the view %s', async (view) => {
+    for (const s of server.wall.sessions) s.project ??= 'lantern' // so that the team sees them too
+    await show(view)
+    for (const [id, sign] of [
+      ['w-one', '! Needs you'], ['b-one', '× Stopped'], ['b-loose', '✓ Done'], ['w-two', '▸ Working'],
+      ['h-grey', '? No signal'],
+    ] as const) expect(textOf(tile(new RegExp(`summary of ${id}`)))).toContain(sign)
+  })
+
+test('the frame says what the signs mean', async () => {
+  await show()
+  expect(textOf(screen.getByRole('list', { name: 'Signs' }))).toContain(
+    '! Needs you × Stopped: limit or error ✓ Done, waiting for a new command ▸ Working ? No signal')
+})
+
+describe('paper drawing', () => {
+  test('a card for each machine, with its desktops and more of each session', async () => {
+    server.wall.sessions[1]!.details = { plan: 'Personal', contextPercent: 61.8 }
+    await show('paper')
+    const card = region('workstation')
+    expect(textOf(card)).toContain('Linux, 24 cores, 64 GB')
+    expect(textOf(card)).toContain('Room for 2 more')
+    const desktop = within(card).getByRole('group', { name: 'Screen 1, desktop 1' })
+    expect(tiles(desktop)).toEqual(['w-one', 'w-two'])
+    expect(textOf(tile(/w-one/, desktop))).toContain('Needs you 12m S1D1P2 LAMP-4-05 · design')
+    expect(textOf(tile(/w-one/, desktop))).toContain('Lantern · Personal · ctx 61%')
+    expect(tiles(within(region('macbook')).getByRole('group', { name: 'Not placed' }))).toEqual(['b-loose'])
+    expect(within(region('mini')).queryAllByRole('group')).toEqual([])
+  })
+})
+
+describe('who needs me first', () => {
+  test('the list in full, and a map of the machines with every session', async () => {
+    await show('needs-me')
+    const next = region('Go here next')
+    expect(tiles(next)).toEqual(['w-one', 'b-one', 'b-loose', 'w-three'])
+    expect(textOf(tile(/w-one/, next))).toContain('desktop 1, part 2 (S1D1P2)')
+    expect(textOf(tile(/w-three/, next))).toContain('desktop 3 (S1D3)')
+    expect(tiles(region('workstation'))).toEqual(['w-one', 'w-two', 'w-three'])
+    expect(tiles(region('macbook'))).toEqual(['b-one', 'b-loose'])
+    expect(tiles(region('mini'))).toEqual(['i-early', 'i-late'])
+  })
+})
+
+describe('by project', () => {
+  test("one's own sessions under their project, no project last, and where each reports to", async () => {
+    await show('project')
+    expect(screen.getAllByRole('region').map(r => within(r).getByRole('heading').textContent))
+      .toEqual(['Lantern', 'Orchard', 'No project'])
+    const orchard = region('Orchard')
+    expect(textOf(orchard)).toContain('2 sessions')
+    expect(textOf(orchard)).toContain('1 stopped')
+    expect(textOf(orchard)).toContain('reports to: watch.example.com and home.example.com:8443')
+    expect(tiles(orchard)).toEqual(['b-one', 'w-two'])
+    expect(textOf(tile(/b-one/, orchard))).toContain('macbook S1D1P1')
+    expect(textOf(region('Lantern'))).toContain('1 needs you')
+    expect(textOf(region('No project'))).not.toContain('reports to')
+    expect(textOf(region('No project'))).toContain('2 done')
+  })
+})
+
+describe('team', () => {
+  test('two people on one Epic, and everybody by person, one\'s own first', async () => {
+    await show('team')
+    const orchard = region('Orchard')
+    expect(textOf(orchard)).toContain('Two people on ORCH-010-03: you (fix) and Ana (design)')
+    expect(textOf(orchard)).toContain('3 sessions, 2 people')
+    const names = within(orchard).getAllByRole('button').map(b => /You|Ana/.exec(b.textContent)![0])
+    expect(names).toEqual(['You', 'You', 'Ana'])
+    expect(textOf(region('Lantern'))).not.toContain('people on')
+    expect(screen.queryByRole('region', { name: 'No project' })).toBeNull()
+  })
+
+  test('three people on one Epic', async () => {
+    server.wall.sessions.push(session('third', undefined, {
+      ...on('orchard', 'ORCH-010-03', 'scan'), mine: false, person: { id: 'x', name: 'Zoe' } }))
+    await show('team')
+    expect(textOf(region('Orchard'))).toContain('Three people on ORCH-010-03: you (fix), Ana (design) and Zoe (scan)')
+  })
+
+  test("a person's picture, or the first letter", async () => {
+    server.wall.sessions.at(-1)!.person = { ...ana, picture: 'https://pictures.example.com/ana.png' }
+    await show('team')
+    const picture = region('Orchard').querySelector('img')!
+    expect(picture.getAttribute('src')).toBe('https://pictures.example.com/ana.png')
+    act(() => { picture.dispatchEvent(new Event('error')) })
+    expect(region('Orchard').querySelector('img')).toBeNull()
+    expect(textOf(tile(/Comparing/))).toContain('A Ana')
+  })
+})
+
+describe('the panel', () => {
+  const dialog = () => screen.getByRole('dialog')
+
+  test.each<View>(['grid', 'paper', 'needs-me', 'project', 'team'])(
+    '%s: a click and Enter open it, Escape and Close close it and give the focus back', async (view) => {
+      await show(view)
+      const from = tile(/w-one/)
+      await user.click(from)
+      expect(textOf(dialog())).toContain('LAMP-4-05 · design')
+      screen.getByRole('dialog', { name: 'LAMP-4-05 · design' })
+      expect(dialog().contains(document.activeElement)).toBe(true)
+      await user.keyboard('{Escape}')
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(document.activeElement).toBe(from)
+      await user.keyboard('{Enter}')
+      await user.click(within(dialog()).getByRole('button', { name: 'Close' }))
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(document.activeElement).toBe(from)
+    })
+
+  test('it keeps the focus inside, and a click beside it closes it', async () => {
+    await show()
+    await user.click(tile(/h-grey/)) // this one has two buttons
+    const [close, dismiss] = within(dialog()).getAllByRole('button')
+    expect(document.activeElement).toBe(close)
+    await user.tab()
+    expect(document.activeElement).toBe(dismiss)
+    await user.tab()
+    expect(document.activeElement).toBe(close)
+    await user.tab({ shift: true })
+    expect(document.activeElement).toBe(dismiss)
+    await user.click(within(dialog()).getByRole('heading', { level: 2 }))
+    await user.tab()
+    expect(document.activeElement).toBe(close)
+    screen.getByRole('dialog')
+    await user.click(dialog().parentElement!)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(document.activeElement).toBe(tile(/h-grey/))
+  })
+
+  test('text can be marked with the mouse past its edge', async () => {
+    await show()
+    await user.click(tile(/w-one/))
+    await user.pointer([
+      { keys: '[MouseLeft>]', target: within(dialog()).getByText('w-one') },
+      { target: dialog().parentElement! }, { keys: '[/MouseLeft]', target: dialog().parentElement! },
+    ])
+    act(() => { dialog().parentElement!.click() }) // what a browser sends to the parent of both
+    dialog()
+  })
+
+  const full: Required<Details> = {
+    folder: '/home/marko/dev/orchard', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
+    worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
+    contextPercent: 61, contextWindow: 1_000_000, tokensIn: 610_000, tokensOut: 11_000, costUsd: 4.2,
+    model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
+    plan: 'Enterprise', limits: [
+      { name: '5 h', percent: 42, resetsAt: before(-116.5) }, { name: '7 d', percent: 93, note: 'shared by all' },
+    ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', runningMs: 9_000_000,
+  }
+  // What the panel says of each field, and of no other.
+  const says: Record<keyof Details, string[]> = {
+    folder: ['Folder /home/marko/dev/orchard'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
+    branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
+    linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
+    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
+    costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
+    agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
+    limits: ['5 h 42% resets in 1 h 56 min', '7 d 93% shared by all'],
+    claudeVersion: ['Claude Code 2.1.358'], shipwrightVersion: ['Shipwright 1.212.1'], name: ['Name S1D1P10 later on'],
+    runningMs: ['Running 2 h 30 min'],
+  }
+
+  test.each(Object.keys(says) as (keyof Details)[])('it shows %s where it is there, and only there', async (field) => {
+    const { [field]: one, ...others } = full
+    server.wall.sessions[0]!.details = { [field]: one }
+    await show()
+    await user.click(tile(/w-two/))
+    for (const text of says[field]) expect(textOf(dialog())).toContain(text)
+    cleanup()
+    server.asked = []
+    server.wall.sessions[0]!.details = others
+    await show()
+    await user.click(tile(/w-two/))
+    for (const text of says[field]) expect(textOf(dialog())).not.toContain(text)
+    expect(textOf(dialog())).not.toMatch(/undefined|NaN|null/)
+  })
+
+  test('it shows what the wall has beside the details', async () => {
+    Object.assign(server.wall.sessions[1]!,
+      { container: 'lantern-48213', epic: { key: 'LAMP-4-05', title: 'Export of reading lists' } })
+    await show()
+    await user.click(tile(/w-one/))
+    for (const text of [
+      'Needs you, 12 min', 'Asks which of two interfaces to keep', 'Machine workstation, Linux',
+      'Place screen 1, desktop 1, part 2', 'Container lantern-48213', 'Project Lantern',
+      'Epic LAMP-4-05, Export of reading lists', 'Command /design, started 50 min ago',
+      'ID w-one', 'Started 1 h ago', 'Last heard of just now',
+    ]) expect(textOf(dialog())).toContain(text)
+    expect(textOf(dialog())).not.toContain('Claude Code')
+    expect(within(dialog()).queryByRole('heading', { name: 'Context and limits' })).toBeNull()
+  })
+
+  test('a command that has ended, and a limit that was reset since', async () => {
+    Object.assign(server.wall.sessions[0]!, {
+      ...on('orchard', 'ORCH-010-03', 'fix', { endedAt: before(8) }),
+      details: { limits: [{ name: '5 h', percent: 100, resetsAt: before(1) }], thinking: false },
+    })
+    await show()
+    await user.click(tile(/w-two/))
+    expect(textOf(dialog())).toContain('Command /fix, ended 8 min ago')
+    expect(textOf(dialog())).toContain('5 h 100% was reset since')
+    expect(textOf(dialog())).toContain('thinking off')
+  })
+
+  test("a colleague's session has a person and no machine, no details", async () => {
+    await show('team')
+    await user.click(tile(/Comparing/))
+    for (const text of ['Ana', 'Working, 5 min', 'Project Orchard', 'Epic ORCH-010-03', 'Command /design'])
+      expect(textOf(dialog())).toContain(text)
+    expect(within(dialog()).queryByRole('heading', { name: 'Where' })).toBeNull()
+    expect(textOf(dialog())).not.toMatch(/Machine|Folder|Claude|ID/)
+    expect(within(dialog()).queryByRole('button', { name: 'Dismiss' })).toBeNull()
+  })
+
+  test('Dismiss stands in the panel alone, and only where it is allowed', async () => {
+    await show()
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+    await user.click(tile(/w-one/))
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+    await user.keyboard('{Escape}')
+    await user.click(tile(/h-grey/))
+    server.wall.sessions = server.wall.sessions.filter(s => s.id !== 'h-grey')
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(asked('POST /sessions/h-grey/dismiss')).toBe(1)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(screen.queryByText(/h-grey/)).toBeNull()
+    expect(document.activeElement).toBe(screen.getByRole('main')) // its tile is gone
+  })
+
+  test('what the server says against it is shown', async () => {
+    await show()
+    await user.click(tile(/h-grey/))
+    server.status = 409
+    await user.click(screen.getByRole('button', { name: 'Dismiss' }))
+    expect(textOf(await screen.findByRole('alert'))).toContain('No')
+  })
+
+  test('it follows the wall while it is open', async () => {
+    await show()
+    await user.click(tile(/w-one/))
+    server.wall.sessions[1]!.state = 'working'
+    await Stream.last.tell('change')
+    await waitFor(() => expect(textOf(dialog())).toContain('Working, 12 min'))
+    expect(document.activeElement).toBe(within(dialog()).getByRole('button', { name: 'Close' }))
+  })
+})
+
+test('text from a report is shown as text', async () => {
+  const text = '<img src=x onerror=alert(1)>'
+  Object.assign(server.wall.sessions[1]!,
+    { summary: text, reason: text, epic: { key: 'X', title: text }, details: { name: text } })
+  await show()
+  const w = region('workstation')
+  expect(textOf(w)).toContain(text)
+  await user.click(within(w).getAllByRole('button')[0]!)
+  expect(textOf(screen.getByRole('dialog'))).toContain(`Name ${text}`)
+  expect(document.querySelector('img')).toBeNull()
+})
+
+test('a project without a name is shown by its id', async () => {
+  server.wall.projects[1]!.name = 'orchard-id'
+  await show('project')
+  region('orchard-id')
+})
+
+describe('the frame', () => {
+  test('the chosen view is saved, and opens next time', async () => {
+    await show()
+    const button = screen.getByRole('button', { name: 'By project' })
+    expect(button.getAttribute('aria-pressed')).toBe('false')
+    await user.click(button)
+    expect(button.getAttribute('aria-pressed')).toBe('true')
+    region('Orchard')
+    expect(asked('PUT /me {"view":"project"}')).toBe(1)
+    cleanup()
+    render(<App />)
+    await screen.findByRole('region', { name: 'Orchard' })
+  })
+
+  test('five views, and People for admins only', async () => {
+    await show()
+    expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map(b => b.textContent))
+      .toEqual(['Grid and list', 'Paper drawing', 'Who needs me first', 'By project', 'Team'])
+    const links = () => within(screen.getByRole('navigation')).getAllByRole('link').map(a => a.getAttribute('href'))
+    expect(links()).toEqual(['/keys', '/projects', '/profile'])
+    cleanup()
+    server.me.admin = true
+    server.asked = []
+    await show()
+    expect(links()).toEqual(['/people', '/keys', '/projects', '/profile'])
+  })
+
+  test('a link opens its page without a load, a view leads back to the wall, and so does Back', async () => {
+    await show()
+    await user.click(screen.getByRole('link', { name: 'Keys' }))
+    expect(location.pathname).toBe('/keys')
+    expect(textOf(screen.getByRole('main'))).toContain('This page is not there yet.')
+    expect(Stream.last.readyState).toBe(2) // only the wall listens
+    await user.click(screen.getByRole('button', { name: 'Paper drawing' }))
+    expect(location.pathname).toBe('/')
+    await screen.findByRole('region', { name: 'workstation' })
+    act(() => { history.replaceState(null, '', '/profile'); dispatchEvent(new PopStateEvent('popstate')) })
+    expect(screen.queryByRole('region', { name: 'workstation' })).toBeNull()
+  })
+
+  test.each(['/setup', '/signin', '/invitation/abc'])('%s stands alone and asks for nobody', async (path) => {
+    history.replaceState(null, '', path)
+    render(<App />)
+    await pass(0)
+    expect(textOf(screen.getByRole('main'))).toContain('This page is not there yet.')
+    expect(screen.queryByRole('navigation')).toBeNull()
+    expect(server.asked).toEqual([])
+  })
+
+  test('a path that is no page', async () => {
+    history.replaceState(null, '', '/nothing')
+    render(<App />)
+    await screen.findByText('There is no such page.')
+  })
+
+  test('who is not signed in is led to sign in, at the start and later', async () => {
+    server.status = 401
+    render(<App />)
+    await waitFor(() => expect(location.pathname).toBe('/signin'))
+    cleanup()
+    server.status = 200
+    history.replaceState(null, '', '/')
+    await show()
+    server.status = 401
+    await Stream.last.tell('change')
+    await waitFor(() => expect(location.pathname).toBe('/signin'))
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(Stream.last.readyState).toBe(2)
+  })
+})
+
+describe('without sessions', () => {
+  test('a person sees how to connect a machine', async () => {
+    Object.assign(server.wall, { machines: [], sessions: [], projects: [] })
+    await show()
+    const main = screen.getByRole('main')
+    expect(textOf(main)).toContain(`watchbill connect ${location.origin}`)
+    expect(textOf(main)).toContain('Run this in a terminal, not in Claude')
+    expect(within(main).getByRole('link', { name: 'Keys' }).getAttribute('href')).toBe('/keys')
+  })
+
+  test("colleagues' sessions do not hide it, and stay in the view of the team", async () => {
+    server.wall.sessions = server.wall.sessions.filter(s => !s.mine)
+    await show('team')
+    expect(textOf(screen.getByRole('main'))).toContain('watchbill connect')
+    expect(textOf(region('Orchard'))).toContain('Comparing two interfaces')
+  })
+
+  test('with a session of one\'s own it is not shown', async () => {
+    await show()
+    expect(textOf(screen.getByRole('main'))).not.toContain('watchbill connect')
+  })
+})
+
+describe('staying up to date', () => {
+  const change = () => { server.wall = { ...server.wall, sessions: [session('fresh', 'mini')] } }
+
+  test('while the server is away a line says so and the last wall stays', async () => {
+    await show()
+    await Stream.last.open()
+    expect(screen.queryByText(/does not answer/)).toBeNull()
+    server.down = true
+    await Stream.last.fail()
+    await screen.findByText(/The server does not answer/)
+    expect(tiles(region('workstation'))).toHaveLength(3)
+    server.down = false
+    await Stream.last.open()
+    await waitFor(() => expect(screen.queryByText(/does not answer/)).toBeNull())
+  })
+
+  test('a server that is away from the start is asked again', async () => {
+    server.down = true
+    render(<App />)
+    await screen.findByText(/The server does not answer/)
+    server.down = false
+    await pass(15_000)
+    await screen.findByRole('region', { name: 'workstation' })
+  })
+
+  test('it asks when the stream opens and on every change', async () => {
+    await show()
+    expect(Stream.last.url).toBe('/api/v1/events')
+    await Stream.last.open()
+    expect(walls()).toBe(2)
+    change()
+    await Stream.last.tell('change')
+    expect(await screen.findAllByText('summary of fresh')).not.toHaveLength(0)
+    expect(walls()).toBe(3)
+    await pass(60_000)
+    expect(walls()).toBe(3)
+  })
+
+  test('changes during an answer are asked for once more, after it', async () => {
+    await show()
+    await act(async () => { for (let i = 0; i < 5; i++) Stream.last.dispatchEvent(new Event('change')) })
+    await pass(0)
+    expect(walls()).toBe(3)
+  })
+
+  test('while the stream is down it asks every 15 seconds, and stops when it is back', async () => {
+    await show()
+    await Stream.last.open()
+    await Stream.last.fail()
+    const n = walls()
+    await pass(15_000)
+    expect(walls()).toBe(n + 1)
+    await Stream.last.fail() // the browser's own next try
+    await pass(15_000)
+    expect(walls()).toBe(n + 2)
+    await Stream.last.open()
+    expect(walls()).toBe(n + 3)
+    await pass(60_000)
+    expect(walls()).toBe(n + 3)
+    expect(Stream.all).toHaveLength(1)
+  })
+
+  test('a stream that the browser gave up is opened again', async () => {
+    await show()
+    await Stream.last.fail(Stream.CLOSED) // an answer such as 502
+    expect(Stream.all).toHaveLength(1)
+    await pass(15_000)
+    expect(Stream.all).toHaveLength(2)
+    await Stream.last.open()
+    const n = walls()
+    await pass(60_000)
+    expect(walls()).toBe(n)
+  })
+
+  test('after "full" it closes the stream for good and asks every 15 seconds', async () => {
+    await show()
+    await Stream.last.open()
+    await Stream.last.tell('full')
+    expect(Stream.last.readyState).toBe(2)
+    const n = walls()
+    await pass(45_000)
+    expect(walls()).toBe(n + 3)
+    expect(Stream.all).toHaveLength(1)
+  })
+
+  test("times go on by themselves, from the server's clock", async () => {
+    vi.setSystemTime('2031-01-01T00:00:00Z') // the browser's is wrong
+    await show()
+    const grid = region('workstation')
+    expect(textOf(tile(/w-one/, grid))).toContain('12m')
+    await pass(60_000)
+    expect(textOf(tile(/w-one/, grid))).toContain('13m')
+    expect(walls()).toBe(1)
+  })
+})
