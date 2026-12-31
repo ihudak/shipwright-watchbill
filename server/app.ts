@@ -1,12 +1,20 @@
 // The server: what holds for every request, and the routes.
 import cookie from '@fastify/cookie'
+import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import rateLimit from '@fastify/rate-limit'
 import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import { Type } from 'typebox'
 import type { Config } from './config.ts'
-import type { Db } from './db.ts'
+import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { isIP } from 'node:net'
-import { readSignIn, signinRoutes } from './signin.ts'
+import {
+  acceptInvitation, createInvitation, createReset, emailFrom, greyDays, listPeople, openInvitations, openLink,
+  PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
+} from './people.ts'
+import {
+  adminOnly, createSignIn, FEW_TRIES, nameOrNull, readSignIn, setSignInCookie, signinRoutes,
+} from './signin.ts'
 
 declare module 'fastify' {
   interface FastifyInstance {
@@ -22,6 +30,7 @@ const NOT_VALID = 'The request is not valid'
 // How a person calls a field, where its name in the request does not do.
 const FIELDS: Record<string, string> = {
   code: 'setup code', email: 'e-mail address', gitName: 'Git name', team: 'choice of a team',
+  greyDays: 'number of days',
 }
 
 // What a route's schema refused, as a sentence about the field.
@@ -61,6 +70,96 @@ function answer(log: (line: string) => void) {
     }
     return reply.code(error.statusCode).send({ error: error.message, field: error.field })
   }
+}
+
+// The link that is passed on by hand: the server sends no mail.
+export const linkFor = (config: Config, token: string): string => `${config.PUBLIC_URL}/invitation/${token}`
+
+// People, invitations, resets, and the settings of the server.
+const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
+  const { db, config, now } = app
+  const admin = { onRequest: adminOnly }
+  const settings = () => ({ team: teamOn(db), greyDays: greyDays(db) })
+
+  app.get('/api/v1/people', admin, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
+
+  app.post('/api/v1/invitations', {
+    ...admin,
+    schema: {
+      body: Type.Object({
+        email: Type.String({ maxLength: 254 }),
+        name: Type.Optional(nameOrNull),
+      }, { additionalProperties: false }),
+    },
+  }, async (req) => {
+    const to = { email: emailFrom(req.body.email), name: textOrNull(req.body.name ?? null) }
+    return { link: linkFor(config, createInvitation(db, to, now())) }
+  })
+
+  app.delete<{ Params: { id: string } }>('/api/v1/invitations/:id', admin, async (req) => {
+    removeInvitation(db, req.params.id)
+    return { ok: true }
+  })
+
+  app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', admin, async req =>
+    ({ link: linkFor(config, createReset(db, req.params.id, now())) }))
+
+  app.patch('/api/v1/people/:id', {
+    ...admin,
+    schema: {
+      params: Type.Object({ id: Type.String() }),
+      body: Type.Object({ admin: Type.Boolean() }, { additionalProperties: false }),
+    },
+  }, async (req) => {
+    setAdmin(db, req.params.id, req.body.admin)
+    return { ok: true }
+  })
+
+  app.delete<{ Params: { id: string } }>('/api/v1/people/:id', admin, async (req) => {
+    removePerson(db, req.params.id)
+    return { ok: true }
+  })
+
+  app.get('/api/v1/settings', admin, async () => settings())
+
+  app.put('/api/v1/settings', {
+    ...admin,
+    schema: {
+      body: Type.Object({
+        team: Type.Optional(Type.Boolean()),
+        greyDays: Type.Optional(Type.Integer({ minimum: 1, maximum: 30 })),
+      }, { additionalProperties: false }),
+    },
+  }, async (req) => {
+    const { team, greyDays: days } = req.body
+    tx(db, () => {
+      if (team !== undefined) setTeam(db, team)
+      if (days !== undefined) setGreyDays(db, days)
+    })
+    return settings()
+  })
+
+  // Opening a link changes nothing, so that what looks at links before a person does cannot use it up.
+  app.get<{ Params: { token: string } }>('/api/v1/invitations/:token', async (req) => {
+    const { kind, email, name } = openLink(db, req.params.token, now())
+    return { kind, email, name: name ?? undefined }
+  })
+
+  app.post('/api/v1/invitations/:token', {
+    config: FEW_TRIES,
+    schema: {
+      params: Type.Object({ token: Type.String() }),
+      body: Type.Object({
+        name: Type.Optional(nameOrNull),
+        password: Type.String(PASSWORD),
+      }, { additionalProperties: false }),
+    },
+  }, async (req, reply) => {
+    const { name, password } = req.body
+    const person = await acceptInvitation(db, req.params.token, { password }, name ?? undefined, now())
+    setSignInCookie(reply, createSignIn(db, person.id, now()))
+    return { ok: true }
+  })
 }
 
 // Routes are added with app.register, so that the limits and hooks set here hold for them.
@@ -103,5 +202,6 @@ export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: 
     errorResponseBuilder: () => new HttpError(429, 'Too many tries. Wait a minute and try again'),
   })
   app.register(signinRoutes, { log })
+  app.register(peopleRoutes)
   return app
 }

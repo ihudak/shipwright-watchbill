@@ -76,13 +76,13 @@ const NO_PASSWORD = `scrypt$${'A'.repeat(22)}$${'A'.repeat(43)}`
 
 const ALREADY_SET_UP = 'This server is set up already. Sign in'
 
-// Few tries, so that neither a password nor the setup code can be guessed.
-const FEW_TRIES = { rateLimit: { max: 10, timeWindow: 60_000 } }
+// Few tries, so that neither a password, the setup code nor a link can be guessed.
+export const FEW_TRIES = { rateLimit: { max: 10, timeWindow: 60_000 } }
 
 const WRONG = 'The e-mail address or the password is wrong'
 
 // null is let through where a name is needed, so that it is answered as a missing one.
-const nameOrNull = Type.Union([Type.String({ maxLength: 200 }), Type.Null()])
+export const nameOrNull = Type.Union([Type.String({ maxLength: 200 }), Type.Null()])
 
 // The address as it is stored, which can be longer than what was typed.
 function pictureFrom(input: string): string {

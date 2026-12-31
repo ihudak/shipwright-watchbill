@@ -1,7 +1,8 @@
-// People and the settings of the server, as the database holds them.
+// People, the links that invite them or reset a password, and the settings of the server.
 import { randomUUID } from 'node:crypto'
-import type { Db } from './db.ts'
+import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
+import { hashPassword, hashToken, newToken } from './secrets.ts'
 
 export const VIEWS = ['grid', 'paper', 'needs-me', 'project', 'team'] as const
 export type View = typeof VIEWS[number]
@@ -78,4 +79,166 @@ export const teamOn = (db: Db): boolean =>
 
 export function setTeam(db: Db, team: boolean): void {
   db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('team', ?)").run(team ? '1' : '0')
+}
+
+const GREY_DAYS = 3
+
+// How many days a machine or session that is silent stays in sight.
+export const greyDays = (db: Db): number =>
+  Number(db.prepare("SELECT value FROM setting WHERE name = 'greyDays'").get()?.value ?? GREY_DAYS)
+
+export function setGreyDays(db: Db, days: number): void {
+  db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('greyDays', ?)").run(String(days))
+}
+
+// Everybody, with the ways each one can sign in: a password, and the issuers of their accounts.
+export function listPeople(db: Db) {
+  const issuers = db.prepare('SELECT DISTINCT issuer FROM identity WHERE person = ? ORDER BY issuer')
+  return db.prepare('SELECT id, email, name, picture, admin, password, created FROM person ORDER BY created, rowid')
+    .all().map(({ password, admin, created, ...person }) => ({
+      ...person,
+      admin: admin === 1,
+      created: new Date(created as number).toISOString(),
+      ways: [...(password ? ['password'] : []), ...issuers.all(person.id as string).map(row => row.issuer)],
+    }))
+}
+
+const NOT_THERE = 'This person is not there'
+
+function existing(db: Db, id: string): Person {
+  const person = personById(db, id)
+  if (!person) throw new HttpError(404, NOT_THERE)
+  return person
+}
+
+// There is always an admin: the last one stays, and stays an admin.
+function keepAnAdmin(db: Db, person: Person): void {
+  if (person.admin && db.prepare('SELECT count(*) AS n FROM person WHERE admin = 1').get()!.n === 1)
+    throw new HttpError(409, 'This is the last admin. Make somebody else an admin first')
+}
+
+export function setAdmin(db: Db, id: string, admin: boolean): void {
+  tx(db, () => {
+    const person = existing(db, id)
+    if (!admin) keepAnAdmin(db, person)
+    db.prepare('UPDATE person SET admin = ? WHERE id = ?').run(Number(admin), id)
+  })
+}
+
+// What belongs to the person goes with them.
+export function removePerson(db: Db, id: string): void {
+  tx(db, () => {
+    keepAnAdmin(db, existing(db, id))
+    db.prepare('DELETE FROM person WHERE id = ?').run(id)
+  })
+}
+
+// A link invites a new person, or lets one set a new password. It works once, until it is too old.
+const DAY = 24 * 60 * 60 * 1000
+const INVITE_LASTS = 7 * DAY
+const RESET_LASTS = DAY
+
+export type Link =
+  | { kind: 'invite'; email: string; name: string | null; person: null }
+  | { kind: 'reset'; email: string; name: string | null; person: string }
+
+const ONE_PERSON = 'This server is for one person'
+
+const refuseOnePerson = (db: Db): void => {
+  if (!teamOn(db)) throw new HttpError(409, ONE_PERSON)
+}
+
+const refuseKnown = (db: Db, email: string): void => {
+  if (passwordOf(db, email)) throw new HttpError(409, 'There is a person with this address already', 'email')
+}
+
+// Returns the token of the link. An open invitation to the same address is replaced.
+export function createInvitation(db: Db, to: { email: string; name: string | null }, now: number): string {
+  const token = newToken('')
+  tx(db, () => {
+    refuseOnePerson(db)
+    refuseKnown(db, to.email)
+    db.prepare("DELETE FROM invitation WHERE kind = 'invite' AND email = ? AND used IS NULL").run(to.email)
+    db.prepare("INSERT INTO invitation (token, kind, email, name, expires) VALUES (?, 'invite', ?, ?, ?)")
+      .run(hashToken(token), to.email, to.name, now + INVITE_LASTS)
+  })
+  return token
+}
+
+// Returns the token of a link that sets this person's password.
+export function createReset(db: Db, person: string, now: number): string {
+  const token = newToken('')
+  tx(db, () => {
+    existing(db, person)
+    db.prepare("INSERT INTO invitation (token, kind, person, expires) VALUES (?, 'reset', ?, ?)")
+      .run(hashToken(token), person, now + RESET_LASTS)
+  })
+  return token
+}
+
+// The invitations that can still be accepted. The id is the hash of the link's token.
+export function openInvitations(db: Db, now: number) {
+  return db.prepare(`SELECT token AS id, email, name, expires FROM invitation
+    WHERE kind = 'invite' AND used IS NULL AND expires > ? ORDER BY expires, rowid`)
+    .all(now).map(({ expires, ...invitation }) => ({
+      ...invitation, expires: new Date(expires as number).toISOString(),
+    }))
+}
+
+export function removeInvitation(db: Db, id: string): void {
+  const { changes } = db.prepare("DELETE FROM invitation WHERE token = ? AND kind = 'invite'").run(id)
+  if (!changes) throw new HttpError(404, 'This invitation is not there')
+}
+
+// What a link is for. One that is unknown, used or too old is answered alike, so nobody learns which.
+export function openLink(db: Db, token: string, now: number): Link {
+  // A reset has no address and name of its own: they are its person's.
+  const link = db.prepare(`SELECT i.kind, i.person, coalesce(p.email, i.email) AS email,
+    coalesce(p.name, i.name) AS name
+    FROM invitation i LEFT JOIN person p ON p.id = i.person
+    WHERE i.token = ? AND i.used IS NULL AND i.expires > ?`).get(hashToken(token), now) as Link | undefined
+  if (!link) throw new HttpError(410, 'This link does not work any more. Ask for a new one')
+  if (link.kind === 'invite') refuseOnePerson(db)
+  return link
+}
+
+export type By = { password: string } | { issuer: string; subject: string; email: string }
+
+// Makes the person of an invitation, or sets the password of a reset's person and ends their
+// sign-ins. The caller signs the person in. name counts for an invitation only.
+export async function acceptInvitation(
+  db: Db, token: string, by: By, name: string | undefined, now: number,
+): Promise<Person> {
+  // What can be refused is refused first, before the cost of a hash.
+  const check = () => {
+    const link = openLink(db, token, now)
+    if (!('password' in by)) {
+      if (link.kind === 'reset') throw new HttpError(400, 'This link takes a new password')
+      if (normalEmail(by.email) !== link.email) throw new HttpError(403, `This invitation is for ${link.email}`)
+    }
+    // The name the person typed, or else the one the admin gave.
+    if (link.kind === 'invite') return { ...link, name: nameFrom(textOrNull(name ?? null) ?? link.name) }
+    return link
+  }
+  check()
+  const password = 'password' in by ? await hashPassword(by.password) : null
+
+  return tx(db, () => {
+    // Looked at again: the link may have been used or replaced while the password was hashed.
+    const link = check()
+    db.prepare('UPDATE invitation SET used = ? WHERE token = ?').run(now, hashToken(token))
+    if (link.kind === 'reset') {
+      db.prepare('UPDATE person SET password = ? WHERE id = ?').run(password, link.person)
+      db.prepare('DELETE FROM signin WHERE person = ?').run(link.person)
+      return personById(db, link.person)!
+    }
+    refuseKnown(db, link.email)
+    const id = insertPerson(db, { email: link.email, name: link.name, admin: false, password }, now)
+    if (!('password' in by)) {
+      if (db.prepare('SELECT 1 FROM identity WHERE issuer = ? AND subject = ?').get(by.issuer, by.subject))
+        throw new HttpError(409, 'This account belongs to somebody here already')
+      db.prepare('INSERT INTO identity (issuer, subject, person) VALUES (?, ?, ?)').run(by.issuer, by.subject, id)
+    }
+    return personById(db, id)!
+  })
 }
