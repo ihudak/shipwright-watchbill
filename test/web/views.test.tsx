@@ -181,18 +181,20 @@ describe('grid and list', () => {
     expect(textOf(within(region('workstation')).getByRole('group', { name: 'Desktop 2' }))).toContain('free')
   })
 
-  test.each<View>(['grid', 'paper'])('%s: free is said of the screens that the machine uses, and of no other', async (view) => {
+  // The grid shares its columns, so it keeps the place of a screen that a machine does not use.
+  test.each<[View, string[]]>([
+    ['grid', ['empty', 'empty', 'empty', 'full', 'free']], ['paper', ['full', 'free']],
+  ])('%s: free is said of the screens that the machine uses, and of no other', async (view, expected) => {
     server.wall.sessions[0]!.place = { screen: 2, desktop: 1, order: '' } // workstation uses both screens
     server.wall.sessions.push(session('b-two', 'macbook', at(2, 2, ''))) // and so does macbook
     server.wall.machines.push(machine('spare'))
     server.wall.sessions.push(session('s-one', 'spare', at(2, 1, ''))) // this one the second alone
     await show(view)
-    // What stands in each desktop's cell, and whether it has a frame.
+    // What stands in each desktop's cell, and whether it has a frame. Screen 1 has the desktops 1 to 3,
+    // screen 2 the desktops 1 and 2.
     const cells = [...region('spare').querySelectorAll(view === 'grid' ? ':scope > :not(.host)' : '.desks > *')]
-    const free = cells.map(c => /free/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')
-    // Screen 1 has the desktops 1 to 3, screen 2 the desktops 1 and 2.
-    expect(free).toEqual(['empty', 'empty', 'empty', 'full', 'free'])
-    for (const cell of cells.slice(0, 3)) expect(cell.outerHTML).toBe('<div></div>')
+    expect(cells.map(c => /free/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')).toEqual(expected)
+    for (const cell of cells) if (!cell.textContent) expect(cell.outerHTML).toBe('<div></div>')
   })
 
   test('under desktop headings, a machine without places says so too', async () => {
