@@ -1,0 +1,172 @@
+// Who is asking: the sign-in cookie, setup, signing in with a password, and one's own profile.
+import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
+import type { FastifyReply, FastifyRequest } from 'fastify'
+import { randomInt } from 'node:crypto'
+import { Type } from 'typebox'
+import { type Db, tx } from './db.ts'
+import { HttpError } from './errors.ts'
+import {
+  emailFrom, hasAdmin, insertPerson, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
+  textOrNull, updatePerson, VIEWS,
+} from './people.ts'
+import { checkPassword, hashPassword, hashToken, newToken } from './secrets.ts'
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    person: Person | null // who is signed in
+  }
+}
+
+const COOKIE = 'watchbill'
+const DAY = 24 * 60 * 60 * 1000
+const LASTS = 30 * DAY
+
+export function requirePerson(req: FastifyRequest): Person {
+  if (!req.person) throw new HttpError(401, 'Sign in first')
+  return req.person
+}
+
+export function requireAdmin(req: FastifyRequest): Person {
+  const person = requirePerson(req)
+  if (!person.admin) throw new HttpError(403, 'Only an admin may do this')
+  return person
+}
+
+// Returns the token for the cookie. The database holds only its hash.
+export function createSignIn(db: Db, person: string, now: number): string {
+  const token = newToken('')
+  db.prepare('DELETE FROM signin WHERE expires <= ?').run(now)
+  db.prepare('INSERT INTO signin (token, person, expires) VALUES (?, ?, ?)').run(hashToken(token), person, now + LASTS)
+  return token
+}
+
+export function setSignInCookie(reply: FastifyReply, token: string): void {
+  const { PUBLIC_URL } = reply.server.config
+  reply.setCookie(COOKIE, token, {
+    path: '/', httpOnly: true, sameSite: 'lax', secure: PUBLIC_URL.startsWith('https:'), maxAge: LASTS / 1000,
+  })
+}
+
+// Sets req.person from the cookie. A sign-in in use is renewed, at most once a day.
+export async function readSignIn(req: FastifyRequest, reply: FastifyReply): Promise<void> {
+  const token = req.cookies[COOKIE]
+  if (!token) return
+  const { db, now } = req.server
+  const hash = hashToken(token)
+  const at = now()
+  const row = db.prepare('SELECT person, expires FROM signin WHERE token = ? AND expires > ?').get(hash, at)
+  if (!row) return
+  req.person = personById(db, row.person as string)
+  if ((row.expires as number) > at + LASTS - DAY) return
+  db.prepare('UPDATE signin SET expires = ? WHERE token = ?').run(at + LASTS, hash)
+  setSignInCookie(reply, token)
+}
+
+// No 0 and O, 1, I and L, B and 8, S and 5, Z and 2.
+const CODE_CHARACTERS = 'ACDEFGHJKMNPQRTUVWXY34679'
+const newCode = () => Array.from({ length: 8 }, () => CODE_CHARACTERS[randomInt(CODE_CHARACTERS.length)]).join('')
+const bare = (code: string) => code.toUpperCase().replace(/[\s-]/g, '')
+
+// What a password is checked against where there is none, so that the answer takes as long.
+const NO_PASSWORD = `scrypt$${'A'.repeat(22)}$${'A'.repeat(43)}`
+
+const ALREADY_SET_UP = 'This server is set up already. Sign in'
+
+// Few tries, so that neither a password nor the setup code can be guessed.
+const FEW_TRIES = { rateLimit: { max: 10, timeWindow: 60_000 } }
+
+const nameOrNull = Type.Union([Type.String({ maxLength: 200 }), Type.Null()])
+
+export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => void }> = async (app, { log }) => {
+  const { db, config, now } = app
+
+  // A new code at each start, for as long as there is no admin.
+  const code = newCode()
+  if (!hasAdmin(db)) log(`Setup code: ${code.slice(0, 4)}-${code.slice(4)}`)
+
+  const signIn = (reply: FastifyReply, person: string) => {
+    setSignInCookie(reply, createSignIn(db, person, now()))
+    return { ok: true }
+  }
+
+  const me = (person: Person) => ({ ...person, team: teamOn(db) })
+
+  app.get('/api/v1/start', async () => ({
+    setup: !hasAdmin(db), google: !!config.GOOGLE_CLIENT_ID, microsoft: !!config.MICROSOFT_CLIENT_ID,
+  }))
+
+  app.post('/api/v1/setup', {
+    config: FEW_TRIES,
+    schema: {
+      body: Type.Object({
+        code: Type.String({ maxLength: 20 }),
+        name: Type.String({ minLength: 1, maxLength: 200 }),
+        email: Type.String({ maxLength: 254 }),
+        password: Type.String(PASSWORD),
+        team: Type.Boolean(),
+      }, { additionalProperties: false }),
+    },
+  }, async (req, reply) => {
+    if (hasAdmin(db)) throw new HttpError(409, ALREADY_SET_UP)
+    if (bare(req.body.code) !== code)
+      throw new HttpError(403, 'This is not the setup code in the log of the server', 'code')
+    const email = emailFrom(req.body.email)
+    const name = textOrNull(req.body.name)
+    if (!name) throw new HttpError(400, 'The name is missing', 'name')
+    const password = await hashPassword(req.body.password)
+    const id = tx(db, () => {
+      // Looked at again: another setup may have run while the password was hashed.
+      if (hasAdmin(db)) throw new HttpError(409, ALREADY_SET_UP)
+      setTeam(db, req.body.team)
+      return insertPerson(db, { email, name, admin: true, password }, now())
+    })
+    return signIn(reply, id)
+  })
+
+  app.post('/api/v1/signin', {
+    config: FEW_TRIES,
+    schema: {
+      body: Type.Object({
+        email: Type.String({ maxLength: 254 }),
+        password: Type.String({ maxLength: PASSWORD.maxLength }),
+      }, { additionalProperties: false }),
+    },
+  }, async (req, reply) => {
+    const found = passwordOf(db, req.body.email)
+    const right = await checkPassword(req.body.password, found?.password ?? NO_PASSWORD)
+    if (!found || !right) throw new HttpError(401, 'The e-mail address or the password is wrong')
+    return signIn(reply, found.id)
+  })
+
+  app.post('/api/v1/signout', async (req, reply) => {
+    const token = req.cookies[COOKIE]
+    if (token) db.prepare('DELETE FROM signin WHERE token = ?').run(hashToken(token))
+    reply.clearCookie(COOKIE, { path: '/' })
+    return { ok: true }
+  })
+
+  app.get('/api/v1/me', async req => me(requirePerson(req)))
+
+  app.put('/api/v1/me', {
+    schema: {
+      body: Type.Object({
+        name: Type.Optional(nameOrNull),
+        picture: Type.Optional(Type.Union([Type.String({ maxLength: 2000 }), Type.Null()])),
+        gitName: Type.Optional(nameOrNull),
+        view: Type.Optional(Type.Enum(VIEWS)),
+      }, { additionalProperties: false }),
+    },
+  }, async (req) => {
+    const { id } = requirePerson(req)
+    const { name, picture, gitName, view } = req.body
+    if (typeof picture === 'string' && URL.parse(picture)?.protocol !== 'https:')
+      throw new HttpError(400, 'The picture has to be an https address', 'picture')
+    updatePerson(db, id, {
+      name: name === undefined ? undefined : textOrNull(name),
+      picture,
+      gitName: gitName === undefined ? undefined : textOrNull(gitName),
+      view,
+    })
+    return me(personById(db, id)!)
+  })
+}

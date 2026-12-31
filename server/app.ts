@@ -1,0 +1,104 @@
+// The server: what holds for every request, and the routes.
+import cookie from '@fastify/cookie'
+import rateLimit from '@fastify/rate-limit'
+import Fastify, { type FastifyError, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify'
+import type { Config } from './config.ts'
+import type { Db } from './db.ts'
+import { HttpError } from './errors.ts'
+import { readSignIn, signinRoutes } from './signin.ts'
+
+declare module 'fastify' {
+  interface FastifyInstance {
+    db: Db
+    config: Config
+    now: () => number
+  }
+}
+
+const CSP = "default-src 'self'; img-src 'self' https: data:; frame-ancestors 'none'"
+const NOT_VALID = 'The request is not valid'
+
+// How a person calls a field, where its name in the request does not do.
+const FIELDS: Record<string, string> = {
+  code: 'setup code', email: 'e-mail address', gitName: 'Git name', team: 'choice of a team',
+}
+
+// What a route's schema refused, as a sentence about the field.
+function refused({ validation = [] }: FastifyError): HttpError {
+  const first = validation[0]
+  const params = (first?.params ?? {}) as {
+    limit?: number; missingProperty?: string; requiredProperties?: string[]
+    additionalProperty?: string; additionalProperties?: string[]
+  }
+  const unknown = params.additionalProperty ?? params.additionalProperties?.[0]
+  if (unknown !== undefined) return new HttpError(400, `The field ${unknown} is not known`, unknown)
+  const missing = params.missingProperty ?? params.requiredProperties?.[0]
+  const field = missing ?? first?.instancePath.split('/')[1]
+  if (!field) return new HttpError(400, NOT_VALID)
+  const name = FIELDS[field] ?? field
+  const { limit = 0 } = params
+  if (missing !== undefined || (first?.keyword === 'minLength' && limit === 1))
+    return new HttpError(400, `The ${name} is missing`, field)
+  if (first?.keyword === 'minLength')
+    return new HttpError(400, `The ${name} has to have at least ${limit} characters`, field)
+  if (first?.keyword === 'maxLength')
+    return new HttpError(400, `The ${name} can have at most ${limit} characters`, field)
+  return new HttpError(400, `The ${name} is not valid`, field)
+}
+
+// Every error leaves as { error, field? }. What nobody expected goes to the log only.
+function answer(log: (line: string) => void) {
+  return (thrown: FastifyError | HttpError, req: FastifyRequest, reply: FastifyReply) => {
+    let error: HttpError
+    if (thrown instanceof HttpError) error = thrown
+    else if (thrown.validation) error = refused(thrown)
+    else if (thrown.statusCode && thrown.statusCode >= 400 && thrown.statusCode < 500)
+      error = new HttpError(thrown.statusCode, thrown.statusCode === 413 ? 'The request is too large' : NOT_VALID)
+    else {
+      // The route's pattern and not the address asked for, which may hold a token.
+      log(`Error in ${req.method} ${req.routeOptions.url ?? ''}: ${thrown.stack ?? thrown}`)
+      error = new HttpError(500, 'Something went wrong')
+    }
+    return reply.code(error.statusCode).send({ error: error.message, field: error.field })
+  }
+}
+
+// Routes are added with app.register, so that the limits and hooks set here hold for them.
+export function buildApp(o: { db: Db; config: Config; now?: () => number; log?: (line: string) => void }): FastifyInstance {
+  const { db, config, now = Date.now, log = console.log } = o
+  const handle = answer(log)
+  const app = Fastify({
+    // One proxy: the peer is believed about the last address in X-Forwarded-For, the one it added,
+    // and about none that the caller wrote before it. Fastify refuses a plain count of hops.
+    trustProxy: config.TRUST_PROXY ? (_address: string, hop: number) => hop === 0 : false,
+    // Fastify changes a body to make it fit unless told not to.
+    ajv: { customOptions: { coerceTypes: false, removeAdditional: false } },
+    // A broken address is refused before any hook runs.
+    frameworkErrors: (error: FastifyError, req: FastifyRequest, reply: FastifyReply) =>
+      handle(error, req, reply.header('content-security-policy', CSP)),
+  })
+  app.decorate('db', db)
+  app.decorate('config', config)
+  app.decorate('now', now)
+  app.decorateRequest('person', null)
+  app.setErrorHandler(handle)
+  app.setNotFoundHandler((_req, reply) => reply.code(404).send({ error: 'Not found' }))
+
+  const origin = config.PUBLIC_URL
+  app.addHook('onRequest', async (req, reply) => {
+    reply.header('content-security-policy', CSP)
+    // Only a browser sends these two headers, so a request without them is not another site's.
+    if (['GET', 'HEAD', 'OPTIONS'].includes(req.method)) return
+    if ((req.headers.origin ?? origin) !== origin || req.headers['sec-fetch-site'] === 'cross-site')
+      throw new HttpError(403, 'Another site may not do this')
+  })
+
+  app.register(cookie)
+  app.after(() => { app.addHook('onRequest', readSignIn) }) // after the hook that reads cookies
+  app.register(rateLimit, {
+    global: false,
+    errorResponseBuilder: () => new HttpError(429, 'Too many tries. Wait a minute and try again'),
+  })
+  app.register(signinRoutes, { log })
+  return app
+}
