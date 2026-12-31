@@ -85,6 +85,32 @@ export function useAnswer<T>(ask: () => Promise<T>): Answer<T> & { set: (data: T
 // The person who is signed in.
 export const askMe = () => call<Me>('GET', '/me')
 
+// What stands around a page and asks again whenever the page does. So one stream does for both.
+const around = new Set<() => void>()
+
+// The person who is signed in, for the frame. Their role can change at any time. The view stays the one
+// that is open here, also where another tab has chosen another. Where asking again fails, what is known
+// stays, and the page says what is wrong.
+export function useMe(): Answer<Me> & { set: (me: Me) => void } {
+  const { set, ...answer } = useAnswer(askMe)
+  const known = useRef(answer.data)
+  useEffect(() => { known.current = answer.data })
+  useEffect(() => {
+    let last = 0
+    async function again() {
+      const n = ++last
+      const me = await askMe().catch(() => undefined)
+      if (me && known.current && n === last) set({ ...me, view: known.current.view })
+    }
+    around.add(again)
+    return () => {
+      last = 0 // an answer that is still on its way comes too late
+      around.delete(again)
+    }
+  }, [set])
+  return { ...answer, set }
+}
+
 // setup: the server has no admin yet. The others: whether signing in with them is set up.
 export type Start = { setup: boolean; google: boolean; microsoft: boolean }
 export const askStart = () => call<Start>('GET', '/start')
@@ -127,6 +153,7 @@ export function useLive<T>(ask: () => Promise<T>): Known<T> & { reload: () => Pr
       let failed = false
       do {
         again = false
+        for (const other of around) other()
         try {
           const data = await ask()
           failed = false

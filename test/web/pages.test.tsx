@@ -11,7 +11,7 @@ import {
   createInvitation, createReset, greyDays, insertPerson, listPeople, openInvitations, personById, setAdmin, setTeam,
   teamOn, updatePerson,
 } from '../../server/people.ts'
-import { listProjects, resolveProject, setStatus } from '../../server/projects.ts'
+import { changeProject, listProjects, resolveProject, setStatus } from '../../server/projects.ts'
 import { hashPassword } from '../../server/secrets.ts'
 import { createSignIn } from '../../server/signin.ts'
 import { App } from '../../web/App.tsx'
@@ -107,7 +107,7 @@ const described = (input: HTMLElement) => (input.getAttribute('aria-describedby'
 async function asks(name: string, where?: HTMLElement): Promise<HTMLElement> {
   await press(name, where)
   const box = await dialog()
-  expect(document.activeElement).toBe(within(box).getByRole('button', { name: 'Cancel' }))
+  await waitFor(() => expect(document.activeElement).toBe(within(box).getByRole('button', { name: 'Cancel' })))
   return box
 }
 
@@ -328,10 +328,12 @@ describe('a link', () => {
     test('says what went and what stays, before the wall', async () => {
       expect(await reset(false)).toBe(false)
       expect(asksFor('POST /invitations')[0]).not.toContain('revokeKeys')
-      expect(page()).toContain('accounts of Google and Microsoft were removed')
-      expect(page()).toContain('Your API keys still work')
       const main = screen.getByRole('main')
-      expect(within(main).getByRole('link', { name: 'Profile' }).getAttribute('href')).toBe('/profile')
+      expect(main.textContent)
+        .toContain('If you had added Google or Microsoft, add them again in your profile.')
+      expect(page()).not.toContain('were removed')
+      expect(page()).toContain('Your API keys still work')
+      expect(within(main).getByRole('link', { name: 'profile' }).getAttribute('href')).toBe('/profile')
       expect(within(main).getByRole('link', { name: 'Keys' }).getAttribute('href')).toBe('/keys')
       await user.click(within(main).getByRole('link', { name: 'Go to the wall' }))
       await says('Connect your first machine')
@@ -355,11 +357,29 @@ describe('people', () => {
     expect(screen.queryByRole('link', { name: 'People' })).toBeNull()
   })
 
-  test('who stops being an admin while it is open sees nobody any more', async () => {
+  test('who stops being an admin while it is open sees nobody any more, and who becomes one sees it at once', async () => {
     const me = asMarko({ admin: true })
     person('Ana', { admin: true })
     open('/people')
     await says('ana@example.com')
+    setAdmin(db, me, false)
+    await change()
+    await says('There is no such page.')
+    expect(page()).not.toContain('ana@example.com')
+    expect(screen.queryByRole('link', { name: 'People' })).toBeNull()
+    setAdmin(db, me, true)
+    await change()
+    await says('ana@example.com')
+    screen.getByRole('link', { name: 'People' })
+  })
+
+  test('it shows nobody where the frame does not know yet that they are no admin', async () => {
+    const me = asMarko({ admin: true })
+    person('Ana', { admin: true })
+    open('/people')
+    await says('ana@example.com')
+    vi.stubGlobal('fetch', (url: string, init?: RequestInit) =>
+      url.endsWith('/me') ? new Promise(() => {}) : browse(url, init))
     setAdmin(db, me, false)
     await change()
     await says('Only an admin may do this')
@@ -411,6 +431,24 @@ describe('people', () => {
       expect(page()).not.toContain('/invitation/')
     })
 
+    test('a second one to the same address says that the first stops working', async () => {
+      asMarko({ admin: true })
+      open('/people')
+      const box = await region('Invite somebody')
+      const invite = async (email: string) => {
+        const before = box.querySelector('code')?.textContent
+        await user.clear(await field('E-mail address')) // user-event does not notice when a form is reset
+        await user.type(await field('E-mail address'), `${email}{Enter}`)
+        await waitFor(() => expect(box.querySelector('code')?.textContent).not.toBe(before))
+      }
+      await invite('ana@example.com')
+      expect(textOf(box)).not.toContain('earlier link')
+      await invite('zoe@example.com')
+      expect(textOf(box)).not.toContain('earlier link')
+      await invite('Ana@example.com')
+      expect(textOf(box)).toContain('An earlier link stops working.')
+    })
+
     test('an error stands beside its field, and a change elsewhere leaves what is typed', async () => {
       asMarko({ admin: true })
       open('/people')
@@ -451,14 +489,25 @@ describe('people', () => {
     await within(line).findByText(/\/invitation\/[\w-]+$/)
     for (const text of ['The server sends no mail', 'one day', 'shown only now']) expect(textOf(line)).toContain(text)
     await button('Copy the link', line)
+    expect(textOf(line)).not.toContain('earlier link')
+    const first = line.querySelector('code')!.textContent
+    await press('Reset link for Ana', line)
+    await waitFor(() => expect(line.querySelector('code')!.textContent).not.toBe(first))
+    expect(textOf(line)).toContain('An earlier link stops working.')
   })
 
-  test('giving the role is one click, taking it asks first', async () => {
+  test('giving the role asks first, and so does taking it', async () => {
     asMarko({ admin: true })
     const ana = person('Ana')
     open('/people')
-    await press('Make Ana an admin')
+    const giving = await asks('Make Ana an admin')
+    screen.getByRole('dialog', { name: 'Make Ana an admin?' })
+    expect(textOf(giving)).toContain(
+      'Ana can then do everything you can: see every project, invite and remove people, and take the role from you.')
+    expect(personById(db, ana)!.admin).toBe(false)
+    await press('Make admin', giving)
     await waitFor(() => expect(personById(db, ana)!.admin).toBe(true))
+    await closed()
     const box = await asks('Take admin role from Ana')
     expect(textOf(box)).toContain('Ana')
     expect(textOf(box)).toContain('links')
@@ -547,9 +596,29 @@ describe('people', () => {
       await press('Switch to Just me', asking)
       await waitFor(() => expect(teamOn(db)).toBe(false))
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Invite somebody' })).toBeNull())
+      const open_ = await region('Open invitations')
+      expect(textOf(open_)).toContain('They work again if you switch back to a team.')
+      const line = await row('ana@example.com', open_)
+      expect(line.querySelector('.past')!.textContent).toContain('ana@example.com')
+      expect(textOf(line)).not.toContain('works until')
       await press('A team', box)
       await region('Invite somebody')
       expect(teamOn(db)).toBe(true)
+      expect(textOf(open_)).not.toContain('They work again')
+      expect(textOf(await row('ana@example.com', open_))).toContain('works until')
+      expect(open_.querySelector('.past')).toBeNull()
+    })
+
+    test('with Just me an open invitation can still be cancelled', async () => {
+      const me = asMarko({ admin: true })
+      createInvitation(db, { email: 'ana@example.com', name: null }, me, app.now())
+      setTeam(db, false)
+      open('/people')
+      const cancel = await button('Cancel the invitation of ana@example.com')
+      expect(cancel.closest('.past')).toBeNull() // it works, and looks like it
+      await press('Cancel the invitation', await asks('Cancel the invitation of ana@example.com'))
+      await waitFor(() => expect(openInvitations(db, app.now())).toEqual([]))
+      await waitFor(() => expect(screen.queryByRole('region', { name: 'Open invitations' })).toBeNull())
     })
 
     test('the days that silent sessions are kept: fewer ask first', async () => {
@@ -584,6 +653,7 @@ describe('keys', () => {
   test('a new one is shown once, with the command and where to run it', async () => {
     const me = asMarko()
     open('/keys')
+    await says('With a key a machine reports to this server and asks who is on an Epic. It can do nothing else here.')
     await user.type(await field('Name'), 'workstation{Enter}')
     const key = (await screen.findByText(/^wbk_[\w-]{43}$/)).textContent
     expect(page()).toContain(`watchbill connect ${location.origin}`)
@@ -706,7 +776,11 @@ describe('projects', () => {
   // As an admin is told it.
   const orchard = (admin: string) => listProjects(db, admin).find(p => p.id === ORCHARD)!
   const statusOf = (admin: string, who: string) => orchard(admin).people!.find(p => p.id === who)?.status
-  const ACCEPTING = 'Everybody who has not reported this key yet waits until they do, except admins and people an admin let in.'
+  // What the page asked the server to try, and what it then had it do.
+  const tries = () => asked.filter(line => line.includes('?trial=1'))
+  const changes = () => asked.filter(line => /^(PUT|PATCH|DELETE) /.test(line) && !line.includes('?trial=1'))
+  const option = async (name: string, where: HTMLElement) =>
+    textOf((await button(name, where)).closest<HTMLElement>('.option')!)
 
   test('who is no admin sees their projects with their state, and nothing of an admin', async () => {
     const me = asMarko()
@@ -750,7 +824,8 @@ describe('projects', () => {
     await press('Let in Ana', box)
     const named = await region('Orchard')
     expect(statusOf(me, ana)).toBe('member')
-    expect(asksFor('PUT')).toEqual([`PUT /projects/${ORCHARD}/people/${ana} {"status":"member"}`])
+    expect(tries()).toEqual([`PUT /projects/${ORCHARD}/people/${ana}?trial=1 {"status":"member"}`])
+    expect(changes()).toEqual([`PUT /projects/${ORCHARD}/people/${ana} {"status":"member"}`])
     expect(textOf(await row('Ana', named))).toContain('let in by an admin')
     expect(document.activeElement).toBe(screen.getByRole('main')) // its button is gone
   })
@@ -761,7 +836,8 @@ describe('projects', () => {
     report(ana, 'wbp_k', approve)
     open('/projects')
     const box = await asks('Refuse Ana')
-    expect(textOf(box)).toContain('Ana')
+    screen.getByRole('dialog', { name: 'Refuse Ana?' })
+    expect(textOf(box)).toContain('Ana stays out, also when they report it again, until an admin lets them in.')
     await press('Refuse', box)
     await waitFor(() => expect(statusOf(me, ana)).toBe('removed'))
     await closed()
@@ -769,36 +845,118 @@ describe('projects', () => {
     await waitFor(() => expect(statusOf(me, ana)).toBe('member'))
   })
 
-  describe('letting in somebody with another key', () => {
-    async function asked409() {
+  // Asked before it is done, what the page says is what the server then does.
+  describe('letting somebody in', () => {
+    test('with another key: theirs can become the project\'s, and it says who then waits, and for what', async () => {
       const me = asMarko({ admin: true })
       const [ana, zoe] = [person('Ana'), person('Zoe')]
       report(ana, 'wbp_k')
       report(zoe, 'wbp_other')
       open('/projects')
       const box = await asks('Let in Zoe')
-      expect(textOf(box)).toContain("Zoe's key becomes the project's")
-      expect(textOf(box)).toContain(ACCEPTING)
-      expect(statusOf(me, zoe)).toBe('pending')
-      return { me, ana, zoe, box }
-    }
-
-    test('their key can become the project\'s, and says who then waits', async () => {
-      const { me, ana, zoe, box } = await asked409()
+      const accept = await option('Accept their key', box)
+      expect(accept).toContain("Zoe's key becomes the project's. Zoe comes in. "
+        + 'Ana waits from then on, until their machine reports this key.')
+      expect(accept).not.toMatch(/joining|Nobody/)
+      expect(await option("Let in, keep the project's key", box))
+        .toBe("Let in, keep the project's key Zoe comes in. Nobody else comes in or has to wait.")
+      expect([changes(), statusOf(me, zoe)]).toEqual([[], 'pending'])
       await press('Accept their key', box)
       await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
       expect(statusOf(me, ana)).toBe('pending')
       await closed()
     })
 
-    test('or the project keeps its key, and the person is marked', async () => {
-      const { me, ana, zoe, box } = await asked409()
+    test('with another key, where their report says that joining needs an admin: both ways make others wait', async () => {
+      const me = asMarko({ admin: true })
+      const [ana, zoe] = [person('Ana'), person('Zoe')]
+      report(ana, 'wbp_k')
+      report(zoe, 'wbp_other', approve)
+      open('/projects')
+      const box = await asks('Let in Zoe')
+      for (const way of ['Accept their key', "Let in, keep the project's key"]) {
+        const text = await option(way, box)
+        expect(text).toContain('Ana waits from then on, until an admin lets them in.')
+        expect(text).toContain('From then on joining needs an admin.')
+        expect(text).not.toContain('Nobody')
+      }
       await press("Let in, keep the project's key", box)
       await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
-      expect(statusOf(me, ana)).toBe('member')
+      expect(statusOf(me, ana)).toBe('pending')
       await closed()
       expect(textOf(await row('Zoe'))).toContain('Joined with another key')
       expect(textOf(await row('Ana'))).not.toContain('Joined with another key')
+    })
+
+    test('with the right key: it asks first where others have to wait for it', async () => {
+      const me = asMarko({ admin: true })
+      const [ana, zoe] = [person('Ana'), person('Zoe')]
+      for (const who of [ana, zoe]) report(who, 'wbp_k')
+      setStatus(db, ORCHARD, zoe, 'removed', { by: me })
+      report(zoe, 'wbp_k', approve)
+      open('/projects')
+      const box = await asks('Let back in Zoe')
+      screen.getByRole('dialog', { name: 'Let back in Zoe?' })
+      expect(textOf(box)).toContain('Zoe comes in. Ana waits from then on, until an admin lets them in.')
+      expect([changes(), statusOf(me, zoe)]).toEqual([[], 'removed'])
+      await press('Let back in', box)
+      await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
+      expect(statusOf(me, ana)).toBe('pending')
+      await closed()
+    })
+
+    test('and where nobody waits for it now, but whoever comes later will', async () => {
+      const me = asMarko({ admin: true })
+      const zoe = person('Zoe')
+      report(zoe, 'wbp_k')
+      setStatus(db, ORCHARD, zoe, 'removed', { by: me })
+      report(zoe, 'wbp_k', approve)
+      open('/projects')
+      const box = await asks('Let back in Zoe')
+      expect(textOf(box)).toContain('From then on joining needs an admin.')
+      expect(changes()).toEqual([])
+    })
+
+    test('neither way can be taken while it is not known what follows now', async () => {
+      asMarko({ admin: true })
+      const [ana, zoe, bo] = [person('Ana'), person('Zoe'), person('Bo')]
+      report(ana, 'wbp_k')
+      report(zoe, 'wbp_other')
+      open('/projects')
+      const box = await asks('Let in Zoe')
+      const ways = [await button('Accept their key', box), await button("Let in, keep the project's key", box)]
+      let release = () => {}
+      const trial = new Promise<void>((ok) => { release = ok })
+      vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+        if (url.includes('trial')) await trial
+        return browse(url, init)
+      })
+      report(bo, 'wbp_k')
+      await change()
+      for (const way of ways) {
+        await waitFor(() => expect(way.getAttribute('aria-disabled')).toBe('true'))
+        await user.click(way)
+      }
+      release()
+      await waitFor(() => expect(textOf(box)).toContain('Ana and Bo wait from then on'))
+      for (const way of ways) expect(way.getAttribute('aria-disabled')).toBe('false')
+      expect(changes()).toEqual([])
+    })
+
+    test('the question goes once their key fits', async () => {
+      asMarko({ admin: true })
+      const [ana, zoe] = [person('Ana'), person('Zoe')]
+      report(ana, 'wbp_k', approve)
+      report(zoe, 'wbp_other')
+      open('/projects')
+      await asks('Let in Zoe')
+      report(zoe, 'wbp_k')
+      await change()
+      await closed()
+      report(zoe, 'wbp_other')
+      await change()
+      await waitFor(async () => expect(textOf(await row('Zoe'))).toContain('key does not fit'))
+      expect(screen.queryByRole('dialog')).toBeNull()
     })
   })
 
@@ -811,10 +969,65 @@ describe('projects', () => {
     open('/projects')
     expect(textOf(await row('Ana'))).toContain('Joined with another key')
     const box = await asks("Accept Ana's key")
-    expect(textOf(box)).toContain(ACCEPTING)
+    expect(textOf(box)).toContain(
+      "Ana's key becomes the project's. Zoe waits from then on, until their machine reports this key.")
     await press('Accept their key', box)
     await waitFor(() => expect(statusOf(me, zoe)).toBe('pending'))
     expect(orchard(me).people!.find(p => p.id === ana)!.keyMatches).toBe(true)
+  })
+
+  test('a new key, after the approval was switched off, brings the question back', async () => {
+    const me = asMarko({ admin: true })
+    const ana = person('Ana')
+    report(ana, 'wbp_k')
+    changeProject(db, ORCHARD, { approval: null }, me)
+    report(ana, 'wbp_new')
+    open('/projects')
+    const box = await asks("Accept Ana's key")
+    expect(textOf(box)).toContain('The approval is then undecided, and no longer switched off.')
+    expect(textOf(box)).toContain('Nobody else comes in or has to wait.')
+  })
+
+  test('an open question follows what changes elsewhere, and cannot be answered before it does', async () => {
+    const me = asMarko({ admin: true })
+    const [ana, zoe, bo] = [person('Ana'), person('Zoe'), person('Bo')]
+    for (const who of [ana, zoe]) report(who, 'wbp_k')
+    setStatus(db, ORCHARD, ana, 'member', { by: me })
+    report(ana, 'wbp_new')
+    open('/projects')
+    const box = await asks("Accept Ana's key")
+    const accept = await button('Accept their key', box)
+    expect(textOf(box)).toContain('Zoe waits from then on, until their machine reports this key.')
+    expect(accept.getAttribute('aria-disabled')).toBe('false')
+
+    let trial = new Promise<void>(() => {})
+    let release = () => {}
+    const hold = () => { trial = new Promise((ok) => { release = ok }) }
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.includes('trial')) await trial
+      return browse(url, init)
+    })
+    hold()
+    report(bo, 'wbp_k')
+    await change()
+    await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('true'))
+    await user.click(accept)
+    release()
+    await waitFor(() => expect(accept.getAttribute('aria-disabled')).toBe('false'))
+    expect(textOf(box)).toContain('Bo and Zoe wait from then on, until their machine reports this key.')
+    expect(changes()).toEqual([])
+
+    // Without an answer nobody can say what would follow.
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      if (url.includes('trial')) throw new TypeError('Failed to fetch')
+      return browse(url, init)
+    })
+    await change()
+    expect((await within(box).findByRole('alert')).textContent).toBe('The server does not answer')
+    expect(textOf(box)).not.toContain('Bo and Zoe wait')
+    expect(accept.getAttribute('aria-disabled')).toBe('true')
+    await user.click(accept)
+    expect(changes()).toEqual([])
   })
 
   test('somebody who was removed and has another key can only come in with the project keeping its own', async () => {
@@ -825,7 +1038,9 @@ describe('projects', () => {
     setStatus(db, ORCHARD, zoe, 'removed', { by: me })
     open('/projects')
     const box = await asks('Let back in Zoe')
+    await button("Let in, keep the project's key", box)
     expect(within(box).queryByRole('button', { name: 'Accept their key' })).toBeNull()
+    expect(within(box).queryByRole('alert')).toBeNull()
     await press("Let in, keep the project's key", box)
     await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
   })
@@ -843,7 +1058,12 @@ describe('projects', () => {
       .toEqual(['Ana', 'Zoe'])
     expect(textOf(asking)).toContain('Bo and Marko stay in any case')
     expect(within(asking).getAllByRole<HTMLInputElement>('checkbox').some(c => c.checked)).toBe(false)
+    expect(textOf(asking)).toContain('From then on joining needs an admin.')
+    expect(textOf(asking)).toContain('Ana and Zoe wait from then on, until an admin lets them in.')
     await user.click(within(asking).getByRole('checkbox', { name: 'Ana' }))
+    await waitFor(() => expect(textOf(asking)).toContain('Zoe waits from then on, until an admin lets them in.'))
+    expect(textOf(asking)).not.toContain('Ana and Zoe')
+    expect(within(asking).getAllByRole('checkbox')).toHaveLength(2) // so that a tick can be taken back
     await press('Ask for approval', asking)
     await waitFor(() => expect(orchard(me).approval).toBe('admin'))
     expect([statusOf(me, ana), statusOf(me, zoe), statusOf(me, bo)]).toEqual(['member', 'pending', 'member'])
@@ -851,12 +1071,28 @@ describe('projects', () => {
     expect(textOf(box)).toContain('Joining needs an admin')
 
     const off = await asks('Switch the approval off', box)
-    expect(textOf(off)).toContain('Zoe')
+    expect(textOf(off)).toContain('Zoe comes in. From then on joining needs no admin.')
     await press('Switch the approval off', off)
     await waitFor(() => expect(orchard(me).approval).toBe('off'))
     expect(statusOf(me, zoe)).toBe('member')
     await closed()
     expect(textOf(box)).toContain('An admin switched the approval off')
+  })
+
+  test('switching the approval off, and asking for it, where it moves nobody', async () => {
+    const me = asMarko({ admin: true })
+    const zoe = person('Zoe')
+    report(me, 'wbp_k', approve)
+    report(zoe, 'wbp_other')
+    open('/projects')
+    const off = await asks('Switch the approval off')
+    expect(textOf(off)).toContain('Nobody who waits comes in by this.')
+    await press('Switch the approval off', off)
+    await closed()
+    const asking = await asks('Ask for approval')
+    expect(textOf(asking)).toContain('Nobody who is in has to wait.')
+    expect(textOf(asking)).toContain('Marko stays in any case')
+    expect(within(asking).queryByRole('checkbox')).toBeNull()
   })
 
   test('removing and forgetting ask first, with what follows', async () => {
@@ -866,7 +1102,8 @@ describe('projects', () => {
     open('/projects')
     const box = await asks('Remove Ana')
     screen.getByRole('dialog', { name: 'Remove Ana from Orchard?' })
-    expect(textOf(box)).toContain('reporting')
+    expect(textOf(box)).toContain('Ana no longer sees what the others do in it.')
+    expect(textOf(box)).toContain('They do not come back by reporting it: an admin has to let them back in.')
     await press('Remove', box)
     await waitFor(() => expect(statusOf(me, ana)).toBe('removed'))
     await closed()
@@ -879,18 +1116,95 @@ describe('projects', () => {
     await says('No project yet')
   })
 
-  test('somebody who never reported it can be added', async () => {
+  test('forgetting says who is in it no longer, beside what is always so', async () => {
+    const me = asMarko({ admin: true })
+    const [ana, zoe, bo] = [person('Ana'), person('Zoe'), person('Bo', { admin: true })]
+    for (const who of [ana, bo]) report(who, 'wbp_k')
+    report(zoe, 'wbp_other')
+    setStatus(db, ORCHARD, ana, 'member', { by: me })
+    open('/projects')
+    const box = await asks('Forget this project')
+    expect(textOf(box)).toContain('Ana and Bo are no longer in it. Zoe no longer waits.')
+    expect(textOf(box)).toContain('Its sessions are then shown to their owners alone.')
+    expect(textOf(box)).not.toContain('still sees')
+  })
+
+  test('a server admin who is removed still sees it, and the question says so', async () => {
+    const me = asMarko({ admin: true })
+    const bo = person('Bo', { admin: true })
+    report(bo, 'wbp_k')
+    open('/projects')
+    const box = await asks('Remove Bo')
+    expect(textOf(box)).toContain('Bo is an admin of this server and still sees it.')
+    expect(textOf(box)).not.toContain('no longer sees')
+    await press('Remove', box)
+    await waitFor(() => expect(statusOf(me, bo)).toBe('removed'))
+  })
+
+  test('who has reported no key did not join with another one, and there is none to accept', async () => {
     const me = asMarko({ admin: true })
     const [ana, zoe] = [person('Ana'), person('Zoe')]
     report(ana, 'wbp_k')
+    report(zoe)
+    setStatus(db, ORCHARD, zoe, 'member', { by: me })
+    open('/projects')
+    const line = await row('Zoe')
+    expect(textOf(line)).toContain('reported no key')
+    expect(textOf(line)).not.toContain('does not fit')
+    expect(textOf(line)).not.toContain('Joined with another key')
+    expect(within(line).queryByRole('button', { name: "Accept Zoe's key" })).toBeNull()
+  })
+
+  test('somebody who never reported it can be added, once they are chosen', async () => {
+    const me = asMarko({ admin: true })
+    const [ana, zoe, bo] = [person('Ana'), person('Zoe'), person('Bo')]
+    report(ana, 'wbp_k')
     open('/projects')
     const select = await screen.findByLabelText<HTMLSelectElement>('Add a person who does not report it')
-    expect([...select.options].map(o => o.textContent)).toEqual(['Zoe'])
+    const chosen = () => select.selectedOptions[0]!.textContent
+    expect([...select.options].map(o => o.textContent)).toEqual(['Choose a person', 'Zoe', 'Bo'])
+    const add = await button('Add')
+    const refused = async () => {
+      expect(chosen()).toBe('Choose a person')
+      expect(add.getAttribute('aria-disabled')).toBe('true')
+      await user.click(add)
+      expect([...tries(), ...changes()]).toEqual([])
+    }
+    await refused()
+    // Who is chosen and leaves the list is not replaced by the next one.
     await user.selectOptions(select, 'Zoe')
+    expect(add.getAttribute('aria-disabled')).toBe('false')
+    report(zoe, 'wbp_k')
+    await change()
+    await row('Zoe')
+    await refused()
+    await user.selectOptions(select, 'Bo')
     await press('Add')
-    await waitFor(() => expect(statusOf(me, zoe)).toBe('member'))
-    await waitFor(async () => expect(textOf(await row('Zoe'))).toContain('has not reported it'))
-    expect(textOf(await row('Zoe'))).not.toContain('Joined with another key')
+    await waitFor(() => expect(statusOf(me, bo)).toBe('member'))
+    expect(textOf(await row('Bo'))).toContain('has not reported it')
+    expect(textOf(await row('Bo'))).not.toContain('Joined with another key')
+  })
+
+  test('whatever else the server finds is asked about, also what the page would not expect', async () => {
+    asMarko({ admin: true })
+    const [ana, zoe] = [person('Ana'), person('Zoe'), person('Bo')]
+    report(ana, 'wbp_k')
+    open('/projects')
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const answer = await browse(url, init)
+      if (!url.includes('trial')) return answer
+      const found = await answer.json()
+      found.changes.push({ id: ana, name: 'Ana', before: 'member', after: 'pending', stillSees: false })
+      return Response.json(found)
+    })
+    await user.selectOptions(await screen.findByLabelText('Add a person who does not report it'), 'Zoe')
+    const box = await asks('Add')
+    screen.getByRole('dialog', { name: 'Add Zoe?' })
+    expect(textOf(box)).toContain('Zoe comes in. Ana waits from then on, until their machine reports this key.')
+    expect(changes()).toEqual([])
+    report(zoe, 'wbp_k') // who is asked about needs it no more
+    await change()
+    await closed()
   })
 
   test('a change elsewhere shows by itself, and leaves the ticks of an open dialog', async () => {
@@ -970,6 +1284,19 @@ describe('the profile', () => {
     expect(asksFor('DELETE')).toEqual(['DELETE /me/identities/google'])
   })
 
+  test('an account that was added stays in sight where its provider is not set up any more', async () => {
+    await serve(MICROSOFT)
+    const me = asMarko()
+    addAccount(me, 'https://accounts.google.com')
+    addAccount(me, 'https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0')
+    open('/profile')
+    const ways = await region('Ways to sign in')
+    await waitFor(() => expect(textOf(ways)).toContain('Google added, not set up'))
+    expect(textOf(ways)).toMatch(/Microsoft added(?!,)/)
+    await button('Remove Google', ways)
+    expect(within(ways).queryByRole('link', { name: 'Add Google' })).toBeNull()
+  })
+
   test('the only way to sign in stays, and the dialog says why', async () => {
     await serve(GOOGLE)
     addAccount(asMarko(), 'https://accounts.google.com')
@@ -993,6 +1320,41 @@ describe('the profile', () => {
     await screen.findByRole('heading', { name: 'Sign in' })
     expect(location.pathname).toBe('/signin')
     expect(db.prepare('SELECT count(*) AS n FROM signin').get()!.n).toBe(1) // Ana's
+  })
+})
+
+describe('the frame, when something changes', () => {
+  const people = () => screen.queryByRole('link', { name: 'People' })
+
+  test('the link People follows the role at once, and what is being typed stays', async () => {
+    const me = asMarko()
+    person('Ana', { admin: true })
+    open('/keys')
+    const name = await field('Name')
+    await user.type(name, 'half a na')
+    expect(people()).toBeNull()
+    setAdmin(db, me, true)
+    await change()
+    await waitFor(() => expect(people()).not.toBeNull())
+    setAdmin(db, me, false)
+    await change()
+    await waitFor(() => expect(people()).toBeNull())
+    expect(name.isConnected).toBe(true)
+    expect(name.value).toBe('half a na')
+    expect(Stream.all).toHaveLength(1) // a browser has few
+  })
+
+  test('where the server does not say who it is, what is known stays', async () => {
+    asMarko({ admin: true })
+    open('/keys')
+    const name = await field('Name')
+    await user.type(name, 'half a na')
+    down = true
+    await change()
+    await says('The server does not answer')
+    expect(name.isConnected).toBe(true)
+    expect(name.value).toBe('half a na')
+    expect(people()).not.toBeNull()
   })
 })
 

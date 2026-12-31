@@ -6,7 +6,7 @@ import { dateAndTime } from '../model/time.ts'
 import { go } from '../router.tsx'
 import { Face } from '../views/Person.tsx'
 import { listed, many } from '../views/words.ts'
-import { Act, Ask, Form, OnceLink, Trouble, useWork, type Values, Wrong } from './Form.tsx'
+import { Act, Ask, Form, type NewLink, OnceLink, Trouble, useWork, type Values, Wrong } from './Form.tsx'
 import { HowTo, PROVIDERS, wayName } from './ways.tsx'
 
 type Settings = { team: boolean; greyDays: number }
@@ -35,7 +35,7 @@ export function People({ me, set }: { me: Me; set: (me: Me) => void }) {
           {people.map(p => <PersonRow key={p.id} p={p} me={me} set={set} reload={reload} />)}
         </ul>
       </section>
-      {settings.team && <Invite invitations={invitations} reload={reload} />}
+      <Invite team={settings.team} invitations={invitations} reload={reload} />
       <Server settings={settings} reload={reload} />
       <Trouble error={error} />
     </div>
@@ -43,7 +43,7 @@ export function People({ me, set }: { me: Me; set: (me: Me) => void }) {
 }
 
 function PersonRow({ p, me, set, reload }: { p: ListedPerson; me: Me; set: (me: Me) => void } & Reload) {
-  const [link, setLink] = useState<string>()
+  const [made, setMade] = useState<NewLink>()
   const name = p.name ?? p.email
   const own = p.id === me.id
   const setAdmin = async (admin: boolean) => {
@@ -66,7 +66,7 @@ function PersonRow({ p, me, set, reload }: { p: ListedPerson; me: Me; set: (me: 
       </div>
       <div className="acts">
         <Act name={`Reset link for ${name}`}
-          run={async () => setLink((await call<{ link: string }>('POST', `/people/${p.id}/reset`)).link)}>
+          run={async () => setMade(await call<NewLink>('POST', `/people/${p.id}/reset`))}>
           Reset link
         </Act>
         {p.admin ? (
@@ -82,7 +82,15 @@ function PersonRow({ p, me, set, reload }: { p: ListedPerson; me: Me; set: (me: 
           }}>
             Take admin role
           </Act>
-        ) : <Act name={`Make ${name} an admin`} run={() => setAdmin(true)}>Make admin</Act>}
+        ) : (
+          <Act name={`Make ${name} an admin`} run={() => setAdmin(true)} ask={{
+            title: `Make ${name} an admin?`, action: 'Make admin',
+            text: `${name} can then do everything you can: see every project, invite and remove people, and take the `
+              + 'role from you.',
+          }}>
+            Make admin
+          </Act>
+        )}
         <Act name={`Remove ${name}`} run={() => call('DELETE', `/people/${p.id}`).then(reload)} ask={{
           title: `Remove ${name}?`, action: 'Remove',
           text: <>
@@ -97,16 +105,18 @@ function PersonRow({ p, me, set, reload }: { p: ListedPerson; me: Me; set: (me: 
           Remove
         </Act>
       </div>
-      {link && <OnceLink name={`Link that sets a new password for ${name}`} link={link} lasts="one day" />}
+      {made && <OnceLink {...made} name={`Link that sets a new password for ${name}`} lasts="one day" />}
     </li>
   )
 }
 
-function Invite({ invitations, reload }: { invitations: OpenInvitation[] } & Reload) {
-  const [made, setMade] = useState<{ email: string; link: string }>()
+// On a server for one person nobody can be invited. The open invitations stay in sight: they come back
+// to life with the team.
+function Invite({ team, invitations, reload }: { team: boolean; invitations: OpenInvitation[] } & Reload) {
+  const [made, setMade] = useState<NewLink & { email: string }>()
   const send = async ({ email, name }: Values) => {
-    const { link } = await call<{ link: string }>('POST', '/invitations', { email, name })
-    setMade({ email: email!.trim().toLowerCase(), link }) // as the server keeps it
+    const link = await call<NewLink>('POST', '/invitations', { email, name })
+    setMade({ email: email!.trim().toLowerCase(), ...link }) // as the server keeps it
     void reload() // not waited for, so that the fields are free for the next one at once
   }
   const cancel = async ({ id, email }: OpenInvitation) => {
@@ -116,23 +126,28 @@ function Invite({ invitations, reload }: { invitations: OpenInvitation[] } & Rel
   }
   return (
     <>
-      <section className="box" aria-labelledby="invite">
-        <h2 id="invite">Invite somebody</h2>
-        <Form button="Make a link" send={send} fields={[
-          { name: 'email', label: 'E-mail address', type: 'email', autoComplete: 'off' },
-          { name: 'name', label: 'Name, if you like', autoComplete: 'off', hint: 'They can change it.' },
-        ]} />
-        {made && <OnceLink name={`Invitation of ${made.email}`} link={made.link} lasts="7 days" />}
-      </section>
+      {team && (
+        <section className="box" aria-labelledby="invite">
+          <h2 id="invite">Invite somebody</h2>
+          <Form button="Make a link" send={send} fields={[
+            { name: 'email', label: 'E-mail address', type: 'email', autoComplete: 'off' },
+            { name: 'name', label: 'Name, if you like', autoComplete: 'off', hint: 'They can change it.' },
+          ]} />
+          {made && <OnceLink {...made} name={`Invitation of ${made.email}`} lasts="7 days" />}
+        </section>
+      )}
       {invitations.length > 0 && (
         <section className="box" aria-labelledby="open">
           <h2 id="open">Open invitations</h2>
+          {!team && <p className="note">They work again if you switch back to a team.</p>}
           <ul className="rows">
             {invitations.map(i => (
               <li key={i.id}>
                 <div>
-                  <b>{i.email}</b>
-                  <p className="hint">{i.name && `${i.name} · `}works until {dateAndTime(i.expires)}</p>
+                  <b className={team ? undefined : 'past'}>{i.email}</b>
+                  <p className="hint">
+                    {i.name && `${i.name} · `}{team ? 'works until' : 'does not work now · runs out'} {dateAndTime(i.expires)}
+                  </p>
                 </div>
                 <div className="acts">
                   <Act name={`Cancel the invitation of ${i.email}`} run={() => cancel(i)} ask={{

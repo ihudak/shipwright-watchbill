@@ -86,10 +86,7 @@ const Done = ({ revoked }: { revoked: boolean }) => (
   <Once name="Your password is set">
     <h2>Your password is set</h2>
     <p>You are signed in here, and signed out everywhere else.</p>
-    <p>
-      Your accounts of Google and Microsoft were removed. You can add them again in
-      your <Link to="/profile">Profile</Link>.
-    </p>
+    <p>If you had added Google or Microsoft, add them again in your <Link to="/profile">profile</Link>.</p>
     {revoked
       ? <p>Your API keys are revoked. Make a new one for each machine under <Link to="/keys">Keys</Link>.</p>
       : <p>Your API keys still work. You can revoke them under <Link to="/keys">Keys</Link>.</p>}

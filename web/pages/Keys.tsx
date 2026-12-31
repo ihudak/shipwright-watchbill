@@ -26,8 +26,8 @@ export function Keys() {
       <section className="box" aria-labelledby="make">
         <h2 id="make">Make a key</h2>
         <p className="note">
-          With a key a machine reports to this server, and can do nothing else here. Make one for each machine, and one
-          for each group of containers.
+          With a key a machine reports to this server and asks who is on an Epic. It can do nothing else here. Make one
+          for each machine, and one for each group of containers.
         </p>
         <Form button="Make a key" send={make}
           fields={[{ name: 'name', label: 'Name', hint: 'Such as the name of the machine.', autoComplete: 'off' }]} />

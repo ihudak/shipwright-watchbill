@@ -2,7 +2,7 @@
 import { useEffect } from 'react'
 import type { View } from '../server/people.ts'
 import type { ShownState } from '../server/wall.ts'
-import { askMe, askStart, call, type Me, useAnswer } from './api.ts'
+import { askStart, call, type Me, useAnswer, useLive, useMe } from './api.ts'
 import { Invitation } from './pages/Invitation.tsx'
 import { Keys } from './pages/Keys.tsx'
 import { People } from './pages/People.tsx'
@@ -50,7 +50,7 @@ function Alone({ path }: { path: string }) {
 }
 
 function Framed({ path }: { path: string }) {
-  const { data: me, offline, set } = useAnswer(askMe)
+  const { data: me, offline, set } = useMe()
   if (!me) return <main tabIndex={-1}>{offline && <Away />}</main>
 
   function choose(view: View) {
@@ -97,5 +97,12 @@ function Page({ path, me, set }: { path: string; me: Me; set: (me: Me) => void }
   if (path === '/keys') return <Keys />
   if (path === '/projects') return <Projects me={me} />
   if (path === '/profile') return <Profile me={me} set={set} />
+  return <NoPage />
+}
+
+// It listens like the others: the frame follows what a page hears, and this can become a page.
+const nothing = async () => null
+function NoPage() {
+  useLive(nothing)
   return <p>There is no such page.</p>
 }

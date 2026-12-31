@@ -67,7 +67,9 @@ function Ways({ me, reload }: { me: Me; reload: () => Promise<void> }) {
               <div>
                 <b>{name}</b>{' '}
                 {(start || added) && (
-                  <span className="chip">{start?.[provider] === false ? 'not set up' : added ? 'added' : 'not added'}</span>
+                  <span className="chip">
+                    {start?.[provider] === false ? (added ? 'added, not set up' : 'not set up') : added ? 'added' : 'not added'}
+                  </span>
                 )}
                 {start?.[provider] === false && me.admin && <p className="hint"><HowTo provider={provider} name={name} /></p>}
               </div>

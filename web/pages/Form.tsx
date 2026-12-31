@@ -103,10 +103,11 @@ type ActProps = {
   name?: string // where the text alone does not say whom or what it is about
   ask?: { title: string; action: string; text: ReactNode } // for what takes something away
   run: () => Promise<unknown>
+  off?: boolean // there is nothing to do yet
 }
 
 // A button that does something at once, or asks first.
-export function Act({ children, name, ask, run }: ActProps) {
+export function Act({ children, name, ask, run, off = false }: ActProps) {
   const [asked, setAsked] = useState(false)
   const { busy, error, work } = useWork()
   const button = useRef<HTMLButtonElement>(null)
@@ -117,8 +118,12 @@ export function Act({ children, name, ask, run }: ActProps) {
   }, [])
   return (
     <>
-      <button type="button" ref={button} aria-label={name} aria-disabled={busy}
-        onClick={() => ask ? setAsked(true) : void work(run)}>
+      <button type="button" ref={button} aria-label={name} aria-disabled={busy || off}
+        onClick={() => {
+          if (off) return
+          if (ask) setAsked(true)
+          else void work(run)
+        }}>
         {children}
       </button>
       {error && <Wrong>{error.message}</Wrong>}
@@ -127,10 +132,14 @@ export function Act({ children, name, ask, run }: ActProps) {
   )
 }
 
-type AskProps = NonNullable<ActProps['ask']> & { run: () => Promise<unknown>; close: () => void }
+type AskProps = NonNullable<ActProps['ask']> & {
+  run: () => Promise<unknown>
+  close: () => void
+  ready?: boolean // false: what follows is not known yet, or not any more
+}
 
 // Asks before something is taken away: names what goes, and says what follows. text: words, or more.
-export function Ask({ title, action, text, run, close }: AskProps) {
+export function Ask({ title, action, text, run, close, ready = true }: AskProps) {
   const { busy, error, work } = useWork()
   return (
     <Question title={title} close={close}>
@@ -138,11 +147,13 @@ export function Ask({ title, action, text, run, close }: AskProps) {
       {error && <Wrong>{error.message}</Wrong>}
       <div className="answers">
         <Cancel close={close} />
-        <button type="button" className="main" aria-disabled={busy}
-          onClick={() => void work(async () => {
-            await run()
-            close()
-          })}>
+        <button type="button" className="main" aria-disabled={busy || !ready}
+          onClick={() => {
+            if (ready) void work(async () => {
+              await run()
+              close()
+            })
+          }}>
           {action}
         </button>
       </div>
@@ -190,13 +201,17 @@ export function Once({ name, children }: { name: string; children: ReactNode }) 
   return <div className="once" role="group" aria-label={name} tabIndex={-1} ref={box}>{children}</div>
 }
 
+// What the server answers to a wish for a link. replaced: an earlier one worked until now.
+export type NewLink = { link: string; replaced: boolean }
+
 // lasts: how long the link works.
-export const OnceLink = ({ name, link, lasts }: { name: string; link: string; lasts: string }) => (
+export const OnceLink = ({ name, link, replaced, lasts }: NewLink & { name: string; lasts: string }) => (
   <Once key={link} name={name}>
     <p><b>{name}</b></p>
     <Copy text={link} what="the link" />
     <p>
       The server sends no mail: pass the link on yourself. It works once, for {lasts}. It is shown only now.
+      {replaced && ' An earlier link stops working.'}
     </p>
   </Once>
 )

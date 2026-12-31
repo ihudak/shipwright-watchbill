@@ -591,6 +591,39 @@ describe('the frame', () => {
     await screen.findByRole('region', { name: 'Orchard' })
   })
 
+  test('it asks again who this is whenever its page asks, but the view that is open stays', async () => {
+    await show()
+    server.me = { ...server.me, admin: true, view: 'team' } // as chosen in another tab
+    await Stream.last.tell('change')
+    await screen.findByRole('link', { name: 'People' })
+    expect(screen.getByRole('button', { name: 'Grid and list' }).getAttribute('aria-pressed')).toBe('true')
+    // A page that was hidden missed the event.
+    await shown('hidden')
+    server.me = { ...server.me, admin: false }
+    await shown('visible')
+    await waitFor(() => expect(screen.queryByRole('link', { name: 'People' })).toBeNull())
+  })
+
+  test('an answer about who this is that comes late does not undo a newer one', async () => {
+    await show()
+    const real = fetch
+    const late: (() => void)[] = []
+    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+      const answer = await real(url, init)
+      if (url.endsWith('/me')) await new Promise<void>((ok) => { late.push(ok) })
+      return answer
+    })
+    await Stream.last.tell('change')
+    server.me = { ...server.me, admin: true }
+    await Stream.last.tell('change')
+    await waitFor(() => expect(late).toHaveLength(2))
+    await act(async () => { late[1]!() })
+    await screen.findByRole('link', { name: 'People' })
+    await act(async () => { late[0]!() })
+    await pass(0)
+    screen.getByRole('link', { name: 'People' })
+  })
+
   test('five views, and People for admins only', async () => {
     await show()
     expect(within(screen.getByRole('group', { name: 'View' })).getAllByRole('button').map(b => b.textContent))
@@ -792,7 +825,7 @@ describe('staying up to date', () => {
     server.down = true
     await Stream.last.tell('change')
     await screen.findByText(/does not answer/)
-    act(() => { history.replaceState(null, '', '/nothing'); dispatchEvent(new PopStateEvent('popstate')) })
+    act(() => { history.replaceState(null, '', '/signin'); dispatchEvent(new PopStateEvent('popstate')) })
     const n = walls()
     await pass(120_000)
     expect(walls()).toBe(n)
