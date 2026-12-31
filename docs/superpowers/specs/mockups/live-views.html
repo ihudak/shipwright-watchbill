@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Watchbill mockup: live views</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f5f7;color:#191919;line-height:1.5;padding:2rem}@media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#efefef}}.subtitle{color:#666}h2{font-size:1.5rem}h3{font-size:1.1rem}</style></head><body>
+<style>
+  #wb { --good:#0aac23; --warn:#fbb315; --crit:#dc3c3d; --done:#2f7de1; --ink:#191919; --ink2:#666; --line:#dcdce0; --card:#fff; --sunk:#f0f0f3; --quiet:#c2c2c2; font-family: system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink); }
+  @media (prefers-color-scheme: dark) { #wb { --ink:#efefef; --ink2:#9c9c9c; --line:#3a3a3d; --card:#232325; --sunk:#191919; --quiet:#5a5a5e; } }
+  #wb h2 { margin-bottom:.2rem }
+  #wb .bar { display:flex; flex-wrap:wrap; gap:.75rem 1.25rem; align-items:center; margin:1rem 0; }
+  #wb .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card); }
+  #wb .seg button { font:inherit; font-size:.85rem; padding:.45rem .8rem; border:0; border-right:1px solid var(--line); background:none; color:var(--ink); cursor:pointer; }
+  #wb .seg button:last-child { border-right:0 }
+  #wb .seg button[aria-pressed=true] { background:var(--ink); color:var(--card); }
+  #wb .seg button:focus-visible { outline:2px solid var(--done); outline-offset:-2px }
+  #wb .key { display:flex; flex-wrap:wrap; gap:.4rem 1rem; font-size:.8rem; color:var(--ink2) }
+  #wb .st { display:inline-flex; align-items:center; gap:.3rem; white-space:nowrap }
+  #wb .st i { font-style:normal; display:inline-grid; place-items:center; width:1.05rem; height:1.05rem; border-radius:50%; font-size:.68rem; font-weight:700; color:#fff; flex:none }
+  #wb .needs i { background:var(--warn); color:#0b0b0b } #wb .done i { background:var(--done) } #wb .work i { background:var(--good) } #wb .stop i { background:var(--crit) } #wb .gone i { background:var(--quiet) }
+  /* one session */
+  #wb .s { background:var(--card); border:1px solid var(--line); border-top:4px solid var(--good); border-radius:4px; padding:.4rem .5rem; min-width:0; font-size:.76rem; line-height:1.3; display:flex; flex-direction:column; gap:.15rem; overflow:hidden }
+  #wb .s.needs { border-top-color:var(--warn); background:color-mix(in srgb, var(--warn) 24%, var(--card)); border-color:var(--warn) }
+  #wb .s.done { border-top-color:var(--done); background:color-mix(in srgb, var(--done) 10%, var(--card)) }
+  #wb .s.stop { border-top-color:var(--crit); background:color-mix(in srgb, var(--crit) 16%, var(--card)); border-color:var(--crit) }
+  #wb .s.gone { border-top-color:var(--quiet); border-style:dashed; opacity:.65 }
+  #wb .s b { font-size:.8rem; overflow-wrap:anywhere }
+  #wb .s .t { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical }
+  #wb .s .m { color:var(--ink2); font-size:.7rem; margin-top:auto }
+  #wb .slot { font-size:.68rem; color:var(--ink2); font-variant-numeric:tabular-nums }
+  #wb .top { display:flex; flex-wrap:wrap; justify-content:space-between; gap:.05rem .4rem; align-items:center }
+  /* host load */
+  #wb .host { display:flex; flex-direction:column; gap:.35rem; min-width:0 }
+  #wb .host h4 { font-size:.95rem; margin:0 }
+  #wb .verdict { font-size:.75rem; font-weight:600; white-space:normal }
+  #wb .load { display:grid; grid-template-columns:2.6rem 1fr 2.4rem; gap:.4rem; align-items:center; font-size:.72rem; color:var(--ink2) }
+  #wb .load span:last-child { text-align:right; font-variant-numeric:tabular-nums; color:var(--ink) }
+  #wb .track { height:6px; border-radius:3px; background:color-mix(in srgb, var(--c) 22%, var(--card)); overflow:hidden }
+  #wb .track u { display:block; height:100%; background:var(--c); border-radius:0 3px 3px 0 }
+  /* A: matrix */
+  #wb .scroll { overflow-x:auto }
+  #wb .matrix { display:grid; grid-template-columns:12rem repeat(4, minmax(15rem,1fr)); gap:.6rem; min-width:74rem }
+  #wb .matrix .ch { font-size:.75rem; color:var(--ink2); padding-left:.2rem }
+  #wb .desk { background:var(--sunk); border:1px solid var(--line); border-radius:6px; padding:.3rem; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); gap:.3rem; min-height:6.6rem }
+  #wb .desk.empty { place-items:center; color:var(--ink2); font-size:.72rem; border-style:dashed; background:none }
+  /* B: machine cards */
+  #wb .cards2 { display:grid; grid-template-columns:repeat(auto-fit,minmax(34rem,1fr)); gap:1rem }
+  #wb .mach { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:.9rem; border-left:6px solid var(--hc) }
+  #wb .mach .hd { display:grid; grid-template-columns:1fr 15rem; gap:1rem; margin-bottom:.8rem; align-items:start }
+  #wb .mach .desks { display:grid; grid-template-columns:1fr 1fr; gap:.7rem }
+  #wb .mach .desk { min-height:8.5rem }
+  #wb .dl { font-size:.72rem; color:var(--ink2); margin-bottom:.2rem }
+  /* C: queue + map */
+  #wb .qwrap { display:grid; grid-template-columns:minmax(22rem,1.15fr) 1fr; gap:1.2rem }
+  #wb .q { display:flex; flex-direction:column; gap:.45rem }
+  #wb .q .s { display:grid; grid-template-columns:8.5rem 1fr auto; gap:.2rem .8rem; align-items:center; border-top-width:1px; border-left:5px solid var(--good); padding:.55rem .7rem }
+  #wb .q .s.needs { border-left-color:var(--warn) } #wb .q .s.done { border-left-color:var(--done) } #wb .q .s.stop { border-left-color:var(--crit) }
+  #wb .q .where { font-weight:700; font-size:.82rem } #wb .q .where small { display:block; font-weight:400; color:var(--ink2) }
+  #wb .q .s .m { margin:0 }
+  #wb .map { display:flex; flex-direction:column; gap:.8rem }
+  #wb .mini { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:.6rem .7rem; border-left:6px solid var(--hc) }
+  #wb .mini .dz { display:grid; grid-template-columns:repeat(4,1fr); gap:.4rem; margin-top:.5rem }
+  #wb .mini .dd { display:flex; gap:2px; height:2.3rem; border:1px solid var(--line); border-radius:4px; padding:2px; background:var(--sunk) }
+  #wb .mini .dd span { flex:1; border-radius:2px; background:color-mix(in srgb,var(--good) 45%,var(--card)); display:grid; place-items:center; font-size:.72rem; font-weight:700 }
+  #wb .mini .dd .needs { background:var(--warn); color:#0b0b0b } #wb .mini .dd .done { background:color-mix(in srgb,var(--done) 55%,var(--card)) } #wb .mini .dd .stop { background:var(--crit); color:#fff } #wb .mini .dd .gone { background:var(--quiet) }
+  /* projects */
+  #wb .proj { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:.9rem; margin-bottom:1rem }
+  #wb .proj .ph { display:flex; flex-wrap:wrap; gap:.3rem 1rem; align-items:baseline; margin-bottom:.7rem }
+  #wb .proj .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(14.5rem,1fr)); gap:.5rem }
+  #wb .chip { font-size:.7rem; border:1px solid var(--line); border-radius:99px; padding:.05rem .5rem; color:var(--ink2) }
+  #wb .pick { margin-top:1.4rem }
+  @media (max-width:900px) { #wb .qwrap, #wb .mach .hd { grid-template-columns:1fr } #wb .cards2 { grid-template-columns:1fr } }
+  /* default: grid + list */
+  #wb .combo { display:grid; grid-template-columns:minmax(0,1fr) 19rem; gap:1rem }
+  #wb .combo { grid-template-columns:minmax(0,1fr) 16.5rem } #wb .combo .matrix { min-width:62rem; gap:.45rem }
+  #wb .combo .matrix .s { padding:.35rem .4rem } #wb .combo .matrix .s b { white-space:nowrap; font-size:.78rem }
+  #wb .side h4 { margin:0 0 .5rem; font-size:.95rem }
+  #wb .side .q .s { grid-template-columns:1fr; gap:.1rem; padding:.45rem .6rem }
+  #wb .side .q .where small { display:inline; margin-left:.35rem }
+  #wb .s[data-i] { cursor:pointer; text-align:left }
+  #wb .s[data-i]:hover, #wb .s[data-i]:focus-visible { outline:2px solid var(--ink); outline-offset:-1px }
+  /* detail panel */
+  #wb .veil { position:fixed; inset:0; background:rgba(0,0,0,.28); display:none; z-index:20 }
+  #wb .veil.on { display:block }
+  #wb .panel { position:absolute; right:0; top:0; bottom:0; width:min(27rem,94vw); background:var(--card); border-left:1px solid var(--line); padding:1.1rem 1.2rem; overflow:auto }
+  #wb .panel h3 { margin:.3rem 0 .1rem } #wb .panel h5 { margin:1rem 0 .3rem; font-size:.78rem; color:var(--ink2); font-weight:600 }
+  #wb .panel dl { display:grid; grid-template-columns:7.2rem 1fr; gap:.25rem .8rem; margin:0; font-size:.82rem } #wb .panel dt { color:var(--ink2) } #wb .panel dd { margin:0; overflow-wrap:anywhere }
+  #wb .panel .x { float:right; font:inherit; border:1px solid var(--line); background:none; color:var(--ink); border-radius:6px; padding:.2rem .6rem; cursor:pointer }
+  /* people */
+  #wb .who { display:inline-flex; align-items:center; gap:.35rem; font-weight:600; font-size:.78rem }
+  #wb .who em { font-style:normal; width:1.35rem; height:1.35rem; border-radius:50%; display:grid; place-items:center; font-size:.68rem; background:var(--ink); color:var(--card) }
+  #wb .clash { display:flex; gap:.4rem; align-items:center; font-size:.82rem; border:1px solid var(--warn); background:color-mix(in srgb,var(--warn) 18%,var(--card)); border-radius:6px; padding:.4rem .6rem; margin-bottom:.6rem }
+  #wb .note { font-size:.82rem; color:var(--ink2); margin:0 0 .8rem }
+  @media (max-width:1100px) { #wb .combo { grid-template-columns:1fr } }
+</style>
+
+<div id="wb">
+  <h2>Watchbill, all views</h2>
+  <p class="subtitle">Pick a view with the buttons. Click any session for its full status line. All data is made up.</p>
+  <div class="bar">
+    <div class="seg" id="views" role="group" aria-label="View">
+      <button data-v="D">Grid and list (default)</button><button data-v="B">Paper drawing</button><button data-v="C">Who needs me first</button><button data-v="P">By project</button><button data-v="T">On the team server</button>
+    </div>
+    <div class="key" id="key"></div>
+  </div>
+  <div id="stage"></div>
+  <div class="veil" id="veil"><div class="panel" id="panel" role="dialog" aria-label="Session details"></div></div>
+</div>
+
+<script>
+(function () {
+  const ST = { needs:['!','Needs you'], stop:['×','Stopped: limit or error'], done:['✓','Done, waiting for a new command'], work:['▸','Working'], gone:['?','No signal'] };
+  const HOSTS = [
+    { n:'workstation', os:'Linux, 24 cores, 64 GB', cpu:58, mem:71, disk:62, v:'Room for 1 or 2 more', c:'good' },
+    { n:'macbook', os:'macOS, 12 cores, 36 GB', cpu:91, mem:94, disk:81, v:'Overloaded: move something', c:'crit' },
+    { n:'mini', os:'macOS, 10 cores, 24 GB', cpu:74, mem:83, disk:55, v:'Full: add nothing', c:'warn' },
+    { n:'homeserver', os:'Linux, 16 cores, 64 GB', cpu:22, mem:38, disk:84, v:'Room for more, disk filling up', c:'good' } ];
+  // host, desktop, part, state, project, epic/command, summary, since, context %, account
+  const S = [
+    [0,1,1,'needs','Lantern','LAMP-4-05 · design','Asks which of two interfaces to keep','12 min',61,'Personal'],
+    [0,1,2,'work','Lantern','LAMP-6-03 · implement','Writing the tests for group 2','4 min',38,'Personal'],
+    [0,1,3,'work','Lantern','LAMP-6-01 · conformance','Tracing requirement 14 of 22','9 min',44,'Personal'],
+    [0,2,1,'done','No project','','Superpowers brainstorming','31 min',52,'Personal'],
+    [0,2,2,'work','No project','','Dotfiles clean-up','2 min',27,'Personal'],
+    [0,3,1,'work','Orchard','ORCH-010-02 · implement','Onboarding screens, group 3','15 min',70,'Team'],
+    [0,3,2,'needs','Orchard','ORCH-020-01 · specify','Wants permission to run a command','3 min',35,'Team'],
+    [0,3,3,'done','Orchard','ORCH-021-04 · design','Design pushed, pull request open','48 min',66,'Team'],
+    [0,4,1,'gone','No project','','Notes clean-up','2 h',12,'Personal'],
+    [1,1,1,'work','Orchard','ORCH-010-03 · fix','Failing login test','6 min',49,'Team'],
+    [1,1,2,'work','Orchard','ORCH-022-01 · implement','Building the session list','22 min',73,'Team'],
+    [1,1,3,'stop','Orchard','ORCH-020-03 · design','Usage limit until 21:00','37 min',58,'Team'],
+    [1,2,1,'work','Orchard','ORCH-021-01 · scan','Security scan, 3 of 9 parts','18 min',41,'Team'],
+    [1,2,2,'work','Bookstore','BOOK-1-02 · implement','Back-in-stock e-mail','7 min',33,'Enterprise'],
+    [1,3,1,'done','Bookstore','BOOK-1-01 · conformance','Passed, 18 of 18','1 h',47,'Enterprise'],
+    [2,1,1,'work','Bookstore','BOOK-2-01 · epics','Drafting Epic 4 of 7','5 min',29,'Enterprise'],
+    [2,1,2,'needs','Bookstore','BOOK-2 · create-ard','Asks to accept a risk','26 min',55,'Enterprise'],
+    [2,2,1,'work','Lantern','LAMP-3-02 · specify','Reading the parent PRD','1 min',18,'Personal'],
+    [2,2,2,'work','Lantern','LAMP-3-04 · design','Threat review','11 min',63,'Personal'],
+    [2,2,3,'done','Lantern','LAMP-3-01 · implement','All tests pass, pull request open','15 min',71,'Personal'],
+    [2,3,1,'work','No project','','Trying a new terminal theme','3 min',9,'Personal'],
+    [3,1,1,'work','Orchard','ORCH-010-05 · implement','API for reminders','13 min',46,'Team'],
+    [3,1,2,'work','Orchard','ORCH-010-06 · implement','Database migration','8 min',51,'Team'],
+    [3,2,1,'done','No project','','Weekly report script','20 min',22,'Personal'],
+    [3,2,2,'work','Lantern','LAMP-1-01 · specify','Second review round','10 min',57,'Personal']
+  ].map(a => ({ h:a[0], d:a[1], p:a[2], st:a[3], pr:a[4], ep:a[5], tx:a[6], t:a[7], cx:a[8], ac:a[9], who:'You', slot:`S1D${a[1]}P${a[2]}` }));
+  S.forEach((s, i) => s.i = i);
+  const TEAM = [
+    ['Ana','work','Orchard','ORCH-010-01 · conformance','Tracing requirement 6 of 19','5 min'], ['Ana','done','Orchard','ORCH-020-02 · design','Design pushed, pull request open','40 min'],
+    ['Ana','work','Orchard','ORCH-010-03 · design','Comparing two interfaces','2 min'], ['Marko','needs','Orchard','ORCH-022-03 · specify','Waits for an answer','9 min'],
+    ['Marko','work','Bookstore','BOOK-1-03 · implement','Unsubscribe link','12 min'], ['Marko','work','Bookstore','BOOK-1-04 · fix','Wrong date in e-mails','6 min']
+  ].map(a => ({ who:a[0], st:a[1], pr:a[2], ep:a[3], tx:a[4], t:a[5] }));
+  const col = c => `var(--${c})`, lv = x => x >= 90 ? 'crit' : x >= 75 ? 'warn' : 'good';
+  const st = (k, label) => `<span class="st ${k}"><i>${ST[k][0]}</i>${label === false ? '' : (label || ST[k][1])}</span>`;
+  const short = { needs:'Needs you', stop:'Stopped', done:'Done', work:'Working', gone:'No signal' };
+  const load = h => ['cpu','mem','disk'].map(k => `<div class="load" style="--c:${col(lv(h[k]))}"><span>${{cpu:'CPU',mem:'Memory',disk:'Disk'}[k]}</span><div class="track"><u style="width:${h[k]}%"></u></div><span>${h[k]}%</span></div>`).join('');
+  const verdict = h => `<span class="verdict st ${ {good:'work',warn:'needs',crit:'stop'}[h.c] }"><i>${ {good:'+',warn:'–',crit:'!'}[h.c] }</i>${h.v}</span>`;
+  const box = (s, big, where) => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}"><div class="top">${st(s.st, `${short[s.st]} ${s.t.replace(' min','m').replace(' h','h')}`)}<span class="slot">${where ? HOSTS[s.h].n + ' ' : ''}${s.slot}</span></div>${s.ep ? `<b>${s.ep}</b>` : `<b>${s.pr}</b>`}<span class="t">${s.tx}</span>${big ? `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac} · ctx ${s.cx}%</span>` : ''}</div>`;
+  const cell = s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0" title="${ST[s.st][1]}, ${s.t}, ${s.slot}"><div class="top">${st(s.st, s.t.replace(' min','m').replace(' h','h'))}<span class="slot">P${s.p}</span></div><b>${s.ep ? s.ep.split(' · ')[0] : s.pr}</b>${s.ep ? `<span>${s.ep.split(' · ')[1]}</span>` : ''}<span class="t">${s.tx}</span></div>`;
+  const desk = (h, d, big, tight) => { const l = S.filter(s => s.h === h && s.d === d); return l.length ? `<div class="desk">${l.map(s => tight ? cell(s) : box(s, big)).join('')}</div>` : `<div class="desk empty">free</div>`; };
+  const list = (narrow) => { const min = t => t.includes('h') ? parseFloat(t) * 60 : parseFloat(t), o = { needs:0, stop:1, done:2 };
+    return S.filter(s => s.st in o).sort((a, b) => o[a.st] - o[b.st] || min(b.t) - min(a.t)).map(s => `<div class="s ${s.st}" data-i="${s.i}" tabindex="0"><div class="where">${HOSTS[s.h].n}<small>${narrow ? s.slot : `desktop ${s.d}, part ${s.p} (${s.slot})`}</small></div><div><b>${s.ep || s.pr}</b><div class="t">${s.tx}</div>${narrow ? '' : `<span class="m">${s.ep ? s.pr + ' · ' : ''}${s.ac}</span>`}</div>${st(s.st, `${short[s.st]} ${s.t}`)}</div>`).join(''); };
+  const tile = s => `<div class="s ${s.st}"${s.i === undefined ? '' : ` data-i="${s.i}" tabindex="0"`}><div class="top"><span class="who"><em>${s.who[0]}</em>${s.who}</span>${st(s.st, `${short[s.st]} ${s.t.replace(' min','m').replace(' h','h')}`)}</div><b>${s.ep}</b><span class="t">${s.tx}</span></div>`;
+  const V = {
+    D: () => `<div class="combo">${V.A()}<div class="side"><h4>Go here next</h4><div class="q">${list(true)}</div></div></div>`,
+    T: () => `<p class="note">What everybody in the team sees: who, which Epic, which command, and the state. Limits, costs, accounts, machine load, and your other projects stay on your own server.</p>` + ['Orchard','Bookstore'].map(p => { const l = S.concat(TEAM).filter(s => s.pr === p).sort((a, b) => a.who === b.who ? 0 : a.who === 'You' ? -1 : b.who === 'You' ? 1 : a.who < b.who ? -1 : 1); return `<div class="proj"><div class="ph"><h3 style="margin:0">${p}</h3><span class="slot">${l.length} sessions, ${new Set(l.map(s => s.who)).size} people</span></div>${p === 'Orchard' ? `<div class="clash">${st('needs','Two people on ORCH-010-03: you (fix) and Ana (design)')}</div>` : ''}<div class="grid">${l.map(tile).join('')}</div></div>`; }).join(''),
+    A: () => `<div class="scroll"><div class="matrix" style="grid-template-columns:10.5rem ${[1,2,3,4].map(d => `minmax(0,${Math.max(1.1, ...HOSTS.map((h, i) => S.filter(s => s.h === i && s.d === d).length))}fr)`).join(" ")}"><span></span>${[1,2,3,4].map(d => `<span class="ch">Desktop ${d}</span>`).join('')}${HOSTS.map((h, i) => `<div class="host"><h4>${h.n}</h4>${verdict(h)}${load(h)}</div>${[1,2,3,4].map(d => desk(i, d, false, true)).join('')}`).join('')}</div></div>`,
+    B: () => `<div class="cards2">${HOSTS.map((h, i) => `<div class="mach" style="--hc:${col(h.c)}"><div class="hd"><div class="host"><h4>${h.n}</h4><span class="slot">${h.os}</span>${verdict(h)}</div><div>${load(h)}</div></div><div class="desks">${[1,2,3,4].map(d => `<div><div class="dl">Screen 1, desktop ${d}</div>${desk(i, d, true)}</div>`).join('')}</div></div>`).join('')}</div>`,
+    C: () => { return `<div class="qwrap"><div class="q">${list(false)}</div><div class="map">${HOSTS.map((h, i) => `<div class="mini" style="--hc:${col(h.c)}"><div class="top"><h4 style="margin:0;font-size:.9rem">${h.n}</h4>${verdict(h)}</div>${load(h)}<div class="dz">${[1,2,3,4].map(d => `<div class="dd">${S.filter(s => s.h === i && s.d === d).map(s => `<span class="${s.st}" title="${s.slot}: ${s.tx}">${ST[s.st][0]}</span>`).join('')}</div>`).join('')}</div></div>`).join('')}</div></div>`; },
+    P: () => ['Lantern','Orchard','Bookstore','No project'].map(p => { const l = S.filter(s => s.pr === p), n = k => l.filter(s => s.st === k).length; return `<div class="proj"><div class="ph"><h3 style="margin:0">${p}</h3><span class="slot">${l.length} sessions</span>${n('needs') ? st('needs', `${n('needs')} need${n('needs') === 1 ? 's' : ''} you`) : ''}${n('stop') ? st('stop', `${n('stop')} stopped`) : ''}${n('done') ? st('done', `${n('done')} done`) : ''}<span class="chip">reports to: ${p === 'Orchard' || p === 'Bookstore' ? 'team server and yours' : 'yours only'}</span></div><div class="grid">${l.map(s => box(s, false, true)).join('')}</div></div>`; }).join('')
+  };
+  document.getElementById('key').innerHTML = Object.keys(ST).map(k => st(k)).join('');
+  const show = v => { document.getElementById('stage').innerHTML = V[v](); document.querySelectorAll('#views button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === v)); };
+  document.getElementById('views').addEventListener('click', e => { if (e.target.dataset.v) show(e.target.dataset.v); });
+  const veil = document.getElementById('veil'), panel = document.getElementById('panel');
+  const rows = o => `<dl>${Object.entries(o).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+  const bar = (n, x, more) => `<div class="load" style="--c:${col(lv(x))};margin:.25rem 0">${`<span>${n}</span>`}<div class="track"><u style="width:${x}%"></u></div><span>${x}%</span></div>${more ? `<div class="slot" style="margin-left:3rem">${more}</div>` : ''}`;
+  const open = i => { const s = S[i], h = HOSTS[s.h], mac = h.os.startsWith('mac'), cost = (1.7 + i * 1.13).toFixed(2);
+    panel.innerHTML = `<button class="x">Close</button>${st(s.st, `${ST[s.st][1]}, ${s.t}`)}<h3>${s.ep || s.pr}</h3><p style="margin:0;font-size:.9rem">${s.tx}</p>
+    <h5>Where</h5>${rows({ Machine:`${h.n}, ${mac ? 'macOS 15.4 arm64' : 'openSUSE Tumbleweed x86_64'}`, Place:`screen 1, desktop ${s.d}, part ${s.p}`, Container: i % 3 ? 'none' : `${s.pr.toLowerCase().replace(' ','-')}-48213, v0.11.0, restricted, 4 CPU, 8 GB`, Folder:'~/dev/' + s.pr.toLowerCase().replace(' ','-'), 'Added folders': s.ep ? '~/dev/specs' : 'none' })}
+    <h5>Work</h5>${rows({ Project:s.pr, Epic:s.ep ? s.ep.split(' · ')[0] : 'none', Command:s.ep ? '/' + s.ep.split(' · ')[1] : 'none', Branch:s.ep ? s.ep.split(' · ')[1] + '/' + s.ep.split(' · ')[0] : 'main', 'Lines changed':`+${40 + i * 17} -${6 + i * 3}`, 'Not committed':`+${i * 4} -${i}` })}
+    <h5>Claude</h5>${rows({ Account:`${s.who}, ${s.ac}`, Model:'Opus 5.6, effort high, thinking on', Agent:'none', 'Claude Code':'2.1.358', Shipwright:'1.212.1 (2026-12-31)', Running:`${1 + i % 4} h ${(i * 7) % 60} min`, Cost:`$${cost}`, Tokens:`in ${s.cx * 10}k, out ${10 + i}k, window 1M` })}
+    <h5>Context and limits</h5>${bar('Context', s.cx)}${bar('5 h', 42, 'resets in 1 h 56 min')}${bar('7 d', 63, 'resets in 3 days')}
+    <h5>Session</h5>${rows({ Name:`${s.slot} ${s.tx}`, ID:'0f3a77c1-…' + (100 + i) })}`;
+    veil.classList.add('on'); panel.querySelector('.x').focus(); };
+  const shut = () => veil.classList.remove('on');
+  document.getElementById('stage').addEventListener('click', e => { const b = e.target.closest('[data-i]'); if (b) open(+b.dataset.i); });
+  document.getElementById('stage').addEventListener('keydown', e => { const b = e.target.closest('[data-i]'); if (b && e.key === 'Enter') open(+b.dataset.i); });
+  veil.addEventListener('click', e => { if (e.target === veil || e.target.closest('.x')) shut(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') shut(); });
+  show('D');
+})();
+</script>
+</body></html>

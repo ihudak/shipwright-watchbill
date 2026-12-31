@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Watchbill mockup: project state and setup</title>
+<style>*{box-sizing:border-box;margin:0;padding:0}body{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:#f5f5f7;color:#191919;line-height:1.5;padding:2rem}@media (prefers-color-scheme:dark){body{background:#1d1d1f;color:#efefef}}.subtitle{color:#666}h2{font-size:1.5rem}h3{font-size:1.1rem}</style></head><body>
+<style>
+  #ps { --ink:#191919; --ink2:#666; --line:#dcdce0; --card:#fff; --sunk:#f0f0f3; --warn:#fbb315; --good:#0aac23; --act:#257de0;
+    --p1:#84b9f3; --p2:#519ced; --p3:#257de0; --p4:#1b64be; --p5:#0e3d7e; font-family:system-ui,-apple-system,"Segoe UI",sans-serif; color:var(--ink) }
+  @media (prefers-color-scheme: dark) { #ps { --ink:#efefef; --ink2:#9c9c9c; --line:#3a3a3d; --card:#232325; --sunk:#191919; --p1:#1757ac; --p2:#257de0; --p3:#519ced; --p4:#84b9f3; --p5:#cce3fd } }
+  #ps .bar { display:flex; flex-wrap:wrap; gap:.7rem 1.2rem; align-items:center; margin:1rem 0 }
+  #ps .seg { display:inline-flex; border:1px solid var(--line); border-radius:8px; overflow:hidden; background:var(--card) }
+  #ps .seg button { font:inherit; font-size:.85rem; padding:.45rem .8rem; border:0; border-right:1px solid var(--line); background:none; color:var(--ink); cursor:pointer }
+  #ps .seg button:last-child { border-right:0 } #ps .seg button[aria-pressed=true] { background:var(--ink); color:var(--card) }
+  #ps button:focus-visible, #ps summary:focus-visible { outline:2px solid var(--act); outline-offset:2px }
+  #ps .page { display:none } #ps .page.on { display:block }
+  #ps .cols { display:grid; grid-template-columns:20rem minmax(0,1fr); gap:1.2rem; align-items:start }
+  #ps .box { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:.9rem }
+  #ps .q { color:var(--ink2); font-size:.78rem }
+  #ps .prd { display:block; width:100%; text-align:left; font:inherit; color:inherit; background:none; border:1px solid transparent; border-radius:8px; padding:.55rem .6rem; cursor:pointer }
+  #ps .prd[aria-current=true] { border-color:var(--ink); background:var(--sunk) }
+  #ps .prd b { font-size:.86rem } #ps .prd span { display:block; font-size:.78rem }
+  #ps .brd { font-size:.8rem; font-weight:600; margin:.9rem 0 .2rem }
+  #ps .brd:first-child { margin-top:0 }
+  #ps .prog { display:flex; gap:2px; height:8px; margin:.35rem 0 .2rem } #ps .prog i { border-radius:2px; min-width:3px } #ps .prog i.z { background:var(--line) }
+  #ps .big { height:16px }
+  #ps .lg { display:flex; flex-wrap:wrap; gap:.3rem 1rem; font-size:.78rem; margin:.5rem 0 1rem } #ps .lg span { display:inline-flex; gap:.35rem; align-items:center } #ps .lg i { width:.7rem; height:.7rem; border-radius:2px }
+  #ps h4 { font-size:.95rem; margin:1.1rem 0 .4rem }
+  #ps table { width:100%; border-collapse:collapse; font-size:.82rem } #ps th { text-align:left; font-weight:600; color:var(--ink2); font-size:.74rem; padding:.3rem .5rem; border-bottom:1px solid var(--line) }
+  #ps td { padding:.5rem; border-bottom:1px solid var(--line); vertical-align:top } #ps td b { display:block }
+  #ps .steps { display:inline-flex; gap:2px; vertical-align:middle; margin-right:.4rem } #ps .steps i { width:.62rem; height:.62rem; border-radius:2px; background:var(--line) }
+  #ps .who { display:inline-flex; gap:.35rem; align-items:center; white-space:nowrap } #ps .who em { font-style:normal; width:1.3rem; height:1.3rem; border-radius:50%; display:grid; place-items:center; font-size:.66rem; font-weight:700; background:var(--ink); color:var(--card) } #ps .who.no em { background:none; border:1px dashed var(--ink2); color:var(--ink2) }
+  #ps .live { display:inline-flex; gap:.35rem; align-items:center; font-size:.78rem } #ps .live i { width:.55rem; height:.55rem; border-radius:50%; background:var(--good); flex:none } #ps .live.w i { background:var(--warn) }
+  #ps code { font-size:.78rem; background:var(--sunk); border:1px solid var(--line); border-radius:4px; padding:.1rem .35rem; white-space:nowrap }
+  #ps details summary { cursor:pointer; font-size:.82rem; padding:.5rem }
+  #ps .scroll { overflow-x:auto }
+  #ps .steps3 { display:grid; grid-template-columns:repeat(auto-fit,minmax(21rem,1fr)); gap:1rem; align-items:start }
+  #ps .steps3 h3 { font-size:1rem; margin:0 0 .2rem } #ps label { display:block; font-size:.8rem; margin:.65rem 0 .2rem } #ps .in { border:1px solid var(--line); border-radius:6px; padding:.45rem .6rem; font-size:.85rem; background:var(--sunk) }
+  #ps .btn { display:inline-block; margin-top:.9rem; background:var(--ink); color:var(--card); border-radius:6px; padding:.45rem .9rem; font-size:.85rem }
+  #ps .ch { border:1px solid var(--line); border-radius:8px; padding:.6rem .7rem; margin-top:.6rem; font-size:.84rem } #ps .ch.on { border:2px solid var(--ink) } #ps .ch small { display:block; color:var(--ink2) }
+  #ps .row { display:flex; justify-content:space-between; gap:.6rem; align-items:center; padding:.45rem 0; border-bottom:1px solid var(--line); font-size:.83rem }
+  #ps pre { background:var(--sunk); border:1px solid var(--line); border-radius:6px; padding:.6rem; font-size:.78rem; white-space:pre-wrap; overflow-wrap:anywhere; margin:.4rem 0 0 }
+  @media (max-width:950px) { #ps .cols { grid-template-columns:1fr } }
+</style>
+<div id="ps">
+  <h2>Project state and first-time setup</h2>
+  <p class="subtitle">All data is made up. Try the two pages and the Epic filter.</p>
+  <div class="bar"><div class="seg" id="pg" role="group" aria-label="Page"><button data-p="state" aria-pressed="true">Project state</button><button data-p="setup" aria-pressed="false">First-time setup</button></div></div>
+
+  <div class="page on" id="state"><div class="cols">
+    <div class="box" id="tree"></div>
+    <div class="box">
+      <div style="display:flex;flex-wrap:wrap;justify-content:space-between;gap:.6rem;align-items:start"><div><h3 style="margin:0">ORCH-010 Onboarding</h3><span class="q">Orchard · reported 12 min ago from Ana's machine</span></div>
+        <div class="seg" id="flt" role="group" aria-label="Whose Epics"><button data-f="team" aria-pressed="true">Everyone</button><button data-f="You" aria-pressed="false">Mine</button><button data-f="" aria-pressed="false">Nobody's</button><button data-f="Ana" aria-pressed="false">Ana</button><button data-f="Marko" aria-pressed="false">Marko</button></div></div>
+      <div id="sum"></div><div id="lists"></div>
+    </div>
+  </div></div>
+
+  <div class="page" id="setup"><div class="steps3">
+    <div class="box"><h3>1. You become the admin</h3><span class="q">Shown once, on the first visit.</span>
+      <label>Setup code, printed in the server's log</label><div class="in">7KQ2-MX4D</div><label>Name</label><div class="in">Your name</div><label>E-mail</label><div class="in">you@example.com</div><label>Password</label><div class="in">••••••••••••••</div><span class="btn">Create admin</span></div>
+    <div class="box"><h3>2. Alone or with a team?</h3><span class="q">You can switch at any time.</span>
+      <div class="ch">Just me<small>One account, nobody to invite.</small></div><div class="ch on">A team<small>Invite people by e-mail. Name and picture are optional.</small></div>
+      <div class="row" style="margin-top:.6rem"><span>ana@example.com</span><span class="q">joined</span></div><div class="row"><span>marko@example.com</span><span class="q">invited, copy link</span></div>
+      <label>Ways to sign in</label><div class="row"><span>E-mail and password</span><span class="q">on</span></div><div class="row"><span>Google</span><span class="q">on</span></div><div class="row"><span>Microsoft</span><span class="q">not set up, show me how</span></div></div>
+    <div class="box"><h3>3. Connect a machine</h3><span class="q">Once per machine and per container group.</span>
+      <label>Name this key</label><div class="in">workstation</div>
+      <label>Run this in a terminal, not in Claude</label><pre>watchbill connect https://watch.example.com</pre><p class="q" style="margin:.4rem 0 0">It asks for the key without showing it, so the key never lands in a conversation.</p>
+      <label>This server receives</label><div class="ch on">Everything<small>For your own server.</small></div><div class="ch">Only projects that name this server<small>For a team server. No costs, limits, accounts or load.</small></div>
+      <div class="row" style="margin-top:.6rem"><span>workstation</span><span class="q">last report 3 s ago</span></div><div class="row"><span>macbook</span><span class="q">last report 5 s ago, revoke</span></div></div>
+  </div></div>
+</div>
+<script>
+(function () {
+  const L = ['Drafted','Specified','Designed','Built','Done'];
+  const prog = (a, big) => { const t = a.reduce((x, y) => x + y, 0); return `<div class="prog${big ? ' big' : ''}">${t ? a.map((n, i) => n ? `<i style="flex:${n};background:var(--p${i + 1})" title="${L[i]}: ${n}"></i>` : '').reverse().join('') : '<i class="z" style="flex:1"></i>'}</div>`; };
+  const T = [['Lantern'], ['LAMP-4','Shared lists',[0,2,1,0,1]], ['LAMP-6','Offline mode',[1,2,1,1,0]], ['LAMP-3','New look',[7,1,1,0,1]], ['Orchard · BRD ORCH-001'], ['ORCH-010','Onboarding',[14,9,7,6,19]], ['ORCH-020','Content',[0,0,0,0,0]], ['ORCH-021','Seasonal programs',[0,0,0,0,0]], ['Bookstore'], ['BOOK-1','Back-in-stock alerts',[1,1,0,2,1]]];
+  document.getElementById('tree').innerHTML = T.map(r => r.length === 1 ? `<div class="brd">${r[0]}</div>` : (n => `<button class="prd" aria-current="${r[0] === 'ORCH-010'}"><b>${r[0]}</b> <span style="display:inline">${r[1]}</span>${prog(r[2])}<span class="q">${n ? `${r[2][4]} of ${n} done` : 'no Epics yet'}</span></button>`)(r[2].reduce((x, y) => x + y, 0))).join('');
+  // key, title, step 1-5, owner, next, waits for, live
+  const E = { start: [
+      ['ORCH-010-02','Create an account',3,'You','/dev-workflows:implement ORCH-010-02','','You, implement'],
+      ['ORCH-010-03','Sign in again',4,'You','/dev-workflows:conformance ORCH-010-03','','You, fix · Ana, design!'],
+      ['ORCH-010-31','Choose a language',2,'Ana','/dev-workflows:design ORCH-010-31','',''],
+      ['ORCH-010-34','Pick a reminder time',2,'','/dev-workflows:design ORCH-010-34','',''],
+      ['ORCH-010-40','Accessibility settings',1,'','/product-workflows:specify ORCH-010-40','','']],
+    wait: [
+      ['ORCH-010-12','Invite a family member',3,'Marko','/dev-workflows:implement ORCH-010-12','code of ORCH-010-02',''],
+      ['ORCH-010-18','Export my data',2,'','/dev-workflows:design ORCH-010-18','design of ORCH-010-05','']],
+    built: [
+      ['ORCH-010-01','Welcome screens',4,'Ana','/dev-workflows:conformance ORCH-010-01','','Ana, conformance'],
+      ['ORCH-010-07','Terms and consent',4,'Marko','merge pull request 88','','']] };
+  const H = { start:'Can start now', wait:'Waits for another Epic', built:'Built, still needs something' }, M = { start:[11,3,4,2,2], wait:[8,2,1,2,3], built:[3,1,1,1,0] };
+  const who = o => o ? `<span class="who"><em>${o[0]}</em>${o}</span>` : '<span class="who no"><em>–</em>nobody</span>';
+  const live = l => !l ? '<span class="q">nobody</span>' : l.replace('!','').split(' · ').map(x => `<span class="live${l.includes('!') ? ' w' : ''}"><i></i>${x}</span>`).join('<br>') + (l.includes('!') ? '<br><span class="q">two people at once</span>' : '');
+  const draw = f => {
+    const ok = r => f === 'team' || r[3] === f;
+    document.getElementById('sum').innerHTML = f === 'team' ? `${prog([14,9,7,6,19], true)}<div class="lg">${[14,9,7,6,19].map((n, i) => `<span><i style="background:var(--p${i + 1})"></i>${L[i]} ${n}</span>`).reverse().join('')}<span class="q">55 Epics, 12 requirements in no Epic yet</span></div>` : `<p class="q" style="margin:.8rem 0 0">${f === 'You' ? 'Epics whose owner in epic.md is you.' : f ? `Epics that belong to ${f}.` : 'Epics without an owner. Take one with the assign command in Shipwright.'}</p>`;
+    document.getElementById('lists').innerHTML = Object.keys(E).map(k => { const rows = E[k].filter(ok); return rows.length ? `<h4>${H[k]}</h4><div class="scroll"><table><thead><tr><th>Epic</th><th>Where it stands</th><th>Owner</th><th>Working on it now</th><th>${k === 'wait' ? 'Waits for' : 'Next step'}</th></tr></thead><tbody>${rows.map(r => `<tr><td><b>${r[0]}</b>${r[1]}</td><td style="white-space:nowrap"><span class="steps">${[1,2,3,4,5].map(n => `<i${n <= r[2] ? ` style="background:var(--p${n})"` : ''}></i>`).join('')}</span>${L[r[2] - 1]}</td><td>${who(r[3])}</td><td>${live(r[6])}</td><td>${k === 'wait' ? r[5] : r[4][0] === '/' ? `<code>${r[4]}</code>` : r[4]}</td></tr>`).join('')}</tbody></table></div>${f === 'team' ? `<details><summary>Show ${M[k].reduce((a, b) => a + b, 0)} more</summary></details>` : ''}` : ''; }).join('') + (f === 'team' ? '<details><summary>Done: 19 Epics</summary></details>' : '');
+  };
+  const press = (box, b) => box.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  document.getElementById('flt').addEventListener('click', e => { if (e.target.dataset.f !== undefined) { press(e.currentTarget, e.target); draw(e.target.dataset.f); } });
+  document.getElementById('pg').addEventListener('click', e => { const p = e.target.dataset.p; if (p) { press(e.currentTarget, e.target); document.querySelectorAll('#ps .page').forEach(x => x.classList.toggle('on', x.id === p)); } });
+  draw('team');
+})();
+</script>
+</body></html>
