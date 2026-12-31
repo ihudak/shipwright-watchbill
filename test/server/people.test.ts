@@ -160,6 +160,24 @@ describe('an invitation', () => {
     expect(count(app, 'invitation')).toBe(2)
   })
 
+  test('says whether it ends a link that still worked, and so does a reset', async () => {
+    const { app, ana, as, invite, accept, reset } = await team()
+    let now = app.now()
+    const bo = signedIn(app, 'Bo')
+    const more = { invite: '/api/v1/invitations', reset: `/api/v1/people/${bo.id}/reset` }
+    const replaced = async (kind: keyof typeof more) =>
+      (await as('POST', more[kind], kind === 'invite' ? { email: 'Cy@example.com' } : undefined)).json().replaced
+    await invite('di@example.com')
+    await reset(ana.id)
+    for (const kind of ['invite', 'reset'] as const) {
+      expect([await replaced(kind), await replaced(kind)], kind).toEqual([false, true])
+      app.db.prepare('UPDATE invitation SET expires = ?').run(now)
+      expect(await replaced(kind), `${kind}, too old`).toBe(false)
+    }
+    await accept(await reset(bo.id))
+    expect(await replaced('reset')).toBe(false)
+  })
+
   test('can be taken back', async () => {
     const { as, invite, open } = await team()
     const token = await invite()

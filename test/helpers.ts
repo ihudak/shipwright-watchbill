@@ -8,6 +8,11 @@ import { createSignIn } from '../server/signin.ts'
 
 export const memoryDb = (): Db => openDb(':memory:')
 
+// All that the tables hold, to see whether anything of it changed.
+export const everyRow = (db: Db) => Object.fromEntries(
+  db.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all()
+    .map(({ name }) => [name, db.prepare(`SELECT rowid, * FROM ${name} ORDER BY rowid`).all()]))
+
 export function addPerson(db: Db, name = 'Ana'): string {
   const id = randomUUID()
   db.prepare('INSERT INTO person (id, email, name, admin, created) VALUES (?, ?, ?, 0, 0)')

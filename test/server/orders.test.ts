@@ -1,12 +1,13 @@
 // Tries the reports and clicks in every order, and checks after each step that nobody is in a project
 // who must not be. What must never happen is said here a second time, from the steps alone.
 import type { SQLInputValue } from 'node:sqlite'
+import { isDeepStrictEqual } from 'node:util'
 import { expect, test } from 'vitest'
 import { maySeeEach } from '../../server/access.ts'
 import type { Db } from '../../server/db.ts'
 import { HttpError } from '../../server/errors.ts'
 import { setAdmin } from '../../server/people.ts'
-import { changeProject, forgetProject, resolveProject, setStatus } from '../../server/projects.ts'
+import { changeProject, forgetProject, type Outcome, resolveProject, setStatus } from '../../server/projects.ts'
 import { hashToken } from '../../server/secrets.ts'
 import { addPerson, memoryDb } from '../helpers.ts'
 
@@ -53,7 +54,15 @@ function listen(world: World): void {
 
 // One thing that somebody does: to the server, and to the world.
 type Ids = Record<Name, string>
-type Step = { name: string; act: (db: Db, ids: Ids) => void; tell: (world: World) => void }
+type Step = {
+  name: string
+  act: (db: Db, ids: Ids) => void
+  change?: Change // the same, where it is an admin's click on the project, which can be tried first
+  tell: (world: World) => void
+}
+type Change = (db: Db, ids: Ids, trial: boolean) => Outcome
+const click = (name: string, change: Change, tell: Step['tell']): Step =>
+  ({ name, change, act: (db, ids) => { change(db, ids, false) }, tell })
 
 function report(name: Name, key: string, word: boolean): Step {
   return {
@@ -73,24 +82,22 @@ const letIn = (one: Someone, byAnother: boolean) =>
 
 function clicksOn(name: Name, by: Name = 'Admin'): Step[] {
   const who = by === name ? 'themselves' : name
-  return [{
-    name: `${by} accepts the key of ${who}`,
-    act: (db, ids) => changeProject(db, P, { acceptKeyOf: ids[name] }, ids[by]),
-    tell: (world) => {
-      const one = world.people[name]
-      if (world.key !== one.last && world.approval === 'off') world.approval = 'undecided'
-      world.key = one.last
-      letIn(one, by !== name)
-    },
-  }, {
-    name: `${by} lets ${who} in`,
-    act: (db, ids) => setStatus(db, P, ids[name], 'member', { by: ids[by], keepKey: true }),
-    tell: ({ people }) => letIn(people[name], by !== name),
-  }, {
-    name: `${by} removes ${who}`,
-    act: (db, ids) => setStatus(db, P, ids[name], 'removed', { by: ids[by] }),
-    tell: ({ people }) => Object.assign(people[name], { removed: true, letIn: false, had: null }),
-  }]
+  return [
+    click(`${by} accepts the key of ${who}`,
+      (db, ids, trial) => changeProject(db, P, { acceptKeyOf: ids[name] }, ids[by], trial),
+      (world) => {
+        const one = world.people[name]
+        if (world.key !== one.last && world.approval === 'off') world.approval = 'undecided'
+        world.key = one.last
+        letIn(one, by !== name)
+      }),
+    click(`${by} lets ${who} in`,
+      (db, ids, trial) => setStatus(db, P, ids[name], 'member', { by: ids[by], keepKey: true, trial }),
+      ({ people }) => letIn(people[name], by !== name)),
+    click(`${by} removes ${who}`,
+      (db, ids, trial) => setStatus(db, P, ids[name], 'removed', { by: ids[by], trial }),
+      ({ people }) => Object.assign(people[name], { removed: true, letIn: false, had: null })),
+  ]
 }
 
 const role = (admin: boolean): Step => ({
@@ -103,32 +110,28 @@ const STEPS: Step[] = [
   ...WHO.flatMap(name => KEYS.flatMap(key => [false, true].map(word => report(name, key, word)))),
   ...WHO.flatMap(name => clicksOn(name)),
   ...clicksOn('Marko', 'Marko').filter(step => !step.name.includes('removes'))
-    .map(step => ({ ...step, act: (db: Db, ids: Ids) => { mustBeAdmin(db, ids.Marko); step.act(db, ids) } })),
+    .map(({ name, change, tell }) => click(name, (db, ids, trial) => {
+      mustBeAdmin(db, ids.Marko)
+      return change!(db, ids, trial)
+    }, tell)),
   role(true), role(false),
-  {
-    name: 'Admin asks for the approval',
-    act: (db, ids) => changeProject(db, P, { approval: 'admin' }, ids.Admin),
-    tell: (world) => { world.approval = 'admin' },
-  }, {
-    name: 'Admin asks for the approval and names Ana',
-    act: (db, ids) => changeProject(db, P, { approval: 'admin', letIn: [ids.Ana] }, ids.Admin),
-    tell: (world) => { world.approval = 'admin'; world.people.Ana.letIn = true },
-  }, {
-    name: 'Admin switches the approval off',
-    act: (db, ids) => changeProject(db, P, { approval: null }, ids.Admin),
-    tell: (world) => { world.approval = 'off' },
-  }, {
-    name: 'Admin forgets the project',
-    act: db => forgetProject(db, P),
-    tell: (world) => {
-      world.key = null
-      world.approval = 'admin'
-      world.people = everybody((name) => {
-        const { removed, admin } = world.people[name]
-        return { ...NOBODY, there: removed, removed, admin }
-      })
-    },
-  },
+  click('Admin asks for the approval',
+    (db, ids, trial) => changeProject(db, P, { approval: 'admin' }, ids.Admin, trial),
+    (world) => { world.approval = 'admin' }),
+  click('Admin asks for the approval and names Ana',
+    (db, ids, trial) => changeProject(db, P, { approval: 'admin', letIn: [ids.Ana] }, ids.Admin, trial),
+    (world) => { world.approval = 'admin'; world.people.Ana.letIn = true }),
+  click('Admin switches the approval off',
+    (db, ids, trial) => changeProject(db, P, { approval: null }, ids.Admin, trial),
+    (world) => { world.approval = 'off' }),
+  click('Admin forgets the project', (db, _, trial) => forgetProject(db, P, trial), (world) => {
+    world.key = null
+    world.approval = 'admin'
+    world.people = everybody((name) => {
+      const { removed, admin } = world.people[name]
+      return { ...NOBODY, there: removed, removed, admin }
+    })
+  }),
 ]
 
 // The routes see to it that only an admin clicks. Here nobody else does.
@@ -188,9 +191,9 @@ function undoable() {
     db.prepare('UPDATE person SET admin = ? WHERE id = ?').run(state.admin, ids.Marko)
   }
   // Does the step. False where the server refuses it.
-  const does = (step: Step) => {
+  const does = ({ act }: Pick<Step, 'act'>) => {
     try {
-      step.act(db, ids)
+      act(db, ids)
       return true
     } catch (error) {
       if (error instanceof HttpError) return false
@@ -259,6 +262,74 @@ test('in every order of up to four steps, nobody is in who must not be', () => {
   }
   expect(found.slice(0, 10)).toEqual([])
   expect(seen).toBeGreaterThan(10_000) // so there was something to be seen
+}, 60_000)
+
+// What changed between two states, read from the tables and not by the code that answers a trial.
+function difference(before: Standing, after: Standing): Outcome {
+  return {
+    approval: { before: before.approval, after: after.approval },
+    key: before.key === after.key ? 'same' : 'new',
+    changes: [...WHO].sort().flatMap((name) => {
+      const { id, admin, status: was } = before.people[name]
+      const is = after.people[name].status
+      return was === is ? [] : [{ id, name, before: was, after: is, stillSees: is === 'removed' && admin }]
+    }),
+  }
+}
+type Approval = Outcome['approval']['before']
+type Standing = {
+  approval: Approval; key: string | null
+  people: Record<Name, { id: string; admin: boolean; status: Outcome['changes'][number]['before'] }>
+}
+function standing(db: Db, ids: Ids): Standing {
+  const { approval, key_hash } = db.prepare('SELECT approval, key_hash FROM project').get()!
+  const people = db.prepare(`SELECT person.id, person.admin, m.status FROM person
+    LEFT JOIN membership m ON m.person = person.id`).all()
+  return {
+    approval: approval as Approval, key: key_hash as string | null,
+    people: everybody((name) => {
+      const { id, admin, status } = people.find(one => one.id === ids[name])!
+      return { id, admin: admin === 1, status } as Standing['people'][Name]
+    }),
+  }
+}
+
+test('in every order of up to three steps, a trial changes nothing and says exactly what the change then does', () => {
+  const { db, ids, read, write, does } = undoable()
+  const found: string[] = []
+  let compared = 0
+  let layer = [{ state: read(), path: [] as string[] }]
+  const known = new Set<string>()
+  for (let length = 1; length <= 3; length++) {
+    const next: typeof layer = []
+    for (const { state, path } of layer) {
+      write(state)
+      for (const step of STEPS) {
+        db.exec('SAVEPOINT step')
+        const { change } = step
+        let said: Outcome | undefined
+        const before = state.project.length > 0 ? standing(db, ids) : undefined
+        if (change) does({ act: () => { said = change(db, ids, true) } })
+        const same = isDeepStrictEqual(read(), state)
+        const done = does(step)
+        const after = read()
+        if (change) {
+          compared++
+          const right = done ? isDeepStrictEqual(said, difference(before!, standing(db, ids))) : said === undefined
+          if (!same || !right) found.push(`${[...path, step.name].join(', ')}: ${JSON.stringify(said)}`)
+        }
+        const text = sameAs(after, EMPTY)
+        if (done && !known.has(text)) {
+          known.add(text)
+          next.push({ state: after, path: [...path, step.name] })
+        }
+        db.exec('ROLLBACK TO step; RELEASE step')
+      }
+    }
+    layer = next
+  }
+  expect(found.slice(0, 10)).toEqual([])
+  expect(compared).toBeGreaterThan(1000)
 }, 60_000)
 
 // The same orders each time.

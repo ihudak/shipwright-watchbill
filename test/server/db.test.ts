@@ -3,8 +3,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, expect, test } from 'vitest'
-import { type Db, openDb, tx } from '../../server/db.ts'
-import { addPerson, memoryDb } from '../helpers.ts'
+import { type Db, dryRun, openDb, tx } from '../../server/db.ts'
+import { addPerson, everyRow, memoryDb } from '../helpers.ts'
 
 let dir: string
 let file: string
@@ -95,12 +95,35 @@ test('tx rolls back on a throw', () => {
   expect(db.isTransaction).toBe(false)
 })
 
-test('tx refuses async work and keeps nothing of it', () => {
+test.each([['tx', tx], ['dryRun', dryRun]])('%s refuses async work and keeps nothing of it', (name, run) => {
   const db = memoryDb()
-  expect(() => tx(db, async () => {
+  expect(() => run(db, async () => {
     addPerson(db)
     throw new Error('later') // must not surface as an unhandled rejection
-  })).toThrow('tx: the work must not be async')
+  })).toThrow(`${name}: the work must not be async`)
+  expect(count(db, 'person')).toBe(0)
+  expect(db.isTransaction).toBe(false)
+})
+
+test('dryRun returns what the work found, and keeps nothing of it', () => {
+  const db = memoryDb()
+  addPerson(db, 'Ana')
+  const before = everyRow(db)
+  expect(dryRun(db, () => {
+    addPerson(db, 'Marko')
+    db.prepare("UPDATE person SET name = 'Another'").run()
+    return count(db, 'person')
+  })).toBe(2)
+  expect(everyRow(db)).toEqual(before)
+  expect(db.isTransaction).toBe(false)
+})
+
+test('dryRun rolls back on a throw, and throws it on', () => {
+  const db = memoryDb()
+  expect(() => dryRun(db, () => {
+    addPerson(db)
+    throw new Error('stop')
+  })).toThrow('stop')
   expect(count(db, 'person')).toBe(0)
   expect(db.isTransaction).toBe(false)
 })

@@ -86,7 +86,7 @@ const WALL_KEYS = [
 const LIST_KEYS = {
   marko: ['id', 'name', 'status', 'servers'],
   admin: ['id', 'name', 'status', 'servers', 'approval',
-    ...['id', 'name', 'status', 'letIn', 'admin', 'keyMatches', 'saysApproval', 'reportedName'].map(k => `people.${k}`)],
+    ...['id', 'name', 'status', 'letIn', 'admin', 'hasKey', 'keyMatches', 'saysApproval', 'reportedName'].map(k => `people.${k}`)],
 }
 
 // What a member of the project gets to know of Ana's session. Everything else is Ana's alone.
@@ -157,7 +157,7 @@ async function setUp() {
     expect(res.statusCode).toBe(200)
     return res.json()
   }
-  return { people, marked, get, check, crash, later: (ms: number) => { now += ms }, id }
+  return { app, people, marked, get, check, crash, later: (ms: number) => { now += ms }, id }
 }
 
 test('the report of the test has a value in every field of the contract', () => {
@@ -217,6 +217,16 @@ describe('the list of projects', () => {
     const list = await s.get(who, '/api/v1/projects')
     expect(found(list, s.marked)).toEqual(['projects.id', 'projects.name', 'sessions.project'])
     expect(keysOf(list)).toEqual([...LIST_KEYS[who]].sort())
+  })
+
+  test('a trial tells an admin who comes and who goes, and no more', async () => {
+    const s = await setUp()
+    const res = await s.app.inject({
+      method: 'DELETE', url: `/api/v1/projects/${encodeURIComponent(s.id)}?trial=1`, headers: { cookie: s.people.admin.cookie },
+    })
+    expect(found(res.json(), s.marked)).toEqual([])
+    expect(keysOf(res.json())).toEqual(['approval.after', 'approval.before',
+      ...['after', 'before', 'id', 'name', 'stillSees'].map(key => `changes.${key}`), 'key'])
   })
 
   test.each(['pending', 'removed', 'unrelated'] as const)('tells %s nothing', async (who) => {

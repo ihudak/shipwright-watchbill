@@ -1,7 +1,7 @@
 // Who belongs to a project, and what the admins decide about it. Who sees what is in access.ts.
 import { type CheckedProject, isPrivate, type ProjectStatus } from '../contract/report.ts'
 import { mayManage, visibleProjects } from './access.ts'
-import { type Db, tx } from './db.ts'
+import { type Db, dryRun, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { hashToken } from './secrets.ts'
 
@@ -78,13 +78,16 @@ export function dropPrivate(db: Db, person: string): void {
     AND id NOT IN (SELECT project FROM session WHERE person = ? AND project IS NOT NULL)`).run(person, person)
 }
 
+type Approval = 'admin' | 'off' | null
+
 type PersonInProject = {
   id: string
   name: string | null
   status: ProjectStatus
   letIn: boolean // by an admin, by name
   admin: boolean // of the server, and in by that
-  keyMatches: boolean // whether the key they reported last is the project's
+  hasKey: boolean // whether their last report had a key
+  keyMatches: boolean // whether that key is the project's
   saysApproval: boolean // whether their last report says that joining needs the admin
   reportedName: string | null // what this person calls the project
 }
@@ -94,7 +97,7 @@ export type ListedProject = {
   status: ProjectStatus | null // the viewer's own, null for an admin who is not in the project
   servers: string[] // those to which the viewer reports it: nobody else's are ever shown
   // For admins only, and not for private projects.
-  approval?: 'admin' | 'off' | null
+  approval?: Approval
   people?: PersonInProject[]
 }
 
@@ -125,7 +128,7 @@ export function listProjects(db: Db, viewer: string): ListedProject[] {
     if (name === null && !admin) continue // nobody has told them a name for it
     list.push({
       id, name, status: (mine?.status ?? null) as ProjectStatus | null, servers: serversIn(mine?.servers ?? null),
-      ...(admin && { approval: row.approval as 'admin' | 'off' | null, people: peopleIn(id) }),
+      ...(admin && { approval: row.approval as Approval, people: peopleIn(id) }),
     })
   }
   for (const row of db.prepare('SELECT id, name, servers FROM private_project WHERE person = ?').all(viewer))
@@ -138,13 +141,13 @@ const serversIn = (json: unknown): string[] => json === null ? [] : JSON.parse(j
 // Reads who is in a project, or was, or waits. Says of a key only whether it is the project's. The
 // statement is prepared once, for however many projects are asked about.
 function peopleReader(db: Db): (project: string) => PersonInProject[] {
-  const people = db.prepare(`SELECT person.id, person.name, m.status, m.let_in, m.admin, m.key_matches, m.says_approval,
-      m.name AS reported
+  const people = db.prepare(`SELECT person.id, person.name, m.status, m.let_in, m.admin,
+      m.key_hash IS NOT NULL AS has_key, m.key_matches, m.says_approval, m.name AS reported
     FROM membership m JOIN person ON person.id = m.person
     WHERE m.project = ? ORDER BY person.name COLLATE NOCASE, person.id`)
   return project => people.all(project)
-    .map(({ let_in, admin, key_matches, says_approval, reported, ...person }) => ({
-      ...person, letIn: let_in === 1, admin: admin === 1, keyMatches: key_matches === 1,
+    .map(({ let_in, admin, has_key, key_matches, says_approval, reported, ...person }) => ({
+      ...person, letIn: let_in === 1, admin: admin === 1, hasKey: has_key === 1, keyMatches: key_matches === 1,
       saysApproval: says_approval === 1, reportedName: reported,
     }) as PersonInProject)
 }
@@ -153,15 +156,57 @@ const NOT_IN_IT = 'This person is not in this project'
 const REMOVED = 'This person was removed. Let them back in first'
 const OTHER_KEY = 'Their key is not the project\'s. Accept their key, or let them in and keep the project\'s key'
 
+// What an admin's change did, or as a trial would do.
+export type Outcome = {
+  approval: { before: Approval; after: Approval }
+  key: 'same' | 'new' // new also where it is gone
+  changes: {
+    id: string
+    name: string | null
+    before: ProjectStatus | null // null: nothing is known of them in this project
+    after: ProjectStatus | null
+    stillSees: boolean // is out, and sees the work of those who are in all the same
+  }[]
+}
+
 // What an admin does to a project, all of it or nothing. One that is not in their list is not there
-// for them: a private one, and one that was forgotten.
-function byAdmin(db: Db, id: string, work: () => void): void {
-  tx(db, () => {
+// for them: a private one, and one that was forgotten. A trial does the same work, which is taken back
+// once it is known what came of it.
+function byAdmin(db: Db, id: string, trial: boolean, work: () => void): Outcome {
+  const run = trial ? dryRun : tx
+  return run(db, () => {
     if (!db.prepare(`SELECT 1 FROM project p WHERE p.id = ? AND ${REPORTED}`).get(id))
       throw new HttpError(404, 'This project is not there')
+    const before = standingOf(db, id)
     work()
     heedTheWord(db, id)
+    return outcomeOf(db, id, before)
   })
+}
+
+// Everybody on the server, also who has nothing to do with the project, so that two of these fit.
+const standingOf = (db: Db, id: string) => ({
+  ...db.prepare('SELECT approval, key_hash FROM project WHERE id = ?').get(id) as
+    { approval: Approval; key_hash: string | null },
+  people: db.prepare(`SELECT id, name,
+      (SELECT status FROM membership m WHERE m.project = ? AND m.person = person.id) AS status
+    FROM person ORDER BY name COLLATE NOCASE, id`).all(id) as
+    { id: string; name: string | null; status: ProjectStatus | null }[],
+})
+
+function outcomeOf(db: Db, id: string, before: ReturnType<typeof standingOf>): Outcome {
+  const after = standingOf(db, id)
+  // Of a project that is forgotten there is nothing to be seen.
+  const stillSees = (person: string, status: ProjectStatus | null) =>
+    status !== null && status !== 'member' && visibleProjects(db, person).has(id)
+  return {
+    approval: { before: before.approval, after: after.approval },
+    key: before.key_hash === after.key_hash ? 'same' : 'new',
+    changes: after.people.flatMap(({ status, ...person }, i) => {
+      const was = before.people[i]!.status
+      return was === status ? [] : [{ ...person, before: was, after: status, stillSees: stillSees(person.id, status) }]
+    }),
+  }
 }
 
 // An admin who lets themselves in gets nothing by it: their role lets them in, and only as long as
@@ -173,9 +218,10 @@ function letIn(db: Db, id: string, person: string, by: string): void {
 // Lets a person in or back in, or removes them. Who never reported the project can be added, too. Only
 // who is in it or waits can be removed. With keepKey it does not matter that their key is another.
 export function setStatus(
-  db: Db, id: string, person: string, status: 'member' | 'removed', { by, keepKey = false }: { by: string; keepKey?: boolean },
-): void {
-  byAdmin(db, id, () => {
+  db: Db, id: string, person: string, status: 'member' | 'removed',
+  { by, keepKey = false, trial = false }: { by: string; keepKey?: boolean; trial?: boolean },
+): Outcome {
+  return byAdmin(db, id, trial, () => {
     if (!db.prepare('SELECT 1 FROM person WHERE id = ?').get(person)) throw new HttpError(404, 'This person is not there')
     const row = rowOf(db, id, person)
     if (status === 'removed') {
@@ -196,9 +242,9 @@ export type ProjectChanges = {
   letIn?: string[] // who stays in when it does
 }
 
-export function changeProject(db: Db, id: string, changes: ProjectChanges, by: string): void {
+export function changeProject(db: Db, id: string, changes: ProjectChanges, by: string, trial = false): Outcome {
   const { acceptKeyOf, approval, letIn: people } = changes
-  byAdmin(db, id, () => {
+  return byAdmin(db, id, trial, () => {
     if (people && approval !== 'admin') throw new HttpError(400, 'letIn goes only with approval: admin', 'letIn')
     if (acceptKeyOf !== undefined) acceptKey(db, id, acceptKeyOf, by)
     if (approval !== undefined) db.prepare('UPDATE project SET approval = ? WHERE id = ?').run(approval ?? 'off', id)
@@ -231,8 +277,8 @@ function acceptKey(db: Db, id: string, person: string, by: string): void {
 // Forgets all of the project but its id and who was removed. Its sessions are then of no project, so
 // only their owners see them. It has no key and joining needs an admin, so that nobody who was kept
 // out can come in by reporting it first.
-export function forgetProject(db: Db, id: string): void {
-  byAdmin(db, id, () => {
+export function forgetProject(db: Db, id: string, trial = false): Outcome {
+  return byAdmin(db, id, trial, () => {
     db.prepare('UPDATE session SET project = NULL WHERE project = ?').run(id)
     db.prepare('DELETE FROM member WHERE project = ? AND NOT removed').run(id)
     db.prepare(`UPDATE member SET key_hash = NULL, proved = NULL, says_approval = 0, name = NULL, named = NULL,

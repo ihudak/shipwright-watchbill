@@ -3,8 +3,8 @@ import { Type } from 'typebox'
 import { adminsOf, hearingOfPerson } from '../access.ts'
 import { tx } from '../db.ts'
 import {
-  acceptInvitation, createInvitation, createReset, emailFrom, greyDays, linkFor, listPeople, openInvitations,
-  openLink, PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
+  acceptInvitation, createInvitation, createReset, emailFrom, greyDays, hasOpenReset, linkFor, listPeople,
+  openInvitations, openLink, PASSWORD, removeInvitation, removePerson, setAdmin, setGreyDays, setTeam, teamOn, textOrNull,
 } from '../people.ts'
 import { adminOnly, createSignIn, FEW_TRIES, nameOrNull, requireAdmin, setSignInCookie } from '../signin.ts'
 
@@ -20,6 +20,7 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
 
   app.get('/api/v1/people', adminOnly, async () => ({ people: listPeople(db), invitations: openInvitations(db, now()) }))
 
+  // replaced, here and of a reset: an earlier link worked until now.
   app.post('/api/v1/invitations', {
     ...adminOnly,
     schema: {
@@ -30,7 +31,8 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     },
   }, async (req) => {
     const to = { email: emailFrom(req.body.email), name: textOrNull(req.body.name ?? null) }
-    return { link: linkFor(config, createInvitation(db, to, requireAdmin(req).id, now())) }
+    const replaced = openInvitations(db, now()).some(i => i.email === to.email)
+    return { link: linkFor(config, createInvitation(db, to, requireAdmin(req).id, now())), replaced }
   })
 
   app.delete<{ Params: { id: string } }>('/api/v1/invitations/:id', adminOnly, async (req) => {
@@ -38,8 +40,11 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     return { ok: true }
   })
 
-  app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', adminOnly, async req =>
-    ({ link: linkFor(config, createReset(db, req.params.id, requireAdmin(req).id, now())) }))
+  app.post<{ Params: { id: string } }>('/api/v1/people/:id/reset', adminOnly, async (req) => {
+    const { id } = req.params
+    const replaced = hasOpenReset(db, id, now())
+    return { link: linkFor(config, createReset(db, id, requireAdmin(req).id, now())), replaced }
+  })
 
   app.patch('/api/v1/people/:id', {
     ...adminOnly,

@@ -169,15 +169,21 @@ export function openDb(file: string): Db {
 
 // Runs the work in one transaction: all of it is kept, or none. It does not nest, and async work
 // is refused, since what it writes after its first wait would be outside the transaction.
-export function tx<T>(db: Db, work: () => T): T {
+export const tx = <T>(db: Db, work: () => T): T => run('tx', 'COMMIT', db, work)
+
+// Runs the work in one transaction like tx, and takes all of it back. For work that says what it found:
+// so what would be is found out by the code that does it.
+export const dryRun = <T>(db: Db, work: () => T): T => run('dryRun', 'ROLLBACK', db, work)
+
+function run<T>(name: string, end: 'COMMIT' | 'ROLLBACK', db: Db, work: () => T): T {
   db.exec('BEGIN IMMEDIATE')
   try {
     const result = work()
     if (result instanceof Promise) {
       result.catch(() => {}) // the error below is the one to report
-      throw new Error('tx: the work must not be async')
+      throw new Error(`${name}: the work must not be async`)
     }
-    db.exec('COMMIT')
+    db.exec(end)
     return result
   } catch (error) {
     // SQLite ends the transaction by itself after some errors.

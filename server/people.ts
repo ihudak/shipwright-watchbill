@@ -205,6 +205,11 @@ export function createReset(db: Db, person: string, creator: string | null, now:
   return token
 }
 
+// Whether there is a link that still sets this person's password.
+export const hasOpenReset = (db: Db, person: string, now: number): boolean =>
+  db.prepare("SELECT 1 FROM invitation WHERE kind = 'reset' AND person = ? AND used IS NULL AND expires > ?")
+    .get(person, now) !== undefined
+
 export type OpenInvitation = { id: string; email: string; name: string | null; expires: string }
 
 // The invitations that can still be accepted. The id is the hash of the link's token.
