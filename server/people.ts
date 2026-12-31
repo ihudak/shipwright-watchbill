@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type { Config } from './config.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { endMembershipsByRole } from './projects.ts'
+import { heedNewAdmin } from './projects.ts'
 import { hashPassword, hashToken, newToken } from './secrets.ts'
 
 export const VIEWS = ['grid', 'paper', 'needs-me', 'project', 'team'] as const
@@ -139,11 +139,9 @@ export function setAdmin(db: Db, id: string, admin: boolean): void {
   tx(db, () => {
     const person = existing(db, id)
     if (!admin) keepAnAdmin(db, person)
-    if (person.admin && !admin) {
-      endLinksOf(db, id)
-      endMembershipsByRole(db, id)
-    }
+    if (person.admin && !admin) endLinksOf(db, id)
     db.prepare('UPDATE person SET admin = ? WHERE id = ?').run(Number(admin), id)
+    if (admin) heedNewAdmin(db, id)
   })
 }
 

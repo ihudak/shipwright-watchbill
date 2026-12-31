@@ -24,10 +24,14 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
     ...managersOnly,
     schema: {
       params: Type.Object({ id: Type.String(), person: Type.String() }),
-      body: Type.Object({ status: Type.Enum(['member', 'removed']) }, { additionalProperties: false }),
+      body: Type.Object({
+        status: Type.Enum(['member', 'removed']),
+        keepKey: Type.Optional(Type.Boolean()),
+      }, { additionalProperties: false }),
     },
   }, async (req) => {
-    setStatus(db, req.params.id, req.params.person, req.body.status)
+    const { status, keepKey } = req.body
+    setStatus(db, req.params.id, req.params.person, status, { by: requirePerson(req).id, keepKey })
     return ok
   })
 
@@ -36,12 +40,13 @@ export const projectRoutes: FastifyPluginAsyncTypebox = async (app) => {
     schema: {
       params: Type.Object({ id: Type.String() }),
       body: Type.Object({
-        approval: Type.Optional(Type.Union([Type.Literal('admin'), Type.Null()])),
         acceptKeyOf: Type.Optional(Type.String()),
+        approval: Type.Optional(Type.Union([Type.Literal('admin'), Type.Null()])),
+        letIn: Type.Optional(Type.Array(Type.String())),
       }, { additionalProperties: false }),
     },
   }, async (req) => {
-    changeProject(db, req.params.id, req.body)
+    changeProject(db, req.params.id, req.body, requirePerson(req).id)
     return ok
   })
 

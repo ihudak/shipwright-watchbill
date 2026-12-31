@@ -60,25 +60,40 @@ const UPGRADES = [
 
   CREATE TABLE project (
     id TEXT NOT NULL PRIMARY KEY CHECK (id NOT GLOB 'addr:*'), -- those are in private_project
-    name TEXT,                -- as a member reported it, none while no member has
     key_hash TEXT,            -- none: then no key is the right one
-    -- Whether joining needs an admin. None: nobody has said so yet. off: an admin decided that it does not.
+    -- Whether joining needs an admin. None: undecided. off: an admin decided that it does not.
     approval TEXT CHECK (approval IN ('admin', 'off')),
     created INTEGER NOT NULL
   ) STRICT;
 
+  -- What is known of a person and a project. Whether they are in it is not among it: see membership.
   CREATE TABLE member (
     project TEXT NOT NULL REFERENCES project ON DELETE CASCADE,
     person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
-    status TEXT NOT NULL CHECK (status IN ('member', 'pending', 'removed')),
+    removed INTEGER NOT NULL DEFAULT 0, -- 1: by an admin
+    let_in INTEGER NOT NULL DEFAULT 0, -- 1: by an admin other than this person
     key_hash TEXT,            -- of the key this person reported last
-    name TEXT,                -- of the project, as this person reported it
-    servers TEXT,
-    let_in INTEGER NOT NULL DEFAULT 0, -- 1: an admin let this person in, by name
+    proved TEXT,              -- the project's key that they last showed to have, as a hash
     says_approval INTEGER NOT NULL DEFAULT 0, -- 1: their last report said that joining needs the admin
+    name TEXT,                -- of the project, as this person reported it
+    named INTEGER,            -- the higher, the later they reported it, within the project
+    servers TEXT,
     PRIMARY KEY (project, person)
   ) STRICT;
   CREATE INDEX member_person ON member (person);
+
+  -- Who is in a project. It is worked out from the facts each time and stored nowhere, so that no
+  -- order of reports and clicks leaves somebody in.
+  CREATE VIEW membership AS
+    SELECT m.project, m.person, person.admin, m.let_in, m.key_hash, m.says_approval, m.name, m.named, m.servers,
+      coalesce(m.key_hash = p.key_hash, 0) AS key_matches,
+      CASE
+        WHEN m.removed THEN 'removed'
+        WHEN m.let_in OR person.admin THEN 'member'
+        WHEN p.approval IS NOT 'admin' AND m.proved = p.key_hash THEN 'member'
+        ELSE 'pending'
+      END AS status
+    FROM member m JOIN project p ON p.id = m.project JOIN person ON person.id = m.person;
 
   -- A project without project.yml. Its id stands for an address, which two people can have in
   -- common. So each person has a row of their own, and nothing here is shared.
