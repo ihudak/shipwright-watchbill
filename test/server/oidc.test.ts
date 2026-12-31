@@ -2,7 +2,7 @@ import { once } from 'node:events'
 import { generateKeyPairSync, randomBytes } from 'node:crypto'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
-import Provider from 'oidc-provider'
+import Provider, { interactionPolicy } from 'oidc-provider'
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { createInvitation, createReset, insertPerson, setTeam } from '../../server/people.ts'
 import { OIDC_ERRORS, providerIssuer } from '../../server/oidc.ts'
@@ -46,6 +46,9 @@ async function standIn(name: Name): Promise<StandIn> {
   const issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
   const it: StandIn = { issuer, claims: { sub: 'nobody' }, down: false, server }
   const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 })
+  // Google and Microsoft know the prompt that lets a person pick an account; here it has to be added.
+  const policy = interactionPolicy.base()
+  policy.add(new interactionPolicy.Prompt({ name: 'select_account', requestable: true }))
   const provider = new Provider(issuer, {
     // Each stand-in keeps its own.
     adapter: class extends Store { constructor(kind: string) { super(`${name} ${kind}`) } },
@@ -53,14 +56,14 @@ async function standIn(name: Name): Promise<StandIn> {
       client_id: `${name}-id`, client_secret: `${name}-secret`, token_endpoint_auth_method: 'client_secret_post',
       redirect_uris: [`${PUBLIC}/api/v1/oidc/${name}/callback`],
     }],
-    claims: { openid: ['sub'], email: ['email', 'email_verified'], profile: ['name', 'picture'] },
+    claims: { openid: ['sub'], email: ['email', 'email_verified'], profile: ['name', 'picture', 'preferred_username'] },
     conformIdTokenClaims: false, // Google and Microsoft put these claims into the id token
     findAccount: (_ctx, sub) => ({ accountId: sub, claims: async () => ({ ...it.claims, sub }) }),
     jwks: { keys: [privateKey.export({ format: 'jwk' })] },
     cookies: { keys: [randomBytes(32).toString('hex')] },
     pkce: { required: () => true },
     features: { devInteractions: { enabled: false } },
-    interactions: { url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
+    interactions: { policy, url: (_ctx, interaction) => `/interaction/${interaction.uid}` },
     ttl: { AccessToken: 60, Grant: 60, IdToken: 60, Interaction: 60, Session: 60 },
     async loadExistingGrant(ctx) {
       const grant = new ctx.oidc.provider.Grant({
@@ -75,7 +78,9 @@ async function standIn(name: Name): Promise<StandIn> {
   server.on('request', (req, res) => {
     if (it.down) return void res.writeHead(503).end()
     if (req.url!.startsWith('/interaction/'))
-      return void provider.interactionFinished(req, res, { login: { accountId: String(it.claims.sub) } })
+      return void provider.interactionFinished(req, res, {
+        login: { accountId: String(it.claims.sub) }, select_account: {},
+      })
     void handle(req, res)
   })
   return it
@@ -176,6 +181,7 @@ describe('the way to the provider', () => {
       expect(Object.fromEntries(url.searchParams)).toMatchObject({
         client_id: `${name}-id`, redirect_uri: `${PUBLIC}/api/v1/oidc/${name}/callback`,
         response_type: 'code', scope: 'openid email profile', code_challenge_method: 'S256',
+        prompt: 'select_account',
         state: expect.stringMatching(/.{20}/), nonce: expect.stringMatching(/.{20}/),
         code_challenge: expect.stringMatching(/.{43}/),
       })
@@ -272,7 +278,9 @@ describe('accepting an invitation with an account', () => {
     ['google', { email_verified: undefined }], // Google always sends it, so it has to be there
     ['google', { email: undefined }],
     ['microsoft', { email_verified: false }],
-    ['microsoft', { email: undefined }],
+    ['microsoft', { email: undefined }], // and no preferred_username either
+    ['microsoft', { email: undefined, preferred_username: 'marko' }], // which is no address
+    ['google', { email: undefined, preferred_username: 'marko@example.com' }],
   ] as const)('%s with %o gave no confirmed address', async (name, claims) => {
     const { app, invite, count } = await team()
     const standing = name === 'google' ? google : microsoft
@@ -280,6 +288,30 @@ describe('accepting an invitation with an account', () => {
     const token = invite()
     expect((await round(app, name, `?invitation=${token}`)).to).toBe(`/invitation/${token}?error=${name}_unconfirmed`)
     expect([count('person'), count('identity')]).toEqual([1, 0])
+  })
+
+  test('a Microsoft account without an address is compared by its user name', async () => {
+    const { app, db, invite, me } = await team()
+    microsoft.claims = { sub: 'm-marko', name: 'Marko', preferred_username: 'Marko@Example.com' }
+    const { to, signIn } = await round(app, 'microsoft', `?invitation=${invite()}`)
+    expect(to).toBe('/')
+    expect(await me(signIn!)).toMatchObject({ email: 'marko@example.com', ways: [microsoft.issuer] })
+    expect(db.prepare('SELECT subject FROM identity').get()!.subject).toBe('m-marko')
+  })
+
+  test('a Microsoft user name that is another address is refused', async () => {
+    const { app, invite, count } = await team()
+    microsoft.claims = { sub: 'm-marko', name: 'Marko', preferred_username: 'bo@example.com' }
+    const token = invite()
+    expect((await round(app, 'microsoft', `?invitation=${token}`)).to).toBe(`/invitation/${token}?error=email`)
+    expect([count('person'), count('identity')]).toEqual([1, 0])
+  })
+
+  test('the user name does not count where Microsoft gives an address', async () => {
+    const { app, invite } = await team()
+    microsoft.claims = { sub: 'm-marko', name: 'Marko', email: 'bo@example.com', preferred_username: 'marko@example.com' }
+    const token = invite()
+    expect((await round(app, 'microsoft', `?invitation=${token}`)).to).toBe(`/invitation/${token}?error=email`)
   })
 
   test('a link that does not work, one for a password, and a server for one person', async () => {

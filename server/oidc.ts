@@ -6,7 +6,7 @@ import type { Config } from './config.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import type { OidcError } from './oidc-errors.ts'
-import { acceptInvitation, openLink, type Person, teamOn, textOrNull, updatePerson, waysOf } from './people.ts'
+import { acceptInvitation, emailFrom, openLink, type Person, teamOn, textOrNull, updatePerson, waysOf } from './people.ts'
 import { pictureFrom } from './signin.ts'
 
 export { OIDC_ERRORS, type OidcError } from './oidc-errors.ts'
@@ -132,6 +132,7 @@ export function createOidc(o: { config: Config; standIns?: StandIns; log: (line:
       nonce: flow.nonce,
       code_challenge: await client.calculatePKCECodeChallenge(flow.verifier),
       code_challenge_method: 'S256',
+      prompt: 'select_account', // so that one who picked the wrong account can pick another
     })
     return { url: url.href, cookie: seal(flow) }
   }
@@ -167,9 +168,23 @@ export function personOfAccount(db: Db, claims: Claims): string | undefined {
     ?.person as string | undefined
 }
 
-// The address of the account, where the provider vouches for it.
+// Whether this is written as an address is.
+function isAddress(value: string): boolean {
+  try {
+    return !!emailFrom(value)
+  } catch (error) {
+    if (error instanceof HttpError) return false
+    throw error
+  }
+}
+
+// The address to compare the invitation's with. It is not stored, and nobody is found by it.
 function confirmedAddress(provider: Provider, claims: Claims): string {
-  const { email, email_verified: verified } = claims
+  let { email } = claims
+  const { email_verified: verified, preferred_username: username } = claims
+  // Microsoft's work accounts often have no email. Their user name is mostly an address.
+  if (provider === 'microsoft' && email === undefined && typeof username === 'string' && isAddress(username))
+    email = username
   // Google always says whether it has confirmed the address. Microsoft does not say: there the secret
   // link of the invitation is the proof, and comparing the address only guards against picking the
   // wrong account.
