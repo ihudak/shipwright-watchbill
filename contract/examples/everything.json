@@ -1,0 +1,189 @@
+{
+  "v": 1,
+  "reporter": {
+    "id": "workstation-host",
+    "seq": 41,
+    "version": "0.1.0",
+    "scope": "everything"
+  },
+  "gitName": "Ana",
+  "machine": {
+    "name": "workstation",
+    "os": "openSUSE Tumbleweed",
+    "arch": "x86_64",
+    "cores": 24,
+    "memoryBytes": 68719476736,
+    "load": {
+      "cpu": 58,
+      "memory": 71,
+      "disk": 62,
+      "seenFrom": "host",
+      "sessionsMemoryBytes": 12884901888
+    },
+    "container": {
+      "name": "lantern-48213",
+      "version": "0.11.0",
+      "mode": "restricted",
+      "cpus": 4,
+      "memoryBytes": 8589934592
+    }
+  },
+  "projects": [
+    {
+      "id": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "name": "Orchard",
+      "key": "wbp_example-orchard",
+      "address": "https://git.example.com/team/orchard-specs.git",
+      "servers": [
+        "https://watch.example.com",
+        "https://home.example.com"
+      ]
+    },
+    {
+      "id": "addr:7f3155e8886c05b27167a61e33472fccb040e631211eeef0543b49ea6dabde26",
+      "name": "Lantern",
+      "address": "https://git.example.com/ana/lantern-specs.git",
+      "servers": [
+        "https://home.example.com"
+      ]
+    },
+    {
+      "id": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "name": "Bookstore",
+      "key": "wbp_example-bookstore",
+      "approval": "admin",
+      "was": "addr:d219764ec00c432919b96abef928474adb9bbd7e510e4a89e2c3eecc3b07765f"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000001",
+      "kind": "interactive",
+      "state": "needs-you",
+      "reason": "Asks which of two interfaces to keep",
+      "since": "2026-12-31T09:48:00Z",
+      "startedAt": "2026-12-31T07:30:00Z",
+      "summary": "Asks which of two interfaces to keep",
+      "project": "addr:7f3155e8886c05b27167a61e33472fccb040e631211eeef0543b49ea6dabde26",
+      "epic": {
+        "key": "LAMP-4-05",
+        "title": "Export of reading lists"
+      },
+      "command": {
+        "name": "design",
+        "works": true,
+        "startedAt": "2026-12-31T09:20:00Z"
+      },
+      "place": {
+        "screen": 1,
+        "desktop": 1,
+        "order": "P1"
+      },
+      "details": {
+        "folder": "/home/ana/dev/lantern",
+        "addedFolders": [
+          "/home/ana/dev/specs"
+        ],
+        "branch": "design/LAMP-4-05",
+        "worktree": "lantern-lamp-4-05",
+        "linesAdded": 57,
+        "linesRemoved": 9,
+        "uncommittedAdded": 4,
+        "uncommittedRemoved": 1,
+        "contextPercent": 61,
+        "contextWindow": 1000000,
+        "tokensIn": 610000,
+        "tokensOut": 11000,
+        "costUsd": 4.2,
+        "model": "Opus 5.6",
+        "effort": "high",
+        "thinking": true,
+        "agent": "design-reviewer",
+        "account": "Ana",
+        "plan": "Personal",
+        "limits": [
+          {
+            "name": "5 h",
+            "percent": 42,
+            "resetsAt": "2026-12-31T12:00:00Z"
+          },
+          {
+            "name": "7 d",
+            "percent": 63,
+            "note": "resets in 3 days"
+          }
+        ],
+        "claudeVersion": "2.1.358",
+        "shipwrightVersion": "1.212.1",
+        "name": "S1D1P1 Asks which of two interfaces to keep",
+        "runningMs": 9000000
+      }
+    },
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000002",
+      "kind": "interactive",
+      "state": "working",
+      "since": "2026-12-31T09:54:00Z",
+      "startedAt": "2026-12-31T08:05:00Z",
+      "summary": "Onboarding screens, group 3",
+      "project": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "epic": {
+        "key": "ORCH-010-02"
+      },
+      "command": {
+        "name": "implement",
+        "works": true,
+        "startedAt": "2026-12-31T09:10:00Z"
+      },
+      "place": {
+        "screen": 1,
+        "desktop": 3,
+        "order": "P1"
+      },
+      "details": {
+        "folder": "/home/ana/dev/orchard",
+        "contextPercent": 70
+      }
+    },
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000003",
+      "kind": "background",
+      "state": "done",
+      "since": "2026-12-31T09:12:00Z",
+      "startedAt": "2026-12-31T06:45:00Z",
+      "summary": "Passed, 18 of 18",
+      "project": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "epic": {
+        "key": "BOOK-1-01",
+        "title": "Back-in-stock e-mail"
+      },
+      "command": {
+        "name": "conformance",
+        "works": true,
+        "startedAt": "2026-12-31T08:00:00Z",
+        "endedAt": "2026-12-31T09:12:00Z"
+      }
+    },
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000004",
+      "kind": "interactive",
+      "state": "stopped",
+      "reason": "Usage limit until 21:00",
+      "since": "2026-12-31T09:23:00Z",
+      "startedAt": "2026-12-31T09:00:00Z",
+      "summary": "notes"
+    }
+  ],
+  "ended": [
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000005",
+      "how": "closed",
+      "at": "2026-12-31T09:55:00Z"
+    },
+    {
+      "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000006",
+      "how": "crashed",
+      "at": "2026-12-31T09:57:00Z"
+    }
+  ]
+}

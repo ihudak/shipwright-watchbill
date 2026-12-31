@@ -1,0 +1,634 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Watchbill report",
+  "$ref": "#/$defs/Report",
+  "$defs": {
+    "Report": {
+      "type": "object",
+      "required": [
+        "v",
+        "reporter",
+        "projects",
+        "sessions",
+        "ended"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "reporter": {
+          "type": "object",
+          "required": [
+            "id",
+            "seq",
+            "version",
+            "scope"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "seq": {
+              "type": "integer"
+            },
+            "version": {
+              "type": "string"
+            },
+            "scope": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "const": "everything"
+                },
+                {
+                  "type": "string",
+                  "const": "work"
+                }
+              ]
+            },
+            "bye": {
+              "type": "boolean",
+              "const": true
+            }
+          },
+          "additionalProperties": false
+        },
+        "gitName": {
+          "type": "string"
+        },
+        "machine": {
+          "type": "object",
+          "required": [
+            "name",
+            "os",
+            "arch",
+            "cores",
+            "memoryBytes"
+          ],
+          "properties": {
+            "name": {
+              "type": "string"
+            },
+            "os": {
+              "type": "string"
+            },
+            "arch": {
+              "type": "string"
+            },
+            "cores": {
+              "type": "integer"
+            },
+            "memoryBytes": {
+              "type": "number"
+            },
+            "load": {
+              "type": "object",
+              "required": [
+                "cpu",
+                "memory",
+                "disk",
+                "seenFrom"
+              ],
+              "properties": {
+                "cpu": {
+                  "type": "number"
+                },
+                "memory": {
+                  "type": "number"
+                },
+                "disk": {
+                  "type": "number"
+                },
+                "seenFrom": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "const": "host"
+                    },
+                    {
+                      "type": "string",
+                      "const": "vm"
+                    }
+                  ]
+                },
+                "sessionsMemoryBytes": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false
+            },
+            "container": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "version": {
+                  "type": "string"
+                },
+                "mode": {
+                  "type": "string"
+                },
+                "cpus": {
+                  "type": "number"
+                },
+                "memoryBytes": {
+                  "type": "number"
+                }
+              },
+              "additionalProperties": false
+            }
+          },
+          "additionalProperties": false
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "name"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "key": {
+                "type": "string"
+              },
+              "approval": {
+                "type": "string",
+                "const": "admin"
+              },
+              "was": {
+                "type": "string"
+              },
+              "address": {
+                "type": "string"
+              },
+              "servers": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "sessions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "kind",
+              "state",
+              "since",
+              "startedAt",
+              "summary"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "interactive"
+                  },
+                  {
+                    "type": "string",
+                    "const": "background"
+                  }
+                ]
+              },
+              "state": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "working"
+                  },
+                  {
+                    "type": "string",
+                    "const": "needs-you"
+                  },
+                  {
+                    "type": "string",
+                    "const": "done"
+                  },
+                  {
+                    "type": "string",
+                    "const": "stopped"
+                  }
+                ]
+              },
+              "reason": {
+                "type": "string"
+              },
+              "since": {
+                "type": "string"
+              },
+              "startedAt": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "project": {
+                "type": "string"
+              },
+              "epic": {
+                "type": "object",
+                "required": [
+                  "key"
+                ],
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "command": {
+                "type": "object",
+                "required": [
+                  "name",
+                  "works",
+                  "startedAt"
+                ],
+                "properties": {
+                  "name": {
+                    "type": "string"
+                  },
+                  "works": {
+                    "type": "boolean"
+                  },
+                  "startedAt": {
+                    "type": "string"
+                  },
+                  "endedAt": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "place": {
+                "type": "object",
+                "required": [
+                  "screen",
+                  "desktop",
+                  "order"
+                ],
+                "properties": {
+                  "screen": {
+                    "type": "integer"
+                  },
+                  "desktop": {
+                    "type": "integer"
+                  },
+                  "order": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": false
+              },
+              "details": {
+                "type": "object",
+                "properties": {
+                  "folder": {
+                    "type": "string"
+                  },
+                  "addedFolders": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "branch": {
+                    "type": "string"
+                  },
+                  "worktree": {
+                    "type": "string"
+                  },
+                  "linesAdded": {
+                    "type": "integer"
+                  },
+                  "linesRemoved": {
+                    "type": "integer"
+                  },
+                  "uncommittedAdded": {
+                    "type": "integer"
+                  },
+                  "uncommittedRemoved": {
+                    "type": "integer"
+                  },
+                  "contextPercent": {
+                    "type": "number"
+                  },
+                  "contextWindow": {
+                    "type": "integer"
+                  },
+                  "tokensIn": {
+                    "type": "integer"
+                  },
+                  "tokensOut": {
+                    "type": "integer"
+                  },
+                  "costUsd": {
+                    "type": "number"
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "effort": {
+                    "type": "string"
+                  },
+                  "thinking": {
+                    "type": "boolean"
+                  },
+                  "agent": {
+                    "type": "string"
+                  },
+                  "account": {
+                    "type": "string"
+                  },
+                  "plan": {
+                    "type": "string"
+                  },
+                  "limits": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "name",
+                        "percent"
+                      ],
+                      "properties": {
+                        "name": {
+                          "type": "string"
+                        },
+                        "percent": {
+                          "type": "number"
+                        },
+                        "resetsAt": {
+                          "type": "string"
+                        },
+                        "note": {
+                          "type": "string"
+                        }
+                      },
+                      "additionalProperties": false
+                    }
+                  },
+                  "claudeVersion": {
+                    "type": "string"
+                  },
+                  "shipwrightVersion": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "runningMs": {
+                    "type": "integer"
+                  }
+                },
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          }
+        },
+        "ended": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "how",
+              "at"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "how": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "closed"
+                  },
+                  {
+                    "type": "string",
+                    "const": "crashed"
+                  }
+                ]
+              },
+              "at": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "ReportAnswer": {
+      "type": "object",
+      "required": [
+        "ok",
+        "projects"
+      ],
+      "properties": {
+        "ok": {
+          "type": "boolean",
+          "const": true
+        },
+        "stale": {
+          "type": "boolean",
+          "const": true
+        },
+        "projects": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "status"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "status": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "member"
+                  },
+                  {
+                    "type": "string",
+                    "const": "pending"
+                  },
+                  {
+                    "type": "string",
+                    "const": "removed"
+                  }
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    },
+    "EpicCheck": {
+      "type": "object",
+      "required": [
+        "v",
+        "project",
+        "key",
+        "sessionId"
+      ],
+      "properties": {
+        "v": {
+          "type": "number",
+          "const": 1
+        },
+        "project": {
+          "type": "object",
+          "required": [
+            "id",
+            "name"
+          ],
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "key": {
+              "type": "string"
+            },
+            "approval": {
+              "type": "string",
+              "const": "admin"
+            },
+            "was": {
+              "type": "string"
+            },
+            "address": {
+              "type": "string"
+            },
+            "servers": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            }
+          },
+          "additionalProperties": false
+        },
+        "key": {
+          "type": "string"
+        },
+        "sessionId": {
+          "type": "string"
+        }
+      },
+      "additionalProperties": false
+    },
+    "EpicCheckAnswer": {
+      "type": "object",
+      "required": [
+        "status",
+        "others"
+      ],
+      "properties": {
+        "status": {
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "member"
+            },
+            {
+              "type": "string",
+              "const": "pending"
+            },
+            {
+              "type": "string",
+              "const": "removed"
+            }
+          ]
+        },
+        "others": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "person",
+              "you",
+              "command",
+              "kind",
+              "since",
+              "lastSeen"
+            ],
+            "properties": {
+              "person": {
+                "type": "string"
+              },
+              "you": {
+                "type": "boolean"
+              },
+              "command": {
+                "type": "string"
+              },
+              "kind": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "const": "running"
+                  },
+                  {
+                    "type": "string",
+                    "const": "open"
+                  },
+                  {
+                    "type": "string",
+                    "const": "silent"
+                  }
+                ]
+              },
+              "since": {
+                "type": "string"
+              },
+              "lastSeen": {
+                "type": "string"
+              },
+              "machine": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      },
+      "additionalProperties": false
+    }
+  }
+}

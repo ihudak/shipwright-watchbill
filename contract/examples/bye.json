@@ -1,0 +1,13 @@
+{
+  "v": 1,
+  "reporter": {
+    "id": "macbook-host",
+    "seq": 8,
+    "version": "0.1.0",
+    "scope": "work",
+    "bye": true
+  },
+  "projects": [],
+  "sessions": [],
+  "ended": []
+}
