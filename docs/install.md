@@ -70,19 +70,24 @@ docker compose up -d
 
 ## Settings of the compose files
 
-These four are read by the compose files, not by the server:
+These five are read by the compose files, not by the server:
 
 | Variable | What it is |
 |---|---|
 | `WATCHBILL_PORT` | `compose.yaml` only: the port on your machine. Default `8080`. |
-| `WATCHBILL_ADDRESS` | `compose.yaml` only: the address on your machine that the port is opened on. Default `0.0.0.0`, which is all of them. `127.0.0.1` opens it to this machine alone. |
+| `WATCHBILL_ADDRESS` | `compose.yaml` only: the address on your machine that the port is opened on. Default `127.0.0.1`, which is this machine alone. `0.0.0.0` is all of them. |
+| `WATCHBILL_VERSION` | The version of the published image, such as `0.1.0`. Default `latest`. See [going back](backup-and-update.md#go-back-to-an-older-version). |
 | `COMPOSE_FILE` | Which compose file `docker compose` uses. |
 | `DOMAIN` | `compose.https.yaml` only: the name of the server, such as `watch.example.com`. |
 
 ## At home, over http
 
-`compose.yaml` is for your own machine or your home network. Other machines reach the server at port
-8080 of this machine. Set `PUBLIC_URL` to the name they use:
+As it comes, `compose.yaml` opens the server to its own machine alone. To reach it from other machines
+in your home network, open it, and set `PUBLIC_URL` to the name that they use for this machine:
+
+```
+echo 'WATCHBILL_ADDRESS=0.0.0.0' >> .env
+```
 
 ```
 echo 'PUBLIC_URL=http://homeserver:8080' >> .env
@@ -94,8 +99,13 @@ docker compose up -d
 
 From then on, open the pages under that name only, also on the server's own machine.
 
-Over http, passwords and API keys cross the network unprotected. Use it only on a network that you
-trust, and never on the internet.
+Before you do this:
+
+- Over http, passwords and API keys cross the network **unencrypted**. Anybody on that network can
+  read them.
+- A port that Docker publishes usually gets past a firewall on the machine, such as `ufw`. Do not
+  count on the firewall to keep others out.
+- For anything beyond your own network, use [`compose.https.yaml`](#on-the-internet-with-https).
 
 ## On the internet, with HTTPS
 
@@ -132,15 +142,28 @@ Use `compose.yaml`, and set in `.env`:
 ```
 PUBLIC_URL=https://watch.example.com
 TRUST_PROXY=on
-WATCHBILL_ADDRESS=127.0.0.1
 ```
+
+The proxy on the same machine forwards to `http://127.0.0.1:8080`.
 
 - `TRUST_PROXY=on` assumes **exactly one** proxy in front. With two, every caller looks the same.
 - The server's own port must not be reachable around the proxy. A caller who reaches it directly can
-  write the `X-Forwarded-For` header and escape the limit on sign-in tries. `WATCHBILL_ADDRESS` above
-  sees to this for a proxy on the same machine.
+  write the `X-Forwarded-For` header and escape the limit on sign-in tries. So leave
+  `WATCHBILL_ADDRESS` unset.
 - The proxy has to add the caller's address to `X-Forwarded-For`.
 - `/api/v1/events` is a stream that stays open. The proxy must not hold it back.
+
+A proxy that runs **in a container of its own** cannot reach `127.0.0.1` of the machine. Put it into
+the network of Watchbill instead, and let it forward to `http://watchbill:8080`. With your proxy's
+container name in place of `my-proxy`:
+
+```
+docker network connect watchbill_default my-proxy
+```
+
+This lasts until that container is made anew. To keep it, name `watchbill_default` as an external
+network in the proxy's compose file. Put no other container into this network: it could reach the
+server around the proxy.
 
 ## Many open tabs
 
@@ -174,6 +197,9 @@ export WATCHBILL_KEY=wbk_...
 ```
 npm run simulate -- --server http://localhost:8080
 ```
+
+With `compose.https.yaml` the server has no port on the machine: give `https://` and your domain, such
+as `https://watch.example.com`.
 
 The wall shows 25 sessions on 4 machines, which change as time goes by. One of them turns grey after
 two minutes, on purpose. Ctrl-C stops the simulator; its sessions turn grey two minutes later, and

@@ -1,15 +1,15 @@
-# Watchbill on your own machine or home network, over http.
+# Watchbill on your own machine, over http. docs/install.md says how to open it to your home network.
 #   docker compose up -d --build
 # Settings are read from a file .env beside this one. docs/install.md explains them.
 name: watchbill
 
 services:
   watchbill:
-    image: ghcr.io/ihudak/shipwright-watchbill:latest
+    image: ghcr.io/ihudak/shipwright-watchbill:${WATCHBILL_VERSION:-latest}
     build: .
     restart: unless-stopped
     ports:
-      - "${WATCHBILL_ADDRESS:-0.0.0.0}:${WATCHBILL_PORT:-8080}:8080"
+      - "${WATCHBILL_ADDRESS:-127.0.0.1}:${WATCHBILL_PORT:-8080}:8080"
     environment:
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:8080}
       TRUST_PROXY: ${TRUST_PROXY:-off}

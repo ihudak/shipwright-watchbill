@@ -7,7 +7,7 @@ name: watchbill
 
 services:
   watchbill:
-    image: ghcr.io/ihudak/shipwright-watchbill:latest
+    image: ghcr.io/ihudak/shipwright-watchbill:${WATCHBILL_VERSION:-latest}
     build: .
     restart: unless-stopped
     environment:

@@ -61,7 +61,8 @@ Only people of this server. Nobody gets in just because they have a Google accou
 
 - `redirect_uri_mismatch` on Google's page: the redirect URI in the console is not exactly the callback
   address, or `PUBLIC_URL` is not what you think.
-- Anything else: the server writes the reason to its log, `docker compose logs watchbill`.
+- Back on the pages of Watchbill: the page says why; for other failures see the log,
+  `docker compose logs watchbill`.
 
 The automatic tests of Watchbill use a stand-in for Google. They do not try the real service. The names
 of Google's menus were those of Google's documentation when this page was written.

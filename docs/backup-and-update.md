@@ -55,10 +55,16 @@ docker compose start watchbill
 ## Update
 
 Back up first. A new version changes the database when it starts, and an older version refuses a
-database that a newer one has changed. To go back, check out the older version and restore the backup.
+database that a newer one has changed.
 
-Until the first release, fetch the new code and build it. `--pull` also fetches the newest Node.js
-image that it is built on:
+Until the first release, note the commit that you run now, in case you want to go back:
+
+```
+git rev-parse --short HEAD
+```
+
+Then fetch the new code and build it. `--pull` also fetches the newest Node.js image that it is built
+on:
 
 ```
 git pull
@@ -68,11 +74,17 @@ git pull
 docker compose build --pull
 ```
 
+With `compose.https.yaml`, also fetch the newest Caddy:
+
+```
+docker compose pull caddy
+```
+
 ```
 docker compose up -d
 ```
 
-After the first release, fetch the new image:
+After the first release, fetch the new image. This fetches Caddy too:
 
 ```
 git pull
@@ -85,6 +97,49 @@ docker compose pull
 ```
 docker compose up -d
 ```
+
+## Go back to an older version
+
+You need the backup that you made before the update. What was reported and changed since then is lost.
+
+Where you build the image yourself, check out the commit that you noted, in place of `a1b2c3d`, and
+build it:
+
+```
+git checkout a1b2c3d
+```
+
+```
+docker compose build
+```
+
+Where you use the published image, name the version that you ran before, in place of `0.1.0`, and
+fetch it:
+
+```
+echo 'WATCHBILL_VERSION=0.1.0' >> .env
+```
+
+```
+docker compose pull watchbill
+```
+
+Then, in both cases, stop the server, put the backup back, and start the old version:
+
+```
+docker compose stop watchbill
+```
+
+```
+docker compose run --rm -T --no-deps watchbill sh -c 'rm -f /data/watchbill.db-wal /data/watchbill.db-shm && cat > /data/watchbill.db' < watchbill-backup.db
+```
+
+```
+docker compose up -d
+```
+
+To update again later: after `git checkout`, first run `git switch main`; with `WATCHBILL_VERSION`,
+remove that line from `.env`.
 
 ## Reset the admin's password
 

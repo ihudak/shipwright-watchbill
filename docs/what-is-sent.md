@@ -136,6 +136,8 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 - You see all that your own reports hold.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
   command, state, summary and since when. This holds also where your report held everything.
+- The server's admins see your sessions of the projects that you are in, as a team gets them, also
+  where they are not in the project themselves.
 - A session without a project, or in a project without `project.yml`, is shown to you alone.
 - The server stores the present state only, and keeps no history.
 - The server sends nothing anywhere on its own. It calls Google or Microsoft only where you set up

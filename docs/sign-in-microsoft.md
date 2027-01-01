@@ -66,7 +66,7 @@ Only people of this server. Nobody gets in just because they are in your tenant.
 
 ## Where it does not work
 
-The server writes the reason to its log:
+Back on the pages of Watchbill, the page says why; for other failures see the log:
 
 ```
 docker compose logs watchbill
