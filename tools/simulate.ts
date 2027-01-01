@@ -142,9 +142,9 @@ export function createSimulation({ names, scope, seed }: Settings) {
     Object.assign(slot, { state, summary, since: now })
   }
 
-  // A session that was done takes the next command, and after the last one the next Epic.
   const working = (slot: Slot): string => slot.command ? WORKING[slot.command]! : pick(CHORES)
 
+  // A session that was done takes the next command, and after the last one the next Epic.
   function goOn(slot: Slot, now: number): void {
     if (slot.state === 'done') {
       if (slot.command === 'conformance')
@@ -314,7 +314,8 @@ function options(args: string[], env: NodeJS.ProcessEnv) {
   try {
     values = parse()
   } catch (error) {
-    throw new Stop((error as Error).message.split('. ')[0]!)
+    // The first sentence. Some of these messages have more of them, each on a line of its own.
+    throw new Stop((error as Error).message.split(/\.\s|\n/)[0]!)
   }
   const { server, names, scope, once } = values
   const key = values.key ?? env.WATCHBILL_KEY?.trim()

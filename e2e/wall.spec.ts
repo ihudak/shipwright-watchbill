@@ -26,7 +26,7 @@ const changed = (path: string): number => statSync(path).isDirectory()
 // The pages are built where there are none, or where what they are built from is newer.
 function buildPages(): void {
   const built = join(root, 'dist', 'index.html')
-  const sources = ['web', 'contract', 'vite.config.ts'].map(name => changed(join(root, name)))
+  const sources = ['web', 'contract', 'server/oidc-errors.ts', 'vite.config.ts'].map(name => changed(join(root, name)))
   if (!existsSync(built) || statSync(built).mtimeMs < Math.max(...sources))
     execFileSync('npm', ['run', 'build'], { cwd: root, stdio: 'pipe' })
 }
@@ -220,6 +220,8 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       [at, {}, 'The key is missing: give --key or set WATCHBILL_KEY'],
       [['tools/simulate.ts', '--key', 'wbk_any'], {}, 'The server is missing: give --server <address>'],
       [[...at, '--loud'], {}, "Unknown option '--loud'"],
+      [['tools/simulate.ts', '--server', '--once'], {}, "Option '--server' argument is ambiguous"],
+      [[...at, '--key', '-abc'], {}, "Option '--key' argument is ambiguous"],
       [[...at, '--every', '1'], { WATCHBILL_KEY: 'wbk_any' }, '--every has to be from 3 to 60 seconds'],
     ] as const) {
       const { output, ended } = run([...args], env)
@@ -259,13 +261,22 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       expect(Object.keys(s)).not.toContain('place')
     }
 
-    await orchard.getByRole('button').filter({ hasText: 'Marko' }).first().click()
-    await expect(ana.getByRole('dialog')).toBeVisible()
+    const markos = orchard.getByRole('button').filter({ hasText: 'Marko' }).first()
+    const work = (await markos.locator('b').textContent())!
+    await markos.click()
+    await expect(ana.getByRole('dialog').getByRole('heading', { name: work })).toBeVisible()
     await expect(ana.getByRole('dialog')).not.toContainText(/Cost|\$|Machine|Folder|CPU|Memory/)
     await ana.keyboard.press('Escape')
+    // Its owner is shown all of it in the panel of the same session.
+    await view(owner, 'Team')
+    await owner.getByRole('region', { name: 'Orchard' }).getByRole('button')
+      .filter({ hasText: work }).filter({ hasText: 'You' }).click()
+    await expect(panel.getByRole('heading', { name: work })).toBeVisible()
+    for (const shown of ['Machine', 'Cost', /\$\d+\.\d\d/]) await expect(panel).toContainText(shown)
     for (const name of ['Grid and list', 'Paper drawing', 'Who needs me first', 'By project', 'Team']) {
       await view(ana, name)
       await expect(ana.locator('main')).not.toContainText(/\$\d|CPU|Lantern|LAMP-/)
+      await expect(ana.locator('body')).not.toContainText(/workstation|macbook|mini|homeserver/)
     }
   })
 
