@@ -69,7 +69,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].startedAt` | When it started | Yes | Yes |
 | `sessions[].summary` | One line: what you typed after the place in the session's name, without a leading `P` and number, or the whole name that you typed where it has no place. Where you typed nothing, the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
 | `sessions[].project` | Which of the projects | Yes | Yes |
-| `sessions[].repo` | The repository in which the agent works: its name alone, or for a folder in no repository the last part of its path. Never a whole path, an address or a branch | Yes | Yes |
+| `sessions[].repo` | The repository of the Shipwright command that belongs to the project: its name alone, or for a folder in no repository the last part of its path. Never a whole path, an address or a branch | Yes | Yes |
 | `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
 | `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |
 | `sessions[].epic.title` | Its title | Yes | Yes |
@@ -84,6 +84,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].place.order` | What sorts it on the desktop | Yes | No |
 | `sessions[].details` | What the status line shows | Yes | No |
 | `sessions[].details.folder` | The folder | Yes | No |
+| `sessions[].details.repo` | The repository in which the agent makes its changes now, which can be another | Yes | No |
 | `sessions[].details.addedFolders` | Folders added to the session | Yes | No |
 | `sessions[].details.branch` | The Git branch | Yes | No |
 | `sessions[].details.worktree` | The Git worktree | Yes | No |
@@ -138,9 +139,8 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 - You see all that your own reports hold.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
   command, repository, state, summary and since when. This holds also where your report held everything.
-  They never see your folder or your branch, nor
-  why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
-  see none.
+  They never see the path of your folder, nor your branch, nor where you make changes now, nor why a
+  session waits or stopped, nor a title that Claude made up. Where the summary is empty, they see none.
 - The server's admins see your sessions of the projects that you are in, as a team gets them, also
   where they are not in the project themselves.
 - A session without a project, or in a project without `project.yml`, is shown to you alone.

@@ -142,6 +142,43 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await expect(owner.getByRole('region', { name: 'Go here next' }).getByRole('button')).toHaveCount(9)
   })
 
+  await test.step('a card cuts what stands before the repository, and the repository last', async () => {
+    const paths = await owner.locator('main .path:has(strong)').evaluateAll(all => all.map((path) => {
+      const box = path.getBoundingClientRect()
+      const name = path.querySelector('strong')!
+      const own = name.getBoundingClientRect()
+      return {
+        whole: name.scrollWidth <= name.clientWidth && own.left >= box.left - 0.5 && own.right <= box.right + 0.5,
+        fits: name.scrollWidth <= box.width + 0.5,
+        cut: box.width < 130, // the narrow cards of the grid, where something has to go
+        apart: [...path.parentElement!.children]
+          .every(other => other === path || other.getBoundingClientRect().bottom <= box.top + 0.5
+            || other.getBoundingClientRect().top >= box.bottom - 0.5),
+      }
+    }))
+    expect(paths.some(p => p.cut && p.fits)).toBe(true)
+    expect(paths.filter(p => p.fits && !p.whole)).toEqual([])
+    expect(paths.filter(p => !p.apart)).toEqual([]) // on a line of its own: no command reads as part of the name
+  })
+
+  await test.step('in the dark, the small grey text on a yellow card can be read', async () => {
+    await owner.emulateMedia({ colorScheme: 'dark' })
+    const ratios = await owner.locator('main button.s.needs-you').evaluateAll((cards) => {
+      // rgb(35, 35, 37), or color(srgb 0.3 0.2 0.1) as a mix of colors is given.
+      const light = (color: string) => {
+        const numbers = color.match(/[\d.]+/g)!.map(Number).slice(0, 3)
+        const [r, g, b] = numbers.map(n => (color.startsWith('color') ? n : n / 255))
+          .map(n => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      return cards.flatMap(card => [...card.querySelectorAll('.path, .slot, .m, .where small')]
+        .map(text => (light(getComputedStyle(text).color) + 0.05) / (light(getComputedStyle(card).backgroundColor) + 0.05)))
+    })
+    expect(ratios.length).toBeGreaterThan(3)
+    expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
+    await owner.emulateMedia({ colorScheme: 'light' })
+  })
+
   await test.step('every view shows them', async () => {
     await view(owner, 'Paper drawing')
     await expect(tiles).toHaveCount(25)

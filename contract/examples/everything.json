@@ -82,6 +82,7 @@
       },
       "details": {
         "folder": "/home/ana/dev/lantern-firmware",
+        "repo": "lantern-firmware",
         "addedFolders": [
           "/home/ana/dev/specs"
         ],

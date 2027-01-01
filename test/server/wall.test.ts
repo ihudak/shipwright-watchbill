@@ -598,6 +598,24 @@ describe('the repository of a session', () => {
     expect(send(db, ana, 2, {}, crash('s', t0))).toMatchObject({ state: 'stopped', repo: 'bookstore-api' })
   })
 
+  test.each(['\u200B', ' \u2060\uFEFF ', '\u202E\u2066', '\u3164', '\u00AD'])(
+    'of invisible characters alone, %j, is none, as is such a command', (name) => {
+      const db = memoryDb()
+      const ana = addPerson(db)
+      expect(() => send(db, ana, 1, { repo: name })).toThrow('sessions[0].repo is empty')
+      expect(() => send(db, ana, 1, { details: { repo: name } })).toThrow('sessions[0].details.repo is empty')
+      expect(() => send(db, ana, 1, { command: { name, works: true, startedAt: iso(t0) } }))
+        .toThrow('sessions[0].command.name is empty')
+    })
+
+  test('no text keeps a mark that turns the direction of what follows it', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    const marks = '\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069'
+    expect(send(db, ana, 1, { repo: `book${marks}store`, summary: `reading${marks} lists`, details: { repo: `no${marks}tes` } }))
+      .toMatchObject({ repo: 'bookstore', summary: 'reading lists', details: { repo: 'notes' } })
+  })
+
   test('is cleaned like a text, and refused where nothing is left of it', () => {
     const db = memoryDb()
     const ana = addPerson(db)

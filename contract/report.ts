@@ -111,6 +111,7 @@ const Limit = Type.Object({
 
 const Details = Type.Object({
   folder: Type.Optional(Text),
+  repo: Type.Optional(Name), // where the agent makes its changes now, by the rules of the session's repo
   addedFolders: Type.Optional(Type.Array(Text, { maxItems: 20 })),
   branch: Type.Optional(Text),
   worktree: Type.Optional(Text),
@@ -151,8 +152,9 @@ const ReportedSession = Type.Object({
   // made up, which can come from other work, and never a reason.
   summary: Text,
   project: Type.Optional(Id), // the id of a ProjectRef
-  // The repository in which the agent works, or for a folder in no repository the last part of its path.
-  // A name alone, since a team gets it too: see reportFault.
+  // The repository of the Shipwright command that belongs to the project, which everybody who sees the
+  // session reads: its name alone, or for a folder in no repository the last part of its path. See
+  // reportFault. Where the changes are made now is details.repo.
   repo: Type.Optional(Name),
   epic: Type.Optional(Epic),
   command: Type.Optional(Command),
@@ -298,6 +300,13 @@ function formFault(schema: TSchema, message: unknown, what: string): Fault | und
   return misfit(schema as Schema, message, '', `The ${what}`) ?? { error: `The ${what} is not valid` }
 }
 
+// What looks like a path or an address, and no name. Its start and the dots are looked at without what
+// cannot be seen.
+function isPlace(name: string): boolean {
+  const seen = name.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').trim()
+  return /[/\\:]/.test(name) || seen.startsWith('~') || seen === '.' || seen === '..'
+}
+
 const NOT_FOR_A_TEAM = 'is not allowed with scope work'
 
 const privateFault = (field: string): Fault =>
@@ -336,10 +345,11 @@ export function reportFault(message: unknown): Fault | undefined {
     const field = `sessions[${i}].project`
     if (session.project !== undefined && !listed.has(session.project))
       return { field, error: `${field} has to be the id of an entry in projects` }
-    // :// has a slash too.
-    if (session.repo !== undefined && /[/\\]/.test(session.repo)) {
-      const repo = `sessions[${i}].repo`
-      return { field: repo, error: `${repo} has to be a name alone, not a path or an address` }
+    const names = [['repo', session.repo], ['details.repo', session.details?.repo]] as const
+    const place = names.find(([, name]) => name !== undefined && isPlace(name))
+    if (place) {
+      const at = `sessions[${i}].${place[0]}`
+      return { field: at, error: `${at} has to be a name alone, not a path or an address` }
     }
     if (!work) continue
     if (session.project === undefined) return { field, error: `${field} is missing, which ${NOT_FOR_A_TEAM}` }

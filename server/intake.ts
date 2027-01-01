@@ -7,7 +7,9 @@ import { dropPrivate, resolveProject } from './projects.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
 export const clean = (text: string, max = 200): string =>
-  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ').replace(/\p{Cc}/gu, '')).slice(0, max).join('')
+  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ')
+    // The marks that turn the direction of what follows them could make one text read as another.
+    .replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '')).slice(0, max).join('')
 
 // The fields that are no text to be shown: ids, keys and times. They stay as they are, and the
 // contract lets no id or key hold what would have to be cleaned.
@@ -48,10 +50,16 @@ function checkNames({ machine, projects, sessions }: Report): void {
     ['machine.name', machine?.name],
     ['machine.container.name', machine?.container?.name],
     ...projects.map((p, i): Field => [`projects[${i}].name`, p.name]),
-    ...sessions.map((s, i): Field => [`sessions[${i}].command.name`, s.command?.name]),
-    ...sessions.map((s, i): Field => [`sessions[${i}].repo`, s.repo]),
   ]
+  // Of these two, which are read at a glance, one of invisible characters alone is none either.
+  const short: Field[] = sessions.flatMap((s, i): Field[] => [
+    [`sessions[${i}].command.name`, s.command?.name],
+    [`sessions[${i}].repo`, s.repo],
+    [`sessions[${i}].details.repo`, s.details?.repo],
+  ])
+  const unseen = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
   const empty = names.find(([, name]) => name?.trim() === '')
+    ?? short.find(([, name]) => name?.replace(unseen, '') === '')
   if (empty) throw new HttpError(400, `${empty[0]} is empty`, empty[0])
 }
 

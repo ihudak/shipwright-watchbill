@@ -253,7 +253,10 @@ test('of a session in a folder, the others get the repository and nothing of the
     sessions: [{
       id: 'a', kind: 'interactive', state: 'working', since, startedAt: since, project: project.id, summary: '', repo,
       epic: { key: 'ORCH-1' }, command: { name: 'fix', works: true, startedAt: since },
-      ...(scope === 'everything' && { details: { folder: '/home/ana/secret-place/orchard-app', branch: 'fix/ORCH-1' } }),
+      // Where the changes are made now: the owner's alone.
+      ...(scope === 'everything' && {
+        details: { repo: 'diary', folder: '/home/ana/secret-place/orchard-app', branch: 'fix/ORCH-1' },
+      }),
     }],
   }, { authorization: `Bearer ${key}` })
   expect((await report(1, 'orchard-app')).statusCode).toBe(200)
@@ -283,7 +286,7 @@ test('of a session in a folder, the others get the repository and nothing of the
   for (const who of [marko, admin]) {
     const { wall, projects, check } = await answers(who)
     expect(JSON.parse(wall).sessions).toMatchObject([{ id: 'a', repo: 'bookstore-web' }])
-    expect(wall + projects + check).not.toMatch(/home|secret-place|orchard-app|fix\/ORCH/)
+    expect(wall + projects + check).not.toMatch(/home|secret-place|orchard-app|fix\/ORCH|diary/)
     expect(projects + check).not.toContain('bookstore-web')
   }
   // Not the check: whoever knows the project's key joins by asking, and is then no stranger.

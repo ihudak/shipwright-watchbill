@@ -457,7 +457,7 @@ describe('the panel', () => {
   })
 
   const full: Required<Details> = {
-    folder: '/home/marko/dev/orchard', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
+    folder: '/home/marko/dev/orchard', repo: 'orchard-tools', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
     contextPercent: 61, contextWindow: 1_000_000, tokensIn: 610_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
@@ -468,7 +468,7 @@ describe('the panel', () => {
   }
   // What the panel says of each field, and of no other.
   const says: Record<keyof Details, string[]> = {
-    folder: ['Folder /home/marko/dev/orchard'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
+    folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
     contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
@@ -1078,7 +1078,7 @@ describe('the repository and the folder', () => {
     expect(folders('ORCH-4')).toEqual([])
     expect(textOf(card('ORCH-2'))).toMatch(/ORCH-2 bookstore-api fix ~\/dev\/specs summary of out$/)
     expect(textOf(screen.getByRole('main'))).toContain('which command, which repository, the summary')
-    expect(textOf(screen.getByRole('main'))).toContain('folders')
+    expect(textOf(screen.getByRole('main'))).toContain('never see the path of your folder')
   })
 
   test.each<View>(ALL)('%s: without one, nothing stands there', async (view) => {
@@ -1099,11 +1099,114 @@ describe('the repository and the folder', () => {
       expect(textOf(screen.getByRole('dialog'))).toMatch(new RegExp(`Command /\\w+, started 50 min ago Repository ${repo}`))
     })
 
+  test("one's own card and panel say where the changes are made now, and another's what the team may see", async () => {
+    four()
+    server.wall.sessions[0]!.details = { folder: '/home/marko/dev/orchard-app', repo: 'notes' }
+    await show('team')
+    expect(chips('ORCH-1')).toEqual(['notes'])
+    expect(folders('ORCH-1')).toEqual([['~/dev/orchard-app', '~/dev/orchard-app', undefined]])
+    expect(chips('ORCH-4')).toEqual(['bookstore-web'])
+    await user.click(card('ORCH-1'))
+    expect(textOf(screen.getByRole('dialog'))).toContain('Repository notes')
+  })
+
+  test('the direction of a name is its own', async () => {
+    four()
+    await show('team')
+    expect(card('ORCH-4').querySelector('.chip')!.getAttribute('dir')).toBe('auto')
+    expect(card('ORCH-1').querySelector('.path strong bdi')!.getAttribute('dir')).toBe('auto')
+  })
+
   test('two in one repository are no warning', async () => {
     server.wall.sessions.find(s => s.id === 'w-two')!.repo = 'orchard-app'
     server.wall.sessions.at(-1)!.repo = 'orchard-app'
     server.wall.sessions.at(-1)!.epic = { key: 'ORCH-9' }
     await show('team')
     expect(textOf(region('Orchard'))).not.toContain('people on')
+  })
+})
+
+describe('the repositories in the head of a project', () => {
+  const of = (id: string, repo: string | undefined, more: Partial<WallSession> = {}) =>
+    session(id, undefined, { ...on('orchard', `ORCH-${id}`, 'fix'), ...(repo && { repo }), ...more })
+  const theirs = { person: ana, mine: false }
+  const orchard = () => Object.assign(server.wall, {
+    sessions: [
+      of('one', 'bookstore-web'), of('two', 'bookstore-api'), of('three', undefined),
+      of('four', 'orchard-app', { details: { repo: 'bookstore-api' } }), // one's own: where it is now
+      of('five', 'bookstore-api', theirs),
+    ],
+  })
+  const buttons = () => within(region('Orchard')).queryAllByRole('button').filter(b => b.hasAttribute('aria-pressed'))
+  const named = () => buttons().map(b => textOf(b))
+  const button = (name: string) => buttons().find(b => textOf(b).startsWith(name))!
+  const cards = () => [...region('Orchard').querySelectorAll('button.s')]
+  const ids = () => cards().map(b => /summary of (\w+)/.exec(textOf(b))![1])
+  const dimmed = () => cards().filter(b => b.classList.contains('dim')).map(b => /summary of (\w+)/.exec(textOf(b))![1])
+  const pressed = () => buttons().filter(b => b.getAttribute('aria-pressed') === 'true').map(b => textOf(b))
+  const change = async (more: () => void) => {
+    more()
+    await Stream.last.tell('change')
+    await pass(1000)
+  }
+
+  test.each<View>(['project', 'team'])('%s: they are counted, and a pressed one dims the others and moves nothing', async (view) => {
+    orchard()
+    await show(view)
+    // In the view by project, which is of one's own alone, the colleague's session is not counted.
+    expect(named()).toEqual([view === 'team' ? 'bookstore-api 3' : 'bookstore-api 2', 'bookstore-web 1'])
+    expect([pressed(), dimmed()]).toEqual([[], []])
+    const order = ids()
+    await user.click(button('bookstore-api'))
+    expect(pressed()).toEqual([expect.stringMatching(/^bookstore-api/)])
+    expect(dimmed()).toEqual(['one', 'three'])
+    expect(ids()).toEqual(order)
+    await user.click(button('bookstore-web')) // one at a time
+    expect([pressed(), dimmed().length]).toEqual([['bookstore-web 1'], order.length - 1])
+    await user.click(button('bookstore-web'))
+    expect([pressed(), dimmed()]).toEqual([[], []])
+  })
+
+  test('by the keyboard too', async () => {
+    orchard()
+    await show('team')
+    button('bookstore-web').focus()
+    await user.keyboard('{Enter}')
+    expect(pressed()).toEqual(['bookstore-web 1'])
+    await user.keyboard(' ')
+    expect(pressed()).toEqual([])
+  })
+
+  test('one that has no session any more lets go, and stays let go when it comes back', async () => {
+    orchard()
+    await show('team')
+    server.wall.sessions.push(of('six', 'lantern-firmware'))
+    await change(() => {})
+    await user.click(button('bookstore-web'))
+    const one = server.wall.sessions[0]!
+    await change(() => { one.repo = 'bookstore-api' })
+    expect([pressed(), dimmed()]).toEqual([[], []])
+    await change(() => { one.repo = 'bookstore-web' })
+    expect([pressed(), dimmed()]).toEqual([[], []])
+  })
+
+  test('with one repository there are no buttons, and nothing stays dimmed', async () => {
+    orchard()
+    await show('team')
+    await user.click(button('bookstore-web'))
+    await change(() => { for (const s of server.wall.sessions) if (s.repo !== 'bookstore-web') { delete s.repo; delete s.details } })
+    expect([named(), dimmed()]).toEqual([[], []])
+    expect(screen.queryByRole('group', { name: 'Repositories' })).toBeNull()
+  })
+
+  test('nothing is stored', async () => {
+    orchard()
+    await show('team')
+    await user.click(button('bookstore-web'))
+    await user.click(screen.getByRole('button', { name: 'By project' }))
+    await user.click(screen.getByRole('button', { name: 'Team' }))
+    expect([pressed(), dimmed()]).toEqual([[], []])
+    expect(server.asked.filter(line => line.startsWith('PUT')).join()).not.toContain('bookstore')
+    expect(localStorage.length + sessionStorage.length).toBe(0)
   })
 })

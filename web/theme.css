@@ -62,6 +62,10 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .s.stopped { background: color-mix(in srgb, var(--c) 16%, var(--card)); border-color: var(--c) }
 .s.done { background: color-mix(in srgb, var(--c) 10%, var(--card)) }
 .s.no-signal { border-style: dashed; opacity: .65 }
+/* On yellow in the dark, the usual grey is too faint to read. */
+@media (prefers-color-scheme: dark) {
+  .s.needs-you { --ink2: #c0c0c0 }
+}
 .s b { font-size: .8rem; overflow-wrap: anywhere }
 .s .t { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere }
 .s .m { color: var(--ink2); font-size: .7rem; margin-top: auto }
@@ -78,8 +82,14 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .work > * { min-width: 0; max-width: 100% }
 .work .chip { color: var(--ink) }
 /* Cut at its start: the text runs from the right, and the path inside it from the left. */
-.path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--ink2) }
-.path strong { color: var(--ink) }
+.path, .path.split > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left }
+.path { color: var(--ink2) }
+/* On a line of its own, so that no command reads as part of a name. */
+.work .path { flex-basis: 100% }
+/* The repository does not shrink: what stands before it is cut first, and it only where it is alone too wide. */
+.path.split { display: flex; direction: ltr }
+.path.split > span { min-width: 0 }
+.path strong { flex: none; max-width: 100%; color: var(--ink) }
 
 /* How full a machine is */
 .host { display: flex; flex-direction: column; gap: .35rem; min-width: 0 }
@@ -155,6 +165,13 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .ph { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; margin-bottom: .7rem }
 .ph .st { font-size: .9rem }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: .5rem }
+/* The repositories in the head of a project, and the cards that are not of the picked one. */
+.repos { display: inline-flex; flex-wrap: wrap; gap: .3rem; min-width: 0; max-width: 100% }
+.repos .chip { background: none; color: var(--ink); max-width: 100% }
+.repos .chip:hover { border-color: var(--ink2) }
+.repos .chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--card) }
+.s.dim { opacity: .3 }
+.s.dim:hover, .s.dim:focus-visible { opacity: 1 }
 .clash { font-size: .82rem; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--card)); border-radius: 6px; padding: .4rem .6rem; margin-bottom: .6rem }
 .clash { overflow-wrap: anywhere }
 .clash .st { white-space: normal }

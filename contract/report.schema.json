@@ -390,6 +390,11 @@
                     "type": "string",
                     "maxLength": 10000
                   },
+                  "repo": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
                   "addedFolders": {
                     "type": "array",
                     "items": {

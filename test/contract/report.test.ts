@@ -389,7 +389,7 @@ test('the times in the answer of the Epic check are ISO 8601 in UTC', () => {
 
 test('the schema file is what report.ts gives', () => expect(schemaFile()).toEqual(writtenSchema()))
 
-test.each(['bookstore-api', 'notes', '~', 'My Notes (old)', 'x'.repeat(300)])(
+test.each(['bookstore-api', 'notes', 'My Notes (old)', '.github', '...', 'a~b', 'x'.repeat(300)])(
   'the repository of a session, %s, is a name and goes to both scopes', (repo) => {
     for (const scope of ['everything', 'work'])
       expect(isAllowed({ ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] })).toBe(true)
@@ -398,7 +398,8 @@ test.each(['bookstore-api', 'notes', '~', 'My Notes (old)', 'x'.repeat(300)])(
 test.each([
   '/home/ana/dev/bookstore-api', 'dev/bookstore-api', 'bookstore-api/', '~/bookstore-api', 'C:\\Users\\ana\\orchard-app',
   'team\\orchard-app', 'https://git.example.com/team/orchard-app.git', 'git@git.example.com:team/orchard-app',
-  'ssh://git.example.com', 'https:\\\\git.example.com',
+  'ssh://git.example.com', 'https:\\\\git.example.com', 'git@git.example.com:x', 'C:', 'orchard:app', '~', '~marko', '.', '..',
+  ' .. ', '\u200B~marko', '.\u0007.',
 ])('a repository that is a path or an address, %s, is refused in both scopes, and not repeated', (repo) => {
   for (const scope of ['everything', 'work']) {
     const report = { ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] }
@@ -417,4 +418,15 @@ test('the repository has the length of a name', () => {
 
 test('the examples name a repository', () => {
   for (const { repo } of [...everything.sessions, ...work.sessions]) expect(repo).toEqual(expect.any(String))
+})
+
+test('the repository of now is the owner\'s, by the same rules, and no team gets it', () => {
+  const own = { ...everything, sessions: [{ ...everything.sessions[0]!, details: { repo: 'notes' } }] }
+  expect(isAllowed(own)).toBe(true)
+  for (const repo of ['/home/ana/notes', 'git@git.example.com:x', '..', '~marko']) {
+    expect(reportFault({ ...own, sessions: [{ ...own.sessions[0]!, details: { repo } }] })).toEqual({
+      field: 'sessions[0].details.repo', error: 'sessions[0].details.repo has to be a name alone, not a path or an address',
+    })
+  }
+  expect(isAllowed({ ...work, sessions: [{ ...s, details: { repo: 'notes' } }] })).toBe(false)
 })

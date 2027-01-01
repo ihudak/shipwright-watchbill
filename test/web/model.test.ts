@@ -289,26 +289,16 @@ describe("the server's time by the browser's clock", () => {
   })
 })
 
-describe('the sessions of a project by their repository', () => {
+test('a repository moves no session: what a session does never changes its place', () => {
   const projects = [{ id: 'orchard', name: 'Orchard' }]
-  const of = (id: string, repo: string | undefined, over: Partial<WallSession> = {}) =>
-    session({ id, project: 'orchard', ...(repo && { repo }), ...over })
+  const of = (id: string, repo: string, over: Partial<WallSession> = {}) =>
+    session({ id, project: 'orchard', repo, ...over })
   const theirs = { mine: false, person: { id: 'b', name: 'Marko' }, machine: undefined }
-  const ids = (groups: { sessions: WallSession[] }[]) => groups.flatMap(g => g.sessions.map(s => s.id))
   const sessions = [
-    of('none', undefined, { startedAt: iso(-900) }), of('web', 'bookstore-web', { startedAt: iso(-800) }),
-    of('api', 'bookstore-api', { startedAt: iso(-700) }), of('theirs-api', 'Bookstore-API', theirs),
-    of('theirs-web', 'bookstore-web', theirs),
+    of('web', 'bookstore-web', { startedAt: iso(-800) }), of('api', 'bookstore-api', { startedAt: iso(-700) }),
+    of('theirs', 'bookstore-api', theirs),
   ]
   const wall = { now, machines: [m], projects, sessions }
-
-  test('stand together, in the order of the names, and those without one last', () => {
-    expect(ids(teamProjects(wall))).toEqual(['api', 'theirs-api', 'web', 'theirs-web', 'none'])
-    expect(ids(ownProjects(wall))).toEqual(['api', 'web', 'none'])
-  })
-
-  test('without a project too', () => {
-    const loose = sessions.map(({ project: _, ...s }) => s)
-    expect(ids(ownProjects({ ...wall, sessions: loose }))).toEqual(['api', 'web', 'none'])
-  })
+  expect(teamProjects(wall)[0]!.sessions.map(s => s.id)).toEqual(['web', 'api', 'theirs'])
+  expect(ownProjects(wall)[0]!.sessions.map(s => s.id)).toEqual(['web', 'api'])
 })

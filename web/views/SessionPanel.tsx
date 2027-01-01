@@ -5,6 +5,7 @@ import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { partOf } from '../model/place.ts'
+import { repoOf } from '../model/project.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
 import { Bar } from './MachineLoad.tsx'
@@ -82,7 +83,7 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Epic', epic && joined(epic.key, epic.title)],
         ['Command', command && joined(`/${command.name}`, command.endedAt === undefined
           ? `started ${when(command.startedAt, now)}` : `ended ${when(command.endedAt, now)}`)],
-        ['Repository', s.repo],
+        ['Repository', repoOf(s) && <bdi dir="auto">{repoOf(s)}</bdi>],
         ['Branch', d.branch],
         ['Worktree', d.worktree],
         ['Lines changed', lines(d.linesAdded, d.linesRemoved)],

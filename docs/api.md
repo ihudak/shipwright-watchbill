@@ -61,9 +61,11 @@ Both scopes:
 - Each `sessions[].project` is the `id` of an entry in `projects`.
 - Each time is a real date, such as `2027-01-31T14:05:00Z`: in UTC, ending in `Z`, with at most three
   digits after the seconds.
-- `machine.name`, `machine.container.name`, `projects[].name`, `sessions[].command.name` and
-  `sessions[].repo` are not blank.
-- No `sessions[].repo` has a `/`, a `\` or `://` in it. It is a name alone, never a path or an address.
+- `machine.name`, `machine.container.name`, `projects[].name`, `sessions[].command.name`,
+  `sessions[].repo` and `sessions[].details.repo` are not blank. A command or a repository of invisible
+  characters alone counts as blank.
+- `sessions[].repo` and `sessions[].details.repo` are names alone, never a path or an address: no `/`,
+  `\` or `:` in them, no `~` at the start, and neither is `.` or `..`.
 
 Scope `work`:
 
@@ -98,11 +100,14 @@ least once a minute: after two minutes without one, the server shows the session
   which can come from other work, and never a reason.
 - `sessions[].details.title`: the title that Claude made up, for a session that nobody named. Only the
   session's person sees it, in place of an empty summary.
-- `sessions[].repo`: the repository in which the session's agent makes its changes, such as
+- `sessions[].repo`: the repository of the Shipwright command that belongs to the project, such as
   `bookstore-api`: its name alone. For a folder in no repository, the last part of the folder's path;
   leave the field out rather than send the name of the home folder or `/`. Everybody who sees the
-  session reads it, so send no path, address or branch. The session's person also sees
-  `details.folder`, with the repository set off where the folder ends with it.
+  session reads it, so what a person does in the session without such a command never changes it: that
+  could be the name of a private repository.
+- `sessions[].details.repo`: the repository in which the agent makes its changes now, by the same rules.
+  Only the session's person sees it, and their cards show it in place of `repo`, set off in
+  `details.folder` where the folder ends with it.
 - `sessions[].reason`: why the session waits for its person or has stopped, such as
   `Usage limit until 21:00`. Only its person sees it. Send it in no other field.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
@@ -129,7 +134,8 @@ Every percentage is a number from 0 to 100, and not from 0 to 1: `machine.load.c
 `disk`, `details.contextPercent` and `details.limits[].percent`.
 
 Text is cut before it is stored: to 200 characters, and addresses and servers to 300. Line breaks and
-tabs become spaces, and other control characters are removed.
+tabs become spaces, and other control characters are removed, as are the marks that turn the
+direction of text (U+202A to U+202E, U+2066 to U+2069).
 
 ### The answer
 

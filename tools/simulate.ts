@@ -250,6 +250,7 @@ export function createSimulation({ names, scope, seed }: Settings) {
       ...(!work && {
         details: {
           folder: `/home/you/dev/${folder}`,
+          repo,
           ...(epic && { addedFolders: ['/home/you/dev/specs'], branch: `${command}/${epic}` }),
           linesAdded: slot.linesAdded, linesRemoved: slot.linesRemoved,
           uncommittedAdded: i * 4, uncommittedRemoved: i,

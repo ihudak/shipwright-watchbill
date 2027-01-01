@@ -60,6 +60,7 @@ describe('the simulator', () => {
     const elsewhere = own.filter(s => s.details!.folder!.split('/').at(-1) !== s.repo)
     expect(elsewhere.length).toBeGreaterThan(0)
     expect(elsewhere.length).toBeLessThan(5)
+    expect(own.map(s => s.details!.repo)).toEqual(own.map(s => s.repo))
     for (const s of sessionsOf(rounds({ scope: 'work' }, 1)[0]!)) expect(s.repo).toMatch(/^(bookstore-(api|web)|orchard-app)$/)
   })
 

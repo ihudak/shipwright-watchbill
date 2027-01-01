@@ -3,14 +3,14 @@ import { Fragment, type ReactNode } from 'react'
 import type { Place } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
-import { NO_PROJECT } from '../model/project.ts'
+import { NO_PROJECT, repoOf } from '../model/project.ts'
 import { ago, agoInWords } from '../model/time.ts'
 import { NO_MACHINE } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { signOf, StateWord, wordOf } from './State.tsx'
 
 export type ViewProps = { wall: Wall; now: string; open: (s: WallSession) => void }
-type TileProps = ViewProps & { s: WallSession }
+type TileProps = ViewProps & { s: WallSession; dim?: boolean } // dim: another repository is picked
 
 // Two people can have a session of the same id.
 export const keyOf = (s: WallSession): string => `${s.person.id} ${s.id}`
@@ -30,21 +30,25 @@ export const aboutOf = ({ summary, details }: WallSession): string | undefined =
 // Where a session works: its repository, and of one's own also the folder it was started in, as the
 // status line shows it. Where the folder ends with the repository, the repository stands once, set off
 // in the folder. Of another's the page is not told the folder.
-function whereIn({ repo, details }: WallSession) {
-  const folder = details?.folder ? shortFolder(details.folder) : undefined
+function whereIn(s: WallSession) {
+  const repo = repoOf(s)
+  const folder = s.details?.folder ? shortFolder(s.details.folder) : undefined
   const inFolder = repo !== undefined && folder !== undefined && lastPart(folder) === repo
   const at = inFolder ? folder.lastIndexOf(repo) : 0
   return {
     inFolder,
-    chip: repo !== undefined && !inFolder && <span className="chip cut" title={repo}>{repo}</span>,
-    // Cut at its start, by the style: the end of a path says more.
-    path: folder !== undefined && (
-      <span className="path" title={folder}>
-        <bdi dir="ltr">
-          {inFolder ? <>{folder.slice(0, at)}<strong>{repo}</strong>{folder.slice(at + repo.length)}</> : folder}
-        </bdi>
-      </span>
-    ),
+    chip: repo !== undefined && !inFolder && <span className="chip cut" dir="auto" title={repo}>{repo}</span>,
+    // Cut at its start, by the style: the end of a path says more. What stands before the repository is
+    // cut first.
+    path: folder !== undefined && (inFolder
+      ? (
+        <span className="path split" title={folder}>
+          <span><bdi dir="ltr">{folder.slice(0, at)}</bdi></span>
+          <strong><bdi dir="auto">{repo}</bdi></strong>
+          {folder.slice(at + repo.length)}
+        </span>
+      )
+      : <span className="path" title={folder}><bdi dir="ltr">{folder}</bdi></span>),
     words: [!inFolder && repo, folder].filter(word => !!word) as string[],
   }
 }
@@ -57,13 +61,13 @@ function linesOf(s: WallSession): string[] {
 
 const machineOf = (wall: Wall, s: WallSession) => wall.machines.find(m => m.id === s.machine)?.name
 
-function Tile({ s, wall, now, open, kind, lines, children }:
+function Tile({ s, wall, now, open, dim, kind, lines, children }:
   TileProps & { kind: string; lines: string[]; children: ReactNode }) {
   const state = [wordOf(s.state), agoInWords(s.since, now), s.place && placeName(s.place)].filter(Boolean).join(', ')
   // In full, since a tile can cut it.
   const title = [state, workOf(wall, s), ...whereIn(s).words, ...lines].join('\n')
   return (
-    <button type="button" className={`${kind} ${s.state}`} title={title}
+    <button type="button" className={`${kind} ${s.state}${dim ? ' dim' : ''}`} title={title}
       onClick={(e) => {
         e.currentTarget.focus() // Safari does not do this, and the panel gives the focus back
         open(s)
