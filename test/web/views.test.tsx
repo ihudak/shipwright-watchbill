@@ -1107,19 +1107,29 @@ describe('the repository and the folder', () => {
     expect(folders('ORCH-1')).toEqual([['~/dev/orchard-app', '~/dev/orchard-app', undefined]])
     expect(chips('ORCH-4')).toEqual(['bookstore-web'])
     await user.click(card('ORCH-1'))
-    expect(textOf(screen.getByRole('dialog'))).toContain('Repository notes Others see orchard-app')
+    expect(textOf(screen.getByRole('dialog'))).toContain('Repository notes A team gets orchard-app')
     expect(textOf(screen.getByRole('main'))).toContain('Your own cards show where you work now')
   })
 
-  test.each([['in', 'the same', 'orchard-app'], ['bare', 'nothing else known', undefined]])(
-    'the panel says one repository alone where there is no other for %s: %s', async (id, _, now) => {
-      four()
-      if (now) server.wall.sessions[0]!.details!.repo = now
-      await show('team')
-      await user.click(tile(new RegExp(`summary of ${id}`)))
-      expect(textOf(screen.getByRole('dialog'))).toContain('Repository')
-      expect(textOf(screen.getByRole('dialog'))).not.toContain('Others see')
+  // What a team gets is said where there can be a team: a project with an identity of its own.
+  test.each<[string, string | undefined, string, string | null]>([
+    ['no project', undefined, 'notes', null],
+    ['a private project', 'addr:0123abc', 'notes', null],
+    ['a project, and one name', 'orchard', 'orchard-app', null],
+    ['a project, and two names', 'orchard', 'notes', 'A team gets orchard-app'],
+  ])('the panel of a session with %s', async (_, project, now, said) => {
+    Object.assign(server.wall, {
+      sessions: [session('it', 'mini', {
+        ...(project && { project }), repo: 'orchard-app', details: { repo: now },
+      })],
     })
+    await show()
+    await user.click(tile(/summary of it/))
+    const text = textOf(screen.getByRole('dialog'))
+    expect(text).toContain(`Repository ${now}`)
+    if (said) expect(text).toContain(`Repository ${now} ${said}`)
+    else expect(text).not.toMatch(/A team gets|Others see/)
+  })
 
   test('the direction of a name is its own', async () => {
     four()

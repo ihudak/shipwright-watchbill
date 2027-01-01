@@ -5,7 +5,7 @@ import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { partOf } from '../model/place.ts'
-import { repoOf } from '../model/project.ts'
+import { isPrivate, repoOf } from '../model/project.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
 import { Bar } from './MachineLoad.tsx'
@@ -84,8 +84,10 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Command', command && joined(`/${command.name}`, command.endedAt === undefined
           ? `started ${when(command.startedAt, now)}` : `ended ${when(command.endedAt, now)}`)],
         ['Repository', repoOf(s) && <bdi dir="auto">{repoOf(s)}</bdi>],
-        // One's own card says where one works now, and a team may be told another.
-        ['Others see', s.repo !== repoOf(s) && s.repo && <bdi dir="auto">{s.repo}</bdi>],
+        // One's own card says where one works now, and a team may be told another. Only a project with an
+        // identity of its own can have a team.
+        ['A team gets', s.project !== undefined && !isPrivate(s.project) && s.repo !== repoOf(s) && s.repo
+          && <bdi dir="auto">{s.repo}</bdi>],
         ['Branch', d.branch],
         ['Worktree', d.worktree],
         ['Lines changed', lines(d.linesAdded, d.linesRemoved)],
