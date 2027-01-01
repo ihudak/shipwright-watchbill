@@ -13,8 +13,9 @@ export function Team(p: ViewProps) {
   return (
     <>
       <p className="note">
-        What everybody in the team sees: who, which Epic, which command, and the state. Limits, costs, accounts, machine
-        load, and your other projects are shown to you alone.
+        What everybody in the team sees: who, which Epic, which command, the summary, and the state. Why a session waits
+        or stopped, titles that Claude made up, limits, costs, accounts, machine load, and your other projects are shown
+        to you alone.
       </p>
       {!projects.length && <p>No session of a project runs now.</p>}
       {projects.map(({ id, name, sessions }) => (

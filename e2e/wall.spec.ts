@@ -177,6 +177,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await owner.evaluate(() => { document.body.dataset.loaded = 'once' })
     const wall = await wallOf(owner)
     const before = wall.sessions.find(s => s.summary === 'Writing the tests for group 2')!
+    const reason = 'Asks whether to keep the old table'
     const tile = grid.filter({ hasText: 'LAMP-6-03' })
     await expect(tile).toHaveClass(/working/)
     const sent = await fetch(`${url}/api/v1/report`, {
@@ -189,7 +190,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
         projects: [],
         sessions: [{
           id: before.id, kind: 'interactive', state: 'needs-you', since: new Date().toISOString(),
-          startedAt: before.startedAt, summary: 'Asks whether to keep the old table',
+          startedAt: before.startedAt, summary: before.summary, reason,
           epic: { key: 'LAMP-6-03' }, place: before.place,
         }],
         ended: [],
@@ -197,7 +198,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     })
     expect(sent.status).toBe(200)
     await expect(tile).toHaveClass(/needs-you/)
-    await expect(tile).toContainText('Asks whether to keep the old table')
+    await expect(tile.locator('.t span')).toHaveText([reason, before.summary])
     await expect(tile).toContainText('Needs you')
     expect(await owner.evaluate(() => document.body.dataset.loaded)).toBe('once')
   })
@@ -259,6 +260,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       expect(Object.keys(s)).not.toContain('details')
       expect(Object.keys(s)).not.toContain('machine')
       expect(Object.keys(s)).not.toContain('place')
+      expect(Object.keys(s)).not.toContain('reason')
     }
 
     const markos = orchard.getByRole('button').filter({ hasText: 'Marko' }).first()
@@ -276,7 +278,9 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     for (const name of ['Grid and list', 'Paper drawing', 'Who needs me first', 'By project', 'Team']) {
       await view(ana, name)
       await expect(ana.locator('main')).not.toContainText(/\$\d|CPU|Lantern|LAMP-/)
-      await expect(ana.locator('body')).not.toContainText(/workstation|macbook|mini|homeserver/)
+      await expect(ana.locator('body')).not.toContainText(/workstation|macbook|\bmini\b|homeserver/)
+      // Why a session of Marko's waits or stopped. The simulator of Ana sends no reason either.
+      await expect(ana.locator('body')).not.toContainText(/Asks |Wants |Waits for|Usage limit|Error from/)
     }
   })
 

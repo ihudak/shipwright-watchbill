@@ -9,7 +9,7 @@ import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
 import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
-import { projectOf, reasonOf, workOf } from './SessionTile.tsx'
+import { aboutOf, projectOf, workOf } from './SessionTile.tsx'
 import { StateMeaning } from './State.tsx'
 
 type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
@@ -20,8 +20,8 @@ export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
       <button type="button" className="x" onClick={close}>Close</button>
       <StateMeaning state={s.state} since={agoInWords(s.since, now)} />
       <h2 id="panel-title">{workOf(wall, s)}</h2>
-      <p>{s.summary}</p>
-      {reasonOf(s) && <p>{reasonOf(s)}</p>}
+      {s.reason && <p>{s.reason}</p>}
+      {aboutOf(s) && <p>{aboutOf(s)}</p>}
       {!s.mine && <Person s={s} />}
       {s.canDismiss && <Dismiss s={s} done={reload} />}
       <Facts wall={wall} now={now} s={s} />
@@ -110,6 +110,7 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
       )}
       <Section name="Session" rows={[
         ['Name', d.name],
+        ["Claude's title", d.title],
         ['ID', s.mine && s.id],
         ['Started', when(s.startedAt, now)],
         ['Last heard of', when(s.lastSeen, now)],

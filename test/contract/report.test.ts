@@ -30,6 +30,17 @@ test('the examples cover what they are named for', () => {
   expect(example('bye').reporter.bye).toBe(true)
 })
 
+test('a summary is what the person typed, else the command and the title of the Epic, else empty', () => {
+  for (const { summary, reason, details, command, epic, place } of [...everything.sessions, ...work.sessions]) {
+    const typed = details?.name?.replace(/^S\d+D\d+(P\d+)? ?/, '')
+    if (typed !== undefined) expect(summary).toBe(typed)
+    else if (!place && command && epic?.title) expect(summary).toBe(`${command.name}, ${epic.title}`)
+    expect([reason, details?.title]).not.toContain(summary)
+  }
+  // And one that has nothing of it, where the title that Claude made up stands apart.
+  expect(everything.sessions.filter(one => one.summary === '').map(one => one.details?.title)).toEqual([expect.any(String)])
+})
+
 test('a work report with a machine, a place, details, an address, servers, or a private project does not fit', () => {
   for (const extra of [
     { machine },
@@ -185,7 +196,8 @@ const refused: Record<string, [string, unknown][]> = {
   'free text that is too long': [
     'sessions.0.summary', 'sessions.0.reason', 'sessions.0.epic.title', 'sessions.0.place.order',
     'sessions.0.details.folder', 'sessions.0.details.addedFolders.0', 'sessions.0.details.branch',
-    'sessions.0.details.worktree', 'sessions.0.details.name', 'sessions.0.details.limits.1.note',
+    'sessions.0.details.worktree', 'sessions.0.details.name', 'sessions.0.details.title',
+    'sessions.0.details.limits.1.note',
   ].map((path): [string, unknown] => [path, 'x'.repeat(10_001)]),
   'a percentage outside 0 to 100': [
     ['machine.load.cpu', -1],

@@ -133,6 +133,7 @@ const Details = Type.Object({
   claudeVersion: Type.Optional(Name),
   shipwrightVersion: Type.Optional(Name),
   name: Type.Optional(Text),
+  title: Type.Optional(Text), // the one that Claude made up, where nobody named the session
   runningMs: Type.Optional(Count),
 }, closed)
 
@@ -140,9 +141,13 @@ const ReportedSession = Type.Object({
   id: Id,
   kind: Type.Union([Type.Literal('interactive'), Type.Literal('background')]),
   state: State,
+  // Why it waits for its person or has stopped. Scope 'everything' only: others never read it.
   reason: Type.Optional(Text),
   since: Time,
   startedAt: Time,
+  // What the person typed after the place in the session's name, else the command and the Epic's title,
+  // such as 'design, Export of reading lists', else empty. Others read it. So it is never a title that
+  // Claude made up, which can come from other work, and never a reason.
   summary: Text,
   project: Type.Optional(Id), // the id of a ProjectRef
   epic: Type.Optional(Epic),

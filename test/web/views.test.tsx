@@ -221,7 +221,7 @@ describe('grid and list', () => {
   test('a tile says the time, the part, the Epic, the command and the summary', async () => {
     await show()
     const grid = region('workstation')
-    expect(textOf(tile(/w-one/, grid))).toMatch(/^! Needs you 12m P2 LAMP-4-05 design summary of w-one$/)
+    expect(textOf(tile(/w-one/, grid))).toMatch(/^! Needs you 12m P2 LAMP-4-05 design Asks which of two interfaces to keep summary of w-one$/)
     expect(textOf(tile(/w-three/, grid))).toMatch(/^✓ Done 31m No project summary of w-three$/)
   })
 
@@ -231,7 +231,7 @@ describe('grid and list', () => {
     expect(tiles(next)).toEqual(['w-one', 'b-one', 'b-loose', 'w-three'])
     expect(textOf(tile(/w-one/, next))).toContain('workstation S1D1P2')
     expect(textOf(tile(/w-one/, next))).toContain('Needs you 12 min')
-    expect(textOf(tile(/w-one/, next))).toContain('Asks which of two interfaces to keep')
+    expect(textOf(tile(/w-one/, next))).toContain('design Asks which of two interfaces to keep summary of w-one !')
     expect(textOf(tile(/b-loose/, next))).toContain('macbook ~/dev/notes')
     expect(textOf(tile(/b-loose/, next))).toContain('Done 1 h')
   })
@@ -279,6 +279,48 @@ test.each<[View]>([['grid'], ['paper'], ['needs-me'], ['project'], ['team']])(
       ['h-grey', '? No signal'],
     ] as const) expect(textOf(tile(new RegExp(`summary of ${id}`)))).toContain(sign)
   })
+
+describe('what a session is about', () => {
+  // The first is without a summary, the second without a title too, the third without anything.
+  const nameless = () => Object.assign(server.wall, {
+    sessions: [
+      session('one', 'mini', { ...on('orchard', 'ORCH-1', 'fix'), summary: '', details: { title: 'Made up by Claude', folder: '/home/marko/a' } }),
+      session('two', 'mini', { ...on('orchard', 'ORCH-2', 'fix'), summary: ' ', details: { folder: '/home/marko/dev/notes/' } }),
+      session('three', 'mini', { ...on('orchard', 'ORCH-3', 'fix'), summary: '' }),
+      session('four', 'mini', {
+        ...on('orchard', 'ORCH-4', 'fix'), summary: '', state: 'stopped', reason: 'Usage limit', details: { title: 'Another title' } }),
+      session('theirs', undefined, { ...on('orchard', 'ORCH-5', 'fix'), person: ana, mine: false, summary: '' }),
+    ],
+  })
+
+  test.each<View>(['grid', 'paper', 'needs-me', 'project'])(
+    "%s: of one's own, the summary, else Claude's title, else the last part of the folder", async (view) => {
+      nameless()
+      await show(view)
+      const said = (key: RegExp) => textOf(tile(key)).replace(/ Orchard$/, '') // some views end with the project
+      expect(said(/ORCH-1/)).toMatch(/fix,? Made up by Claude$/)
+      expect(said(/ORCH-2/)).toMatch(/fix,? notes$/)
+      expect(said(/ORCH-3/)).toMatch(/fix$/)
+      expect(said(/ORCH-4/)).toMatch(/fix,? Usage limit,? Another title/)
+      expect(tile(/ORCH-4/).title).toMatch(/\nUsage limit\nAnother title$/)
+    })
+
+  test('team: what the others see too, and nothing in place of an empty summary', async () => {
+    nameless()
+    await show('team')
+    expect(textOf(tile(/ORCH-5/))).toMatch(/^A Ana ▸ Working 5m ORCH-5 · fix$/)
+    for (const key of ['ORCH-1', 'ORCH-2', 'ORCH-4']) expect(textOf(tile(new RegExp(key)))).toMatch(/· fix$/)
+    expect(screen.getByRole('main').outerHTML).not.toMatch(/Made up|notes|Usage limit|Another title/)
+    expect(textOf(screen.getByRole('main'))).toContain('which command, the summary, and the state')
+  })
+
+  test('the panel says why a session waits, and what it is about', async () => {
+    nameless()
+    await show()
+    await user.click(tile(/ORCH-4/))
+    expect(textOf(screen.getByRole('dialog'))).toContain('ORCH-4 · fix Usage limit Another title')
+  })
+})
 
 test('the frame says what the signs mean', async () => {
   await show()
@@ -420,7 +462,8 @@ describe('the panel', () => {
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
     plan: 'Enterprise', limits: [
       { name: '5 h', percent: 42, resetsAt: before(-116.5) }, { name: '7 d', percent: 93, note: 'shared by all' },
-    ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', runningMs: 9_000_000,
+    ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', title: 'Login fails at night',
+    runningMs: 9_000_000,
   }
   // What the panel says of each field, and of no other.
   const says: Record<keyof Details, string[]> = {
@@ -432,6 +475,7 @@ describe('the panel', () => {
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
     limits: ['5 h 42% resets in 1 h 56 min', '7 d 93% shared by all'],
     claudeVersion: ['Claude Code 2.1.358'], shipwrightVersion: ['Shipwright 1.212.1'], name: ['Name S1D1P10 later on'],
+    title: ["Claude's title Login fails at night"],
     runningMs: ['Running 2 h 30 min'],
   }
 

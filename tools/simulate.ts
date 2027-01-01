@@ -34,26 +34,27 @@ const MACHINES = [
 const CONTAINER = { name: 'notes-48213', version: '0.11.0', mode: 'restricted', cpus: 4, memoryBytes: 8 * GB }
 const IN_CONTAINER = 8
 
-// machine, desktop, part, state, project, Epic, command, summary, minutes in that state, context %, plan
-type Row = [number, number, number, State, ProjectName | '', string, string, string, number, number, string]
+// machine, desktop, part, state, project, Epic, command, summary, minutes in that state, context %, plan,
+// and why it waits or stopped. The summaries stand for what a person types as the session's name.
+type Row = [number, number, number, State, ProjectName | '', string, string, string, number, number, string, string?]
 const ROWS: Row[] = [
-  [0, 1, 1, 'needs-you', 'Lantern', 'LAMP-4-05', 'design', 'Asks which of two interfaces to keep', 12, 61, 'Personal'],
+  [0, 1, 1, 'needs-you', 'Lantern', 'LAMP-4-05', 'design', 'Export of reading lists', 12, 61, 'Personal', 'Asks which of two interfaces to keep'],
   [0, 1, 2, 'working', 'Lantern', 'LAMP-6-03', 'implement', 'Writing the tests for group 2', 4, 38, 'Personal'],
   [0, 1, 3, 'working', 'Lantern', 'LAMP-6-01', 'conformance', 'Tracing requirement 14 of 22', 9, 44, 'Personal'],
   [0, 2, 1, 'done', '', '', '', 'Superpowers brainstorming', 31, 52, 'Personal'],
   [0, 2, 2, 'working', '', '', '', 'Dotfiles clean-up', 2, 27, 'Personal'],
   [0, 3, 1, 'working', 'Orchard', 'ORCH-010-02', 'implement', 'Onboarding screens, group 3', 15, 70, 'Team'],
-  [0, 3, 2, 'needs-you', 'Orchard', 'ORCH-020-01', 'specify', 'Wants permission to run a command', 3, 35, 'Team'],
+  [0, 3, 2, 'needs-you', 'Orchard', 'ORCH-020-01', 'specify', 'Reminders by e-mail', 3, 35, 'Team', 'Wants permission to run a command'],
   [0, 3, 3, 'done', 'Orchard', 'ORCH-021-04', 'design', 'Design pushed, pull request open', 48, 66, 'Team'],
   [0, 4, 1, 'working', '', '', '', 'Notes clean-up', 120, 12, 'Personal'],
   [1, 1, 1, 'working', 'Orchard', 'ORCH-010-03', 'fix', 'Failing login test', 6, 49, 'Team'],
   [1, 1, 2, 'working', 'Orchard', 'ORCH-022-01', 'implement', 'Building the session list', 22, 73, 'Team'],
-  [1, 1, 3, 'stopped', 'Orchard', 'ORCH-020-03', 'design', 'Usage limit until 21:00', 37, 58, 'Team'],
+  [1, 1, 3, 'stopped', 'Orchard', 'ORCH-020-03', 'design', 'Quiet hours', 37, 58, 'Team', 'Usage limit until 21:00'],
   [1, 2, 1, 'working', 'Orchard', 'ORCH-021-01', 'scan', 'Security scan, 3 of 9 parts', 18, 41, 'Team'],
   [1, 2, 2, 'working', 'Bookstore', 'BOOK-1-02', 'implement', 'Back-in-stock e-mail', 7, 33, 'Enterprise'],
   [1, 3, 1, 'done', 'Bookstore', 'BOOK-1-01', 'conformance', 'Passed, 18 of 18', 65, 47, 'Enterprise'],
   [2, 1, 1, 'working', 'Bookstore', 'BOOK-2-01', 'epics', 'Drafting Epic 4 of 7', 5, 29, 'Enterprise'],
-  [2, 1, 2, 'needs-you', 'Bookstore', 'BOOK-2', 'create-ard', 'Asks to accept a risk', 26, 55, 'Enterprise'],
+  [2, 1, 2, 'needs-you', 'Bookstore', 'BOOK-2', 'create-ard', 'Gift cards', 26, 55, 'Enterprise', 'Asks to accept a risk'],
   [2, 2, 1, 'working', 'Lantern', 'LAMP-3-02', 'specify', 'Reading the parent PRD', 1, 18, 'Personal'],
   [2, 2, 2, 'working', 'Lantern', 'LAMP-3-04', 'design', 'Threat review', 11, 63, 'Personal'],
   [2, 2, 3, 'done', 'Lantern', 'LAMP-3-01', 'implement', 'All tests pass, pull request open', 15, 71, 'Personal'],
@@ -82,13 +83,14 @@ const DONE: Record<string, string> = {
 }
 
 // The states that wait for their person. most: as many as the mockup has. least: so many stay.
-// comes and goes: the chance in a round that one begins to wait, or goes on working.
+// comes and goes: the chance in a round that one begins to wait, or goes on working. why: the reasons;
+// what is done needs none.
 const WAITING = [
-  { state: 'needs-you', most: 3, least: 1, comes: 0.12, goes: 0.07, says: [
+  { state: 'needs-you', most: 3, least: 1, comes: 0.12, goes: 0.07, why: [
     'Asks which of two interfaces to keep', 'Wants permission to run a command', 'Asks to accept a risk', 'Waits for an answer',
   ] },
-  { state: 'done', most: 5, least: 2, comes: 0.1, goes: 0.05, says: ['Done'] },
-  { state: 'stopped', most: 1, least: 0, comes: 0.02, goes: 0.03, says: ['Usage limit until 21:00', 'Error from the API'] },
+  { state: 'done', most: 5, least: 2, comes: 0.1, goes: 0.05, why: [] },
+  { state: 'stopped', most: 1, least: 0, comes: 0.02, goes: 0.03, why: ['Usage limit until 21:00', 'Error from the API'] },
 ] as const
 
 const MINUTE = 60_000
@@ -98,7 +100,7 @@ const iso = (time: number) => new Date(time).toISOString()
 type Slot = {
   i: number; machine: number; desktop: number; part: number; plan: string
   project: ProjectName | ''; epic: string; command: string
-  state: State; summary: string; since: number; started: number; commandStarted: number
+  state: State; summary: string; reason?: string; since: number; started: number; commandStarted: number
   context: number; tokensIn: number; tokensOut: number; cost: number; linesAdded: number; linesRemoved: number
   away?: { how: 'closed' | 'crashed'; at: number; back: number } // back: the round in which it returns
 }
@@ -128,9 +130,9 @@ export function createSimulation({ names, scope, seed }: Settings) {
   let round = 0
 
   const begin = (now: number): Slot[] => ROWS.map((row, i) => {
-    const [machine, desktop, part, state, project, epic, command, summary, minutes, context, plan] = row
+    const [machine, desktop, part, state, project, epic, command, summary, minutes, context, plan, reason] = row
     return {
-      i, machine, desktop, part, plan, project, epic, command, state, summary,
+      i, machine, desktop, part, plan, project, epic, command, state, summary, reason,
       since: now - minutes * MINUTE, started: now - (300 - i * 3) * MINUTE,
       commandStarted: now - (minutes + 35) * MINUTE,
       context, tokensIn: context * 10_000, tokensOut: (10 + i) * 1000, cost: 1.7 + i * 1.13,
@@ -138,8 +140,8 @@ export function createSimulation({ names, scope, seed }: Settings) {
     }
   })
 
-  function setState(slot: Slot, state: State, summary: string, now: number): void {
-    Object.assign(slot, { state, summary, since: now })
+  function setState(slot: Slot, state: State, now: number, reason?: string): void {
+    Object.assign(slot, { state, reason, since: now })
   }
 
   const working = (slot: Slot): string => slot.command ? WORKING[slot.command]! : pick(CHORES)
@@ -151,8 +153,9 @@ export function createSimulation({ names, scope, seed }: Settings) {
         slot.epic = slot.epic.replace(/\d+$/, n => String(Number(n) + 1).padStart(n.length, '0'))
       slot.command = NEXT[slot.command] ?? ''
       slot.commandStarted = now
+      slot.summary = working(slot)
     }
-    setState(slot, 'working', working(slot), now)
+    setState(slot, 'working', now)
   }
 
   // Counts in a summary go up, and begin again after the last.
@@ -178,8 +181,8 @@ export function createSimulation({ names, scope, seed }: Settings) {
         // After a crash the session is taken up again. After closing, a new one starts in its place.
         if (slot.away.how === 'closed') {
           Object.assign(slot, { started: now, commandStarted: now, context: 8, tokensIn: 80_000, tokensOut: 2000,
-            cost: 0.2, linesAdded: 0, linesRemoved: 0 })
-          setState(slot, 'working', working(slot), now)
+            cost: 0.2, linesAdded: 0, linesRemoved: 0, summary: working(slot) })
+          setState(slot, 'working', now)
         }
         delete slot.away
       }
@@ -194,12 +197,13 @@ export function createSimulation({ names, scope, seed }: Settings) {
     }
 
     const here = slots.filter(s => !s.away && s.i !== IN_CONTAINER)
-    for (const { state, most, least, comes, goes, says } of WAITING) {
+    for (const { state, most, least, comes, goes, why } of WAITING) {
       const waiting = here.filter(s => s.state === state)
       if (waiting.length > least && chance(goes)) goOn(pick(waiting), now)
       else if (waiting.length < most && chance(comes)) {
         const slot = pick(here.filter(s => s.state === 'working'))
-        setState(slot, state, state === 'done' ? DONE[slot.command] ?? says[0] : pick(says), now)
+        if (state === 'done') slot.summary = DONE[slot.command] ?? slot.summary
+        setState(slot, state, now, pick<string>(why))
       }
     }
 
@@ -215,19 +219,22 @@ export function createSimulation({ names, scope, seed }: Settings) {
     || (names === 'some' && (machine === 0 ? i !== 4 && i !== IN_CONTAINER : machine === 1 && desktop === 1))
 
   function session(slot: Slot, now: number): ReportedSession {
-    const { i, state, summary, project, epic, command, plan } = slot
+    const { i, state, reason, project, epic, command, plan } = slot
     const work = scope === 'work'
-    const name = placed(slot) ? `S1D${slot.desktop}P${slot.part} ${summary}` : summary
+    // Where nobody named the session, the text is the title that Claude made up, and no summary.
+    const named = placed(slot)
+    const order = `P${slot.part} ${slot.summary}`
     return {
-      id: idOf(i), kind: 'interactive', state, since: iso(slot.since), startedAt: iso(slot.started), summary,
+      id: idOf(i), kind: 'interactive', state, since: iso(slot.since), startedAt: iso(slot.started),
+      summary: named ? slot.summary : '',
       ...(project && { project: PROJECTS[project].id }),
       ...(epic && { epic: { key: epic } }),
       ...(command && {
         command: { name: command, works: true, startedAt: iso(slot.commandStarted),
           ...(state === 'done' && { endedAt: iso(slot.since) }) },
       }),
-      ...(!work && (state === 'needs-you' || state === 'stopped') && { reason: summary }),
-      ...(!work && placed(slot) && { place: { screen: 1, desktop: slot.desktop, order: `P${slot.part} ${summary}` } }),
+      ...(!work && reason !== undefined && { reason }),
+      ...(!work && named && { place: { screen: 1, desktop: slot.desktop, order } }),
       ...(!work && {
         details: {
           folder: `/home/you/dev/${project ? project.toLowerCase() : ['notes', 'dotfiles', 'scripts'][i % 3]}`,
@@ -241,7 +248,8 @@ export function createSimulation({ names, scope, seed }: Settings) {
             { name: '5 h', percent: 42, resetsAt: iso(begun + 116 * MINUTE) },
             { name: '7 d', percent: 63, resetsAt: iso(begun + 3 * 24 * 60 * MINUTE) },
           ],
-          claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name, runningMs: now - slot.started,
+          claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', runningMs: now - slot.started,
+          ...(named ? { name: `S1D${slot.desktop}${order}` } : { title: slot.summary }),
         },
       }),
     }

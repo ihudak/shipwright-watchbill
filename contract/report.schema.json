@@ -521,6 +521,10 @@
                     "type": "string",
                     "maxLength": 10000
                   },
+                  "title": {
+                    "type": "string",
+                    "maxLength": 10000
+                  },
                   "runningMs": {
                     "type": "integer",
                     "minimum": 0,

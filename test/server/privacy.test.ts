@@ -202,11 +202,37 @@ describe.each(Object.entries(MOMENTS))('the wall %s', (_, moment) => {
   })
 })
 
+test('why a session waits and the title that Claude made up are its owner\'s alone', async () => {
+  const { app, db } = await startApp({ now: () => t0 })
+  const [ana, marko, admin] = [signedIn(app, 'Ana'), signedIn(app, 'Marko'), signedIn(app, { name: 'Admin', admin: true })]
+  const project = { id: '3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10', name: 'Orchard', key: 'wbp_example-orchard' }
+  const since = '2026-12-31T09:00:00Z'
+  const res = await post(app, '/api/v1/report', {
+    v: 1, reporter: { id: '4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b', seq: 1, version: '1', scope: 'everything' },
+    projects: [project], ended: [],
+    sessions: [{
+      id: 'a', kind: 'interactive', state: 'stopped', since, startedAt: since, project: project.id, summary: '',
+      reason: 'Usage limit until 21:00', details: { title: 'Pricing of Lantern', folder: '/home/ana/lantern' },
+    }],
+  }, { authorization: `Bearer ${createKey(db, ana.id, 'mini', t0).key}` })
+  expect(res.json()).toMatchObject({ ok: true })
+  resolveProject(db, marko.id, project, t0)
+  const wall = async (who: { cookie: string }) =>
+    (await app.inject({ url: '/api/v1/wall', headers: { cookie: who.cookie } })).json()
+  expect((await wall(ana)).sessions).toMatchObject(
+    [{ summary: '', reason: 'Usage limit until 21:00', details: { title: 'Pricing of Lantern' } }])
+  for (const who of [marko, admin]) {
+    const theirs = await wall(who)
+    expect(theirs.sessions).toMatchObject([{ id: 'a', state: 'stopped', summary: '' }])
+    expect(JSON.stringify(theirs)).not.toMatch(/Usage limit|Pricing|Lantern|lantern/)
+  }
+})
+
 test('Ana sees what she reported, so that the markers can be found at all', async () => {
   const s = await setUp()
   const seen = found(await s.get('ana', '/api/v1/wall'), s.marked)
   expect(seen).toEqual(expect.arrayContaining([
-    ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.place.screen',
+    ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.title', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.place.screen',
     'machine.name', 'machine.load.cpu', 'machine.memoryBytes', 'machine.container.name', 'projects.servers',
   ]))
 })

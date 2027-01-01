@@ -64,10 +64,10 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].id` | The session's number | Yes | Yes |
 | `sessions[].kind` | Interactive or background | Yes | Yes |
 | `sessions[].state` | Working, needs you, done, or stopped | Yes | Yes |
-| `sessions[].reason` | Why it waits or stopped, which can tell of your limits | Yes | No |
+| `sessions[].reason` | Why it waits for you or has stopped, which can tell of your limits. It stands here and nowhere else | Yes | No |
 | `sessions[].since` | Since when it is in that state | Yes | Yes |
 | `sessions[].startedAt` | When it started | Yes | Yes |
-| `sessions[].summary` | One line: what you typed after the place in the session's name, else the command and the Epic's title | Yes | Yes, never a title that Claude made up |
+| `sessions[].summary` | One line: what you typed after the place in the session's name, else the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
 | `sessions[].project` | Which of the projects | Yes | Yes |
 | `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
 | `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |
@@ -109,6 +109,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |
 | `sessions[].details.shipwrightVersion` | The version of Shipwright | Yes | No |
 | `sessions[].details.name` | The session's whole name | Yes | No |
+| `sessions[].details.title` | The title that Claude made up, which can come from other work | Yes | No |
 | `sessions[].details.runningMs` | How long it has run | Yes | No |
 | `ended` | Sessions that are gone | Yes | Those of the projects |
 | `ended[].id` | The session's number | Yes | Yes |
@@ -135,7 +136,9 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 
 - You see all that your own reports hold.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
-  command, state, summary and since when. This holds also where your report held everything.
+  command, state, summary and since when. This holds also where your report held everything. They never
+  see why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
+  see none.
 - The server's admins see your sessions of the projects that you are in, as a team gets them, also
   where they are not in the project themselves.
 - A session without a project, or in a project without `project.yml`, is shown to you alone.

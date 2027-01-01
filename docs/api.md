@@ -86,6 +86,16 @@ least once a minute: after two minutes without one, the server shows the session
 - `reporter.seq`: a whole number that is higher in each report than in the one before. A reporter that
   starts again and counts from 0 needs a new `id`.
 - `sessions`: all that run. A session of this reporter that is not in the list is taken off the wall.
+- `sessions[].summary`: what the person typed after the place in the session's name. Where they typed
+  nothing, the command and the Epic's title, such as `design, Export of reading lists`. Where there is no
+  such title either, an empty text. Everybody in the project reads it, also on a server that gets
+  `everything`. So never send a title that Claude made up, which can come from other work, and never a
+  reason.
+- `sessions[].details.title`: the title that Claude made up, for a session that nobody named. Only the
+  session's person sees it, in place of an empty summary, and the last part of `details.folder` where
+  there is no title.
+- `sessions[].reason`: why the session waits for its person or has stopped, such as
+  `Usage limit until 21:00`. Only its person sees it. Send it in no other field.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
 - `reporter.bye`: `true` in the last report of a reporter that ends. Its sessions are then taken off
   the wall, whatever `sessions` holds (crashed ones stay), and it does not turn *No signal*. A goodbye without `machine`

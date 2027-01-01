@@ -71,6 +71,8 @@ export function placeName(place: Place): string {
   return `S${place.screen}D${place.desktop}${part === undefined ? '' : `P${part}`}`
 }
 
+export const lastPart = (folder: string): string => folder.split('/').filter(Boolean).at(-1) ?? folder
+
 // A folder with the home folder as ~, on Linux and macOS.
 export const shortFolder = (folder: string): string =>
   folder.replace(/^(\/home\/[^/]+|\/Users\/[^/]+|\/root)(?=\/|$)/, '~')

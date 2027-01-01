@@ -11,6 +11,7 @@ const rounds = (settings: Partial<Settings>, n: number): Report[][] => {
   const simulation = createSimulation({ names: 'all', scope: 'everything', seed: 1, ...settings })
   return Array.from({ length: n }, (_, i) => simulation.next(START + i * EVERY))
 }
+const REASONS = /Asks |Wants |Waits |Usage limit|Error from/
 const sessionsOf = (reports: Report[]) => reports.flatMap(r => r.sessions)
 const placed = (reports: Report[]) => sessionsOf(reports).filter(s => s.place).length
 const counts = (reports: Report[]) => Object.fromEntries(
@@ -31,6 +32,25 @@ describe('the simulator', () => {
 
   test.each([['all', 25], ['some', 10], ['none', 0]] as const)('with names %s, %i sessions have a place', (names, n) => {
     expect(placed(rounds({ names }, 1)[0]!)).toBe(n)
+  })
+
+  test('says why a session waits in its reason alone, and nothing of it to a team', () => {
+    const all = sessionsOf(rounds({}, HOUR).flat())
+    for (const s of all) {
+      expect(s.reason !== undefined, s.state).toBe(s.state === 'needs-you' || s.state === 'stopped')
+      expect(s.summary).not.toMatch(REASONS)
+      expect(s.summary).not.toBe('')
+      expect(s.details!.name).toBe(`S1D${s.place!.desktop}${s.place!.order}`)
+      expect(s.place!.order).toMatch(new RegExp(`^P\\d ${s.summary}$`))
+    }
+    expect(all.filter(s => s.reason).every(s => REASONS.test(s.reason!))).toBe(true)
+    expect(JSON.stringify(rounds({ scope: 'work' }, HOUR))).not.toMatch(REASONS)
+  })
+
+  test('a session that nobody named has no summary, and the title that Claude made up', () => {
+    for (const s of sessionsOf(rounds({ names: 'some' }, 1)[0]!))
+      if (s.place) expect(s.details!).not.toHaveProperty('title')
+      else expect([s.summary, s.details!.title, s.details!.name]).toEqual(['', expect.stringMatching(/./), undefined])
   })
 
   test('the container speaks once, so that its session turns grey', () => {
