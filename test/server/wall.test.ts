@@ -3,10 +3,11 @@ import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
 import { applyReport } from '../../server/intake.ts'
-import { setGreyDays } from '../../server/people.ts'
+import { createKey } from '../../server/keys.ts'
+import { createInvitation, createReset, setGreyDays, setTeam } from '../../server/people.ts'
 import { resolveProject, setStatus } from '../../server/projects.ts'
 import { everyMinute } from '../../server/events.ts'
-import { cleanUp, readWall, turnedSilent } from '../../server/wall.ts'
+import { cleanUp, readWall, turnedSilent, type Wall } from '../../server/wall.ts'
 import { addPerson, memoryDb, post, signedIn, startApp } from '../helpers.ts'
 
 const t0 = Date.parse('2026-12-31T10:00:00Z')
@@ -212,6 +213,87 @@ describe('after a restart of the server', () => {
     expect(s.state()).toBe('working')
     s.pass(121_000)
     expect(s.state()).toBe('no-signal')
+  })
+})
+
+describe('a clock that is set back', () => {
+  // A server that has run for three hours. Ana has three sessions of Orchard, each of its own reporter:
+  // 'live' was heard of right now, 'old' three hours ago, and 'crashed' crashed now. Then the clock
+  // is set back by an hour, and nobody is heard of any more.
+  async function setBack({ restart = false } = {}) {
+    let now = t0
+    let { app, db } = await startApp({ now: () => now })
+    const ana = signedIn(app, 'Ana')
+    const { key } = createKey(db, ana.id, 'mini', now)
+    const ref = { id: P, name: 'Orchard', key: KEY }
+    const command = { name: 'design', works: true, startedAt: iso(t0) }
+    const hear = (id: string, more: Partial<Report> = {}) => applyReport(db, ana.id, report(id, {
+      projects: [ref], sessions: [session(id, { project: P, epic: { key: 'ORCH-1' }, command })], ...more,
+    }), now)
+    let last = now
+    const minute = () => { everyMinute(app, last, now); last = now }
+    hear('old')
+    now += 3 * HOUR
+    hear('live')
+    hear('crashed')
+    hear('crashed', { sessions: [], ended: crash('crashed', now) })
+    minute()
+    if (restart) await app.close()
+    now -= HOUR
+    if (restart) app = (await startApp({ db, now: () => now })).app
+    else minute()
+    const back = now
+    return {
+      db, ana, minute, back, at: (ms: number) => { now = back + ms },
+      states: async () => Object.fromEntries(((await app.inject({ url: '/api/v1/wall', headers: { cookie: ana.cookie } }))
+        .json() as Wall).sessions.map(s => [s.id, s.state])),
+      others: async () => Object.fromEntries((await post(app, '/api/v1/epic-check',
+        { v: 1, scope: 'everything', project: ref, key: 'ORCH-1', sessionId: 'asking' }, { authorization: `Bearer ${key}` }))
+        .json().others.map((o: { lastSeen: string; kind: string }) => [o.lastSeen, o.kind])),
+    }
+  }
+
+  test.each([false, true])('gives who was heard of two minutes, and nobody more, also where the server was off: %s', async (restart) => {
+    const s = await setBack({ restart })
+    s.at(2 * MINUTE)
+    expect(await s.states()).toEqual({ old: 'no-signal', live: 'working', crashed: 'stopped' })
+    expect(await s.others()).toEqual({ [iso(t0)]: 'silent', [iso(s.back)]: 'running' })
+    s.at(2 * MINUTE + 1)
+    expect(await s.states()).toEqual({ old: 'no-signal', live: 'no-signal', crashed: 'stopped' })
+    expect(await s.others()).toEqual({ [iso(t0)]: 'silent', [iso(s.back)]: 'silent' })
+  })
+
+  test('a crashed session goes a day later all the same', async () => {
+    const s = await setBack()
+    s.at(DAY)
+    s.minute()
+    expect(await s.states()).toHaveProperty('crashed')
+    s.at(DAY + 1)
+    s.minute()
+    expect(await s.states()).not.toHaveProperty('crashed')
+  })
+
+  test('the time when the server was last at work does not lie ahead', async () => {
+    const s = await setBack()
+    expect(s.db.prepare("SELECT value FROM setting WHERE name = 'alive'").get()!.value).toBe(String(s.back))
+  })
+
+  test('no sign-in and no link lasts longer than a new one', async () => {
+    const { app, db } = await startApp({ now: () => t0 })
+    const ana = signedIn(app, { name: 'Ana', admin: true })
+    setTeam(db, true)
+    createInvitation(db, { email: 'marko@example.com', name: null }, ana.id, t0)
+    createReset(db, ana.id, null, t0)
+    const ends = () => [
+      db.prepare('SELECT expires FROM signin').get()!.expires,
+      ...db.prepare('SELECT expires FROM invitation ORDER BY kind').all().map(row => row.expires),
+    ]
+    expect(ends()).toEqual([t0 + 30 * DAY, t0 + 7 * DAY, t0 + DAY])
+    everyMinute(app, t0, t0 + MINUTE)
+    expect(ends()).toEqual([t0 + 30 * DAY, t0 + 7 * DAY, t0 + DAY])
+    const back = t0 - 365 * DAY
+    everyMinute(app, t0 + MINUTE, back)
+    expect(ends()).toEqual([back + 30 * DAY, back + 7 * DAY, back + DAY])
   })
 })
 

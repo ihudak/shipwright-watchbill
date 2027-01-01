@@ -26,7 +26,7 @@ declare module 'fastify' {
     db: Db
     config: Config
     now: () => number
-    startedAt: number // by the same clock
+    startedAt: number // by the same clock. It moves when the clock is set back, so nobody keeps it
     events: Events
   }
 }
@@ -140,12 +140,12 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.decorate('config', config)
   app.decorate('now', now)
   const startedAt = now()
-  noteStart(db)
+  noteStart(db, startedAt)
   app.decorate('startedAt', startedAt)
   app.decorate('events', createEvents(db, now))
   // An event stream never ends by itself, and a stop waits for the requests that run.
   app.addHook('preClose', async () => app.events.close())
-  app.addHook('onClose', async () => noteAlive(db, startedAt, now()))
+  app.addHook('onClose', async () => noteAlive(db, app.startedAt, now()))
   app.decorateRequest('person', null)
   app.decorateRequest('keyOwner', null)
   app.setErrorHandler(handle)

@@ -5,7 +5,7 @@ import { randomInt } from 'node:crypto'
 import { Type } from 'typebox'
 import { VERSIONS } from '../contract/report.ts'
 import { hearingOfPerson } from './access.ts'
-import { type Db, tx } from './db.ts'
+import { DAY, type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import {
   emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
@@ -20,7 +20,6 @@ declare module 'fastify' {
 }
 
 const COOKIE = 'watchbill'
-const DAY = 24 * 60 * 60 * 1000
 const LASTS = 30 * DAY
 
 export function requirePerson(req: FastifyRequest): Person {
@@ -63,6 +62,11 @@ export function only(check: (req: FastifyRequest) => Person) {
 
 export const personOnly = only(requirePerson)
 export const adminOnly = only(requireAdmin)
+
+// For a clock that was set back: no sign-in lasts longer than one that begins now.
+export function shortenSignIns(db: Db, now: number): void {
+  db.prepare('UPDATE signin SET expires = ?1 WHERE expires > ?1').run(now + LASTS)
+}
 
 // Returns the token for the cookie. The database holds only its hash.
 export function createSignIn(db: Db, person: string, now: number): string {

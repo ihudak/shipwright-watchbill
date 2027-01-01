@@ -174,6 +174,13 @@ test('go here next: needs you, stopped, done, the longest wait first', () => {
   expect(all[0]!.id).toBe('done-15m')
 })
 
+test('go here next: a wait that begins in the future, by a clock that is wrong, sorts like any other', () => {
+  const wait = (id: string, seconds: number, state: 'needs-you' | 'done' = 'needs-you') =>
+    session({ id, state, since: iso(seconds) })
+  const all = [wait('ahead-more', +7200), wait('done', -900, 'done'), wait('ahead', +600), wait('now', 0), wait('before', -300)]
+  expect(goHereNext(all).map(s => s.id)).toEqual(['before', 'now', 'ahead', 'ahead-more', 'done'])
+})
+
 test('go here next: the same wait goes by id', () => {
   const b = session({ id: 'b', state: 'done' })
   const a = session({ id: 'a', state: 'done' })

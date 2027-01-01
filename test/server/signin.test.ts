@@ -262,7 +262,6 @@ describe('me', () => {
     expect((await me(app, cookie)).json()).toMatchObject({ name: 'Ana', view: 'grid' })
   })
 
-  // 4
   test('a picture starts with https:// and is stored as the address reads', async () => {
     const { app, cookie } = await setUp()
     const put = (picture: string) =>
@@ -278,7 +277,6 @@ describe('me', () => {
       .toEqual([400, { error: 'The picture can have at most 2000 characters', field: 'picture' }])
   })
 
-  // 9
   test('without a sign-in, or without the right, the body is not looked at', async () => {
     const config = readConfig({ PUBLIC_URL: 'http://watchbill.example.com' })
     const app = buildApp({ db: memoryDb(), config, log: () => {} })

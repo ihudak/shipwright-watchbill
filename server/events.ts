@@ -3,7 +3,7 @@ import type { Writable } from 'node:stream'
 import type { FastifyInstance } from 'fastify'
 import { whoSeesEach } from './access.ts'
 import type { Db } from './db.ts'
-import { cleanUp, expired, noteAlive, turnedSilent } from './wall.ts'
+import { cleanUp, expired, noteAlive, noteStart, turnedSilent } from './wall.ts'
 
 const MOST_LINES = 10 // of one person, one for each browser tab
 const BETWEEN = 1000 // at most one event in this time for each line
@@ -91,10 +91,16 @@ export function createEvents(db: Db, now: () => number) {
   }
 }
 
-// What time alone brings: sessions that turned silent since from, and what has been kept long enough.
-// It also notes that the server is at work.
+// What time alone brings: sessions that turned silent since from, when this ran last, and what has been
+// kept long enough. It also notes that the server is at work.
 export function everyMinute(app: FastifyInstance, from: number, now: number): void {
-  const { db, events, startedAt } = app
+  const { db, events } = app
+  // The clock was set back. Everybody has two minutes again, as after a start.
+  if (now < from) {
+    noteStart(db, now)
+    app.startedAt = from = now
+  }
+  const { startedAt } = app
   const { sessions, reporters } = expired(db, now)
   // Who is told is read before the rows go.
   const told = whoSeesEach(db, [...turnedSilent(db, from, now, startedAt), ...sessions, ...reporters])

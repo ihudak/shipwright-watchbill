@@ -1,7 +1,7 @@
 // People, the links that invite them or reset a password, and the settings of the server.
 import { randomUUID } from 'node:crypto'
 import type { Config } from './config.ts'
-import { type Db, tx } from './db.ts'
+import { DAY, type Db, keepSetting, setting, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { heedNewAdmin } from './projects.ts'
 import { hashPassword, hashToken, newToken } from './secrets.ts'
@@ -76,22 +76,14 @@ export function updatePerson(db: Db, id: string, changes: Changes): void {
 export const hasAdmin = (db: Db): boolean => db.prepare('SELECT 1 FROM person WHERE admin = 1').get() !== undefined
 
 // Whether this server is for a team, and not for one person only.
-export const teamOn = (db: Db): boolean =>
-  db.prepare("SELECT value FROM setting WHERE name = 'team'").get()?.value === '1'
-
-export function setTeam(db: Db, team: boolean): void {
-  db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('team', ?)").run(team ? '1' : '0')
-}
+export const teamOn = (db: Db): boolean => setting(db, 'team') === '1'
+export const setTeam = (db: Db, team: boolean): void => keepSetting(db, 'team', Number(team))
 
 const GREY_DAYS = 3
 
 // How many days a machine or session that is silent stays in sight.
-export const greyDays = (db: Db): number =>
-  Number(db.prepare("SELECT value FROM setting WHERE name = 'greyDays'").get()?.value ?? GREY_DAYS)
-
-export function setGreyDays(db: Db, days: number): void {
-  db.prepare("INSERT OR REPLACE INTO setting (name, value) VALUES ('greyDays', ?)").run(String(days))
-}
+export const greyDays = (db: Db): number => Number(setting(db, 'greyDays') ?? GREY_DAYS)
+export const setGreyDays = (db: Db, days: number): void => keepSetting(db, 'greyDays', days)
 
 // Reads the ways a person can sign in: a password, and the issuers of their accounts. The statements
 // are prepared once, for however many people are asked about.
@@ -156,9 +148,15 @@ export function removePerson(db: Db, id: string): void {
 }
 
 // A link invites a new person, or lets one set a new password. It works once, until it is too old.
-const DAY = 24 * 60 * 60 * 1000
 const INVITE_LASTS = 7 * DAY
 const RESET_LASTS = DAY
+
+// For a clock that was set back: no link lasts longer than one that is made now.
+export function shortenLinks(db: Db, now: number): void {
+  const shorten = db.prepare('UPDATE invitation SET expires = :end WHERE kind = :kind AND expires > :end')
+  shorten.run({ kind: 'invite', end: now + INVITE_LASTS })
+  shorten.run({ kind: 'reset', end: now + RESET_LASTS })
+}
 
 export type Link =
   | { kind: 'invite'; email: string; name: string | null; person: null }

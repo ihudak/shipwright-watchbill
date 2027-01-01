@@ -3,6 +3,8 @@ import { DatabaseSync } from 'node:sqlite'
 
 export type Db = DatabaseSync
 
+export const DAY = 24 * 60 * 60 * 1000
+
 // Each text takes the database one version further. A released one is never changed: add another.
 const UPGRADES = [
   `
@@ -165,6 +167,14 @@ export function openDb(file: string): Db {
     db.close()
     throw error
   }
+}
+
+// What an admin has set, and what the server notes for itself: a text under a name.
+export const setting = (db: Db, name: string): string | undefined =>
+  db.prepare('SELECT value FROM setting WHERE name = ?').get(name)?.value as string | undefined
+
+export function keepSetting(db: Db, name: string, value: number): void {
+  db.prepare('INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?)').run(name, String(value))
 }
 
 // Runs the work in one transaction: all of it is kept, or none. It does not nest, and async work

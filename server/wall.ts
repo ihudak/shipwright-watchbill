@@ -4,10 +4,11 @@ import { createHash } from 'node:crypto'
 import type { Command, Details, Epic, Load, Place, State } from '../contract/report.ts'
 import { verdict } from '../contract/load.ts'
 import { maySeeEach } from './access.ts'
-import { type Db, tx } from './db.ts'
+import { DAY, type Db, keepSetting, setting, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { greyDays } from './people.ts'
+import { greyDays, shortenLinks } from './people.ts'
 import { dropPrivate, listProjects } from './projects.ts'
+import { shortenSignIns } from './signin.ts'
 
 // The pages import these types, and nothing else of this file.
 export type ShownState = State | 'no-signal'
@@ -53,37 +54,40 @@ export type Wall = {
 }
 
 const SILENT_AFTER = 120_000
-const DAY = 24 * 60 * 60 * 1000 // a crashed session stays this long
+const CRASHED_STAYS = DAY
 
 const iso = (time: number) => new Date(time).toISOString()
-
-const setting = (db: Db, name: string): number | undefined => {
-  const value = db.prepare('SELECT value FROM setting WHERE name = ?').get(name)?.value
-  return value === undefined ? undefined : Number(value)
-}
-const keep = (db: Db, name: string, time: number) =>
-  db.prepare('INSERT OR REPLACE INTO setting (name, value) VALUES (?, ?)').run(name, String(time))
 
 // Notes in 'alive' when the server was last at work. One that has not listened for two minutes yet
 // knows nothing of who is silent, and leaves what an earlier run noted.
 export function noteAlive(db: Db, startedAt: number, now: number): void {
-  if (now - startedAt >= SILENT_AFTER) keep(db, 'alive', now)
+  if (now - startedAt >= SILENT_AFTER) keepSetting(db, 'alive', now)
 }
 
-// For the start of the server: keeps when the run before was last at work, since this one overwrites it.
-export function noteStart(db: Db): void {
-  const alive = setting(db, 'alive')
-  if (alive !== undefined) keep(db, 'aliveBefore', alive)
+// For the start of the server, and for its clock being set back, which counts as a start. Keeps when the
+// server was last at work before, since this run overwrites it. What it noted by a clock that was ahead
+// is brought back to now: else a dead session would go on working until the clock has caught up, and a
+// crashed one, a sign-in and a link would last too long.
+export function noteStart(db: Db, now: number): void {
+  tx(db, () => {
+    const alive = setting(db, 'alive')
+    if (alive !== undefined) keepSetting(db, 'aliveBefore', Number(alive))
+    if (Number(alive) > now) keepSetting(db, 'alive', now)
+    db.prepare('UPDATE reporter SET last_seen = ?1 WHERE last_seen > ?1').run(now)
+    db.prepare('UPDATE session SET crashed = ?1 WHERE crashed > ?1').run(now)
+    shortenSignIns(db, now)
+    shortenLinks(db, now)
+  })
 }
 
 // Says whether nothing is known of a reporter: it said no goodbye, and no word for two minutes. A
 // server that has just started has not listened that long yet, so it gives everybody two minutes from
 // its start, but not who was silent already when the run before was last at work.
 export function silence(db: Db, now: number, startedAt: number) {
-  const before = setting(db, 'aliveBefore')
+  const before = Number(setting(db, 'aliveBefore')) // NaN at a first start: nobody was silent before it
   return (r: { last_seen: number; bye: number | null }): boolean => {
     if (r.bye !== null) return false
-    const wasSilent = before !== undefined && before - r.last_seen > SILENT_AFTER
+    const wasSilent = before - r.last_seen > SILENT_AFTER
     return now - (wasSilent ? r.last_seen : Math.max(r.last_seen, startedAt)) > SILENT_AFTER
   }
 }
@@ -242,7 +246,7 @@ export type Touched = { person: string; project: string | null }
 // What has been kept long enough: crashed sessions after a day, silent ones and the machines that
 // nothing is heard from after the days an admin set.
 export function expired(db: Db, now: number) {
-  const times = { grey: now - greyDays(db) * DAY, crashed: now - DAY }
+  const times = { grey: now - greyDays(db) * DAY, crashed: now - CRASHED_STAYS }
   const sessions = db.prepare(`SELECT s.person, s.id, s.project FROM session s
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
     WHERE iif(s.crashed IS NULL, r.last_seen < :grey, s.crashed < :crashed)`).all(times) as (Touched & { id: string })[]
