@@ -5,7 +5,11 @@ Run: python3 -m unittest discover -s tools/probe
 
 import io
 import json
+import os
+import tempfile
 import unittest
+from contextlib import redirect_stderr
+from unittest import mock
 
 import probe
 
@@ -35,6 +39,11 @@ class Clean(unittest.TestCase):
         self.assertEqual(probe.clean(raw), [{
             "kind": "background", "state": "other", "waitingFor": "other",
         }])
+
+    def test_a_session_id_of_another_shape_is_not_written(self):
+        for value in ("/home/someone", "someone-s-laptop", "0123abcd", "0123abcg-4567", 7):
+            raw = json.dumps([{"sessionId": value}])
+            self.assertEqual(probe.clean(raw), [{"sessionId": "other"}], value)
 
 
 def sample(status="busy", cpu=10):
@@ -66,6 +75,59 @@ class Write(unittest.TestCase):
     def test_writes_when_a_load_value_appears_or_goes(self):
         lines = self.run_over([sample(cpu=None), sample(cpu=None), sample(cpu=1)])
         self.assertEqual(len(lines), 2)
+
+
+class MovingLoad:
+    """A load that changes at every reading, so that every sample is a line."""
+
+    def __init__(self):
+        self.readings = 0
+
+    def cpu(self):
+        self.readings += 10
+        return self.readings
+
+    def memory(self):
+        return 50
+
+    def disk(self):
+        return 60
+
+
+class ClaudeThatGivesNothing(unittest.TestCase):
+    def record(self, script):
+        """Records for a moment with only `script` as claude on the PATH."""
+        with tempfile.TemporaryDirectory() as folder:
+            if script is not None:
+                claude = os.path.join(folder, "claude")
+                with open(claude, "w", encoding="ascii") as file:
+                    file.write("#!/bin/sh\n" + script + "\n")
+                os.chmod(claude, 0o700)
+            out = os.path.join(folder, "out.jsonl")
+            with mock.patch.dict(os.environ, {"PATH": folder}), \
+                    mock.patch("sys.argv", ["probe.py", "--out", out, "--seconds", "1"]), \
+                    mock.patch.object(probe, "Load", MovingLoad), \
+                    mock.patch.object(probe, "INTERVAL", 0.05), \
+                    mock.patch.object(probe, "TIMEOUT", 0.2), \
+                    redirect_stderr(io.StringIO()):
+                probe.main()
+            with open(out, encoding="utf-8") as file:
+                return [json.loads(line) for line in file]
+
+    def assert_errors_and_goes_on(self, script):
+        lines = self.record(script)
+        self.assertGreater(len(lines), 2)
+        for line in lines:
+            self.assertEqual(line["agents"], {"error": True})
+
+    def test_a_missing_claude(self):
+        self.assert_errors_and_goes_on(None)
+
+    def test_a_failing_claude(self):
+        self.assert_errors_and_goes_on("echo '[]'; echo /home/someone >&2; exit 1")
+
+    def test_a_hanging_claude(self):
+        self.assert_errors_and_goes_on("echo '[]'; exec /bin/sleep 30")
 
 
 class Load(unittest.TestCase):

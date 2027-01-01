@@ -20,6 +20,8 @@ from datetime import datetime, timezone
 
 INTERVAL = 2.0
 LOAD_STEP = 5  # percent: smaller moves of the load are no change
+TIMEOUT = 20  # seconds a command may take
+SESSION_ID = re.compile(r"[0-9a-fA-F]{8}-")
 
 # Only these fields are written, and for the words only those Claude Code documents.
 WORDS = {
@@ -50,8 +52,10 @@ def clean_entry(entry):
         value = entry.get(field)
         if value is not None:
             kept[field] = value if value in words else "other"
-    if isinstance(entry.get("sessionId"), str):
-        kept["sessionId"] = entry["sessionId"][:8]
+    session = entry.get("sessionId")
+    if session is not None:
+        known = isinstance(session, str) and SESSION_ID.match(session)
+        kept["sessionId"] = session[:8] if known else "other"
     return kept
 
 
@@ -81,7 +85,7 @@ def output_of(command):
     """The command's output, or None. Error output is dropped: it can name things."""
     try:
         done = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
-                              stdin=subprocess.DEVNULL, text=True, timeout=20,
+                              stdin=subprocess.DEVNULL, text=True, timeout=TIMEOUT,
                               env={**os.environ, "LC_ALL": "C"})
     except (OSError, subprocess.SubprocessError, UnicodeError):
         return None

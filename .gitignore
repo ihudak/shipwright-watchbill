@@ -3,3 +3,4 @@ dist
 data
 .superpowers
 test-results
+__pycache__/

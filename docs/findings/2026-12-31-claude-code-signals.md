@@ -24,7 +24,7 @@ The pages cited:
   container is running (the `.claude` folder).
 - The documentation of AI-Containers says that each container of a group gets its own `TMPDIR`, a
   folder under `/var/tmp`, in the agent's shell. A `docker exec` shell that cannot write there keeps
-  `/tmp`, as do root and the start-up steps.
+  `/tmp`, as do root and the start-up steps (AI-Containers, `docs/groups.md`).
 
 **What it changes for the reporter:**
 
@@ -44,8 +44,16 @@ The pages cited:
 - Documented (agent view): `status` is `busy`, `waiting`, or `idle`. `waitingFor` is there when
   `status` is `waiting`: `permission prompt` for an approval, `input needed` for a question from
   Claude or from an MCP server, `sandbox request`, `worker request`, or `dialog open`.
-- Documented (interactive mode): at a claude.ai usage limit, an interactive session stays open, waits,
-  and continues by itself after the reset. The page does not say what `status` is meanwhile.
+- Documented (interactive mode): at a claude.ai usage limit, Claude Code waits and continues by
+  itself only in an interactive session signed in with a claude.ai subscription, with
+  `autoContinueAtUsageLimit` on (the default), and a reset at most 24 hours away.
+- Documented (interactive mode): where the reset is further away (a weekly limit) or the setting is
+  off, a menu of options opens, and the session waits only if the person picks that there. The same
+  for an Opus or Sonnet limit while a model of another family runs.
+- Documented (interactive mode): background sessions and `-p` runs are not offered a wait, and
+  neither are API keys, cloud providers, and usage-based billing.
+- Open: what `status` and `waitingFor` show during the wait, and at that menu (`dialog open` is a
+  guess).
 - Documented (hooks): `permission_prompt` of the `Notification` hook comes only after about six
   seconds, and in a terminal only while nobody types. `PermissionRequest` runs at once, but not for a
   sandboxed command's network request.
@@ -55,7 +63,7 @@ The pages cited:
 - `claude agents --json` is enough for *Needs you*. No hook is needed for it.
 - The reason shown is one of five fixed phrases, never the question itself.
 - A usage limit cannot be read from `status`, as far as is known. It needs the `StopFailure` marker
-  (below). A session that waits for the reset may read `idle` or `busy`: to be seen.
+  (below). What a session reads that waits for the reset or shows the menu is to be seen.
 
 ## 3. Does a reporter that a hook starts outlive the hook and the session?
 
@@ -84,7 +92,10 @@ and for a closed terminal window.
   no stale lock stays behind.
 - `SessionStart` also runs on resume, `/clear`, compaction, and fork (hooks), so a second start is
   the normal case.
-- `SessionEnd` hooks have 1.5 seconds in all (hooks): the marker for a closed session must be quick.
+- `SessionEnd` hooks have 1.5 seconds by default. A `timeout` of a hook in a settings file raises
+  that, up to 60 seconds, and `CLAUDE_CODE_SESSIONEND_HOOKS_TIMEOUT_MS` overrides it. A hook that a
+  plugin brings cannot raise it (hooks). The reporter's hooks come with a plugin, so the marker for a
+  closed session must be quick.
 
 ## 4. Which load values does a container see, on Linux and on a Mac?
 
@@ -131,7 +142,8 @@ overloaded response), `max_output_tokens`, `cloud_credential_error`, and `unknow
 
 - `StopFailure` runs instead of `Stop` when an API error ends the turn. Its output and exit code are
   ignored. Its input also has `error_details` and `last_assistant_message`, the error text (hooks).
-- After a usage limit, Claude Code may continue by itself at the reset. The continuation is a prompt
+- After a usage limit, Claude Code may continue by itself at the reset, under the conditions of
+  question 2. The continuation is a prompt
   that passes the `UserPromptSubmit` hook (interactive mode). The `Notification` types
   `quota_auto_resume_fired`, `quota_auto_resume_stale`, and `quota_auto_resume_disabled` tell how
   the wait ended (hooks).
@@ -142,3 +154,9 @@ overloaded response), `max_output_tokens`, `cloud_credential_error`, and `unknow
 - The marker keeps the `error` word, which says why a session is *Stopped*. The error text is not
   needed and is not sent.
 - "No prompt came since" also covers the automatic continuation, since it passes `UserPromptSubmit`.
+
+## Open, with no step yet
+
+- Whether a detached start survives on macOS, in a container, and when the terminal window is closed.
+- A finished background session whose process Claude Code stopped must not be read as a crash. Whether
+  `SessionEnd` runs in that case is not known.

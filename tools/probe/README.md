@@ -13,10 +13,10 @@ Two steps need you. Skip one knowingly:
 
 Run these on one machine. Do one part after the other, so that the lines can be told apart.
 
-**Terminal 1**, in the folder of this repository. Leave it running:
+**Terminal 1**, in the folder of this repository. Leave it running; you stop it at the end:
 
 ```
-python3 tools/probe/probe.py --out ~/step4.jsonl --seconds 300
+python3 tools/probe/probe.py --out ~/step4.jsonl
 ```
 
 **Terminal 2, a question:**
@@ -75,7 +75,7 @@ claude stop <first id>
 claude stop <second id>
 ```
 
-When terminal 1 has ended, remove both:
+Wait 10 seconds, then press Ctrl+C in **terminal 1**. Remove both sessions:
 
 ```
 claude rm <first id>
@@ -85,7 +85,12 @@ claude rm <first id>
 claude rm <second id>
 ```
 
-**Hand back** `~/step4.jsonl`, and anything that went differently from the above.
+**Hand back** `~/step4.jsonl`, and anything that went differently from the above. After you have
+handed it back, tidy up:
+
+```
+rm -r ~/watchbill-probe ~/step4.jsonl
+```
 
 ## Step 5: containers, when you next run two containers, or sit at the Mac
 
@@ -96,12 +101,26 @@ folder in its place. The probe is copied into the project folder, which a contai
 `/workspace/bookstore`. `SANDBOX_COPIES=off` makes both containers use that folder itself, so the
 files they write are in your folder afterwards.
 
+If the project's work folder is a named volume (`SANDBOX_WORKDIR=@app`), the folder is
+`/workspace/app` and its files do not land on the host: copy the probe in and each result out with
+`docker cp`, from a terminal on the host while the container runs (its name is printed at launch):
+
+```
+docker cp tools/probe/probe.py <container>:/workspace/app/watchbill-probe.py
+```
+
+```
+docker cp <container>:/workspace/app/<result file> ~/
+```
+
+Then remove both inside the container, with `rm watchbill-probe.py step5-*.jsonl`.
+
 ### Two containers of one group, on Linux
 
 **Terminal 1**, in the folder of this repository:
 
 ```
-cp tools/probe/probe.py ~/dev/bookstore/probe.py
+cp tools/probe/probe.py ~/dev/bookstore/watchbill-probe.py
 ```
 
 **Terminal 2**, container A:
@@ -121,14 +140,14 @@ SANDBOX_COPIES=off ./runme.sh
 When both containers are up, **terminal 1**, the host, for the load to compare with:
 
 ```
-python3 tools/probe/probe.py --out ~/step5-linux-host.jsonl --seconds 180
+python3 tools/probe/probe.py --out ~/step5-linux-host.jsonl
 ```
 
 Then **terminal 2**, inside container A:
 
 ```
 cd /workspace/bookstore
-python3 probe.py --out step5-a.jsonl --seconds 180 &
+python3 watchbill-probe.py --out step5-a.jsonl &
 claude
 ```
 
@@ -136,12 +155,19 @@ Type `say hi`. Wait 30 seconds, then **terminal 3**, inside container B:
 
 ```
 cd /workspace/bookstore
-python3 probe.py --out step5-b.jsonl --seconds 180 &
+python3 watchbill-probe.py --out step5-b.jsonl &
 claude
 ```
 
-Type `say hi`. Leave both sessions open for 3 more minutes, then type `/exit` in each and leave the
-containers.
+Type `say hi`. Leave both sessions open for 3 more minutes, then type `/exit` in each. In **terminal
+2** and **terminal 3**, stop the probe and leave the container:
+
+```
+kill %1
+exit
+```
+
+Then press Ctrl+C in **terminal 1**.
 
 ### A container on the Mac, beside the Mac
 
@@ -150,7 +176,7 @@ The same project on the Mac, with this repository there too.
 **Terminal 1**, in the folder of this repository:
 
 ```
-cp tools/probe/probe.py ~/dev/bookstore/probe.py
+cp tools/probe/probe.py ~/dev/bookstore/watchbill-probe.py
 ```
 
 **Terminal 2**:
@@ -163,14 +189,14 @@ SANDBOX_COPIES=off ./runme.sh
 When the container is up, **terminal 1**:
 
 ```
-python3 tools/probe/probe.py --out ~/step5-mac-host.jsonl --seconds 180
+python3 tools/probe/probe.py --out ~/step5-mac-host.jsonl
 ```
 
 **Terminal 2**, inside the container:
 
 ```
 cd /workspace/bookstore
-python3 probe.py --out step5-mac-container.jsonl --seconds 180 &
+python3 watchbill-probe.py --out step5-mac-container.jsonl &
 claude
 ```
 
@@ -184,26 +210,44 @@ cd ~/watchbill-probe
 claude
 ```
 
-Type `say hi`. Leave both sessions open for 3 minutes, then type `/exit` in each.
+Type `say hi`. Leave both sessions open for 3 minutes, then type `/exit` in each. In **terminal 2**,
+stop the probe and leave the container:
+
+```
+kill %1
+exit
+```
+
+Then press Ctrl+C in **terminal 1**.
 
 ### Hand back and tidy up
 
 The files are `~/step5-linux-host.jsonl`, `~/dev/bookstore/step5-a.jsonl`,
 `~/dev/bookstore/step5-b.jsonl`, and from the Mac `~/step5-mac-host.jsonl` and
-`~/dev/bookstore/step5-mac-container.jsonl`. After you have taken them, on each machine:
+`~/dev/bookstore/step5-mac-container.jsonl`. After you have handed them back, on Linux:
 
 ```
-rm ~/dev/bookstore/probe.py ~/dev/bookstore/step5-*.jsonl
+rm ~/step5-*.jsonl ~/dev/bookstore/step5-*.jsonl ~/dev/bookstore/watchbill-probe.py
+```
+
+On the Mac:
+
+```
+rm ~/step5-*.jsonl ~/dev/bookstore/step5-*.jsonl ~/dev/bookstore/watchbill-probe.py
+rm -r ~/watchbill-probe
 ```
 
 ## If you ever hit a usage limit
 
 Nobody can cause this on purpose. When a session says it reached the limit, start the probe at once,
-leave it while the session waits, and hand back the file:
+leave it while the session waits or shows its menu, and hand back the file. Run it in the folder of
+this repository:
 
 ```
 python3 tools/probe/probe.py --out ~/limit.jsonl --seconds 120
 ```
+
+After you have handed it back: `rm ~/limit.jsonl`.
 
 ## About the probe
 
@@ -216,8 +260,8 @@ session changed or a load value moved by 5 points or more. Without `--seconds` i
 It needs Python 3 and `claude`, on Linux or macOS.
 
 A line holds the time, and per session only `pid`, `kind`, `status`, `state`, `waitingFor`, and the
-first 8 characters of the session id. No name, folder, account, or host name is written, and no
-error text. Look through a file before you hand it back.
+first 8 characters of the session id (`other` for an id of another shape). No name, folder, account,
+or host name is written, and no error text. Look through a file before you hand it back.
 
 Tests: `python3 -m unittest discover -s tools/probe`
 
