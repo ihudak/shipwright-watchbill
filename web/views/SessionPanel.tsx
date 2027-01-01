@@ -82,6 +82,7 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Epic', epic && joined(epic.key, epic.title)],
         ['Command', command && joined(`/${command.name}`, command.endedAt === undefined
           ? `started ${when(command.startedAt, now)}` : `ended ${when(command.endedAt, now)}`)],
+        ['Repository', s.repo],
         ['Branch', d.branch],
         ['Worktree', d.worktree],
         ['Lines changed', lines(d.linesAdded, d.linesRemoved)],

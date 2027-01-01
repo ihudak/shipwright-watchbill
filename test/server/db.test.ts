@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
 import { afterEach, beforeEach, describe, expect, test } from 'vitest'
-import { type Db, dryRun, openDb, tx } from '../../server/db.ts'
+import { type Db, dryRun, openDb, tx, UPGRADES } from '../../server/db.ts'
 import { addPerson, everyRow, memoryDb } from '../helpers.ts'
 
 let dir: string
@@ -23,8 +23,26 @@ test('opening twice keeps the data', () => {
   first.close()
   const second = openDb(file)
   expect(count(second, 'person')).toBe(1)
-  expect(pragma(second, 'user_version')).toBe(1)
+  expect(pragma(second, 'user_version')).toBe(UPGRADES.length)
   second.close()
+})
+
+test('a database from before the repository keeps its data whole, and gets room for it', () => {
+  const old = openDb(file, UPGRADES.slice(0, 1))
+  const ana = addPerson(old, 'Ana')
+  old.prepare("INSERT INTO project (id, key_hash, created) VALUES ('LAMP', 'k', 0)").run()
+  old.prepare("INSERT INTO member (project, person, key_hash, proved, name) VALUES ('LAMP', ?, 'k', 'k', 'Lantern')").run(ana)
+  old.prepare("INSERT INTO reporter (id, person, seq, last_seen) VALUES ('r1', ?, 1, 0)").run(ana)
+  old.prepare(`INSERT INTO session (id, person, reporter, project, state, reason, since, started, crashed, body_json)
+    VALUES ('s1', ?, 'r1', 'LAMP', 'stopped', 'ended unexpectedly', 1, 2, 3, '{"summary":"reading lists"}')`).run(ana)
+  const before = everyRow(old)
+  old.close()
+
+  const db = openDb(file)
+  expect(pragma(db, 'user_version')).toBe(2)
+  expect(everyRow(db)).toEqual({ ...before, session: [expect.objectContaining({ ...before.session![0], repo: null })] })
+  expect(db.prepare('PRAGMA integrity_check').get()).toEqual(expect.objectContaining({ integrity_check: 'ok' }))
+  db.close()
 })
 
 test('a database file uses WAL and checks foreign keys', () => {

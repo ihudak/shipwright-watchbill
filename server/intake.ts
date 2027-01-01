@@ -49,6 +49,7 @@ function checkNames({ machine, projects, sessions }: Report): void {
     ['machine.container.name', machine?.container?.name],
     ...projects.map((p, i): Field => [`projects[${i}].name`, p.name]),
     ...sessions.map((s, i): Field => [`sessions[${i}].command.name`, s.command?.name]),
+    ...sessions.map((s, i): Field => [`sessions[${i}].repo`, s.repo]),
   ]
   const empty = names.find(([, name]) => name?.trim() === '')
   if (empty) throw new HttpError(400, `${empty[0]} is empty`, empty[0])
@@ -113,13 +114,13 @@ function store(db: Db, person: string, report: Report, before: string | null, no
     else crash.run(Date.parse(end.at), now, person, id, end.id)
   }
 
-  const put = db.prepare(`INSERT INTO session (id, person, reporter, project, state, reason, since, started, body_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const put = db.prepare(`INSERT INTO session (id, person, reporter, project, repo, state, reason, since, started, body_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (person, id) DO UPDATE SET reporter = excluded.reporter, project = excluded.project,
-      state = excluded.state, reason = excluded.reason, since = excluded.since, started = excluded.started,
-      body_json = excluded.body_json, crashed = NULL, dismissed = NULL`)
-  for (const { id: session, project, state, reason, since, startedAt, ...rest } of sessions) {
-    put.run(session, person, id, project ?? null, state, reason ?? null,
+      repo = excluded.repo, state = excluded.state, reason = excluded.reason, since = excluded.since,
+      started = excluded.started, body_json = excluded.body_json, crashed = NULL, dismissed = NULL`)
+  for (const { id: session, project, repo, state, reason, since, startedAt, ...rest } of sessions) {
+    put.run(session, person, id, project ?? null, repo ?? null, state, reason ?? null,
       Date.parse(since), Date.parse(startedAt), JSON.stringify(rest))
   }
 

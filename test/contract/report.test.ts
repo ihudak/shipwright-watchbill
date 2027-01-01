@@ -388,3 +388,33 @@ test('the times in the answer of the Epic check are ISO 8601 in UTC', () => {
 })
 
 test('the schema file is what report.ts gives', () => expect(schemaFile()).toEqual(writtenSchema()))
+
+test.each(['bookstore-api', 'notes', '~', 'My Notes (old)', 'x'.repeat(300)])(
+  'the repository of a session, %s, is a name and goes to both scopes', (repo) => {
+    for (const scope of ['everything', 'work'])
+      expect(isAllowed({ ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] })).toBe(true)
+  })
+
+test.each([
+  '/home/ana/dev/bookstore-api', 'dev/bookstore-api', 'bookstore-api/', '~/bookstore-api', 'C:\\Users\\ana\\orchard-app',
+  'team\\orchard-app', 'https://git.example.com/team/orchard-app.git', 'git@git.example.com:team/orchard-app',
+  'ssh://git.example.com', 'https:\\\\git.example.com',
+])('a repository that is a path or an address, %s, is refused in both scopes, and not repeated', (repo) => {
+  for (const scope of ['everything', 'work']) {
+    const report = { ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] }
+    expect(reportFault(report)).toEqual({
+      field: 'sessions[0].repo', error: 'sessions[0].repo has to be a name alone, not a path or an address',
+    })
+  }
+})
+
+test('the repository has the length of a name', () => {
+  for (const repo of ['', 'x'.repeat(301), 5]) {
+    expect(reportFault({ ...work, sessions: [{ ...s, repo }] }))
+      .toEqual({ field: 'sessions[0].repo', error: 'sessions[0].repo has to be a text of 1 to 300 characters' })
+  }
+})
+
+test('the examples name a repository', () => {
+  for (const { repo } of [...everything.sessions, ...work.sessions]) expect(repo).toEqual(expect.any(String))
+})

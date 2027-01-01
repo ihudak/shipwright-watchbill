@@ -6,7 +6,7 @@ export type Db = DatabaseSync
 export const DAY = 24 * 60 * 60 * 1000
 
 // Each text takes the database one version further. A released one is never changed: add another.
-const UPGRADES = [
+export const UPGRADES = [
   `
   CREATE TABLE person (
     id TEXT NOT NULL PRIMARY KEY,
@@ -140,6 +140,8 @@ const UPGRADES = [
     value TEXT NOT NULL
   ) STRICT;
   `,
+  // The repository in which a session works: a name alone, which everybody who sees the session reads.
+  'ALTER TABLE session ADD COLUMN repo TEXT',
 ]
 
 const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)

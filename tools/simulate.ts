@@ -21,6 +21,14 @@ const PROJECTS = {
 type ProjectName = keyof typeof PROJECTS
 
 const GB = 2 ** 30
+// The repository in which the sessions of a project work. A session of no project has the last part of
+// its folder in its place.
+const REPOS: Record<ProjectName, string[]> = {
+  Lantern: ['lantern-firmware'], Orchard: ['orchard-app'], Bookstore: ['bookstore-api', 'bookstore-web'],
+}
+const LOOSE = ['notes', 'dotfiles', 'scripts']
+// One that was started in one repository and makes its changes in another.
+const ELSEWHERE = { i: 13, folder: 'bookstore-api' }
 // sessions: the memory in GB that they take together.
 const MACHINES = [
   { name: 'workstation', os: 'openSUSE Tumbleweed', arch: 'x86_64', cores: 24, gb: 64, cpu: 58, memory: 71, disk: 62, sessions: 8 },
@@ -224,10 +232,14 @@ export function createSimulation({ names, scope, seed }: Settings) {
     // Where nobody named the session, the text is the title that Claude made up, and no summary.
     const named = placed(slot)
     const order = `P${slot.part} ${slot.summary}`
+    const repos = project ? REPOS[project] : LOOSE
+    const repo = repos[i % repos.length]!
+    const folder = i === ELSEWHERE.i ? ELSEWHERE.folder : repo
     return {
       id: idOf(i), kind: 'interactive', state, since: iso(slot.since), startedAt: iso(slot.started),
       summary: named ? slot.summary : '',
       ...(project && { project: PROJECTS[project].id }),
+      repo,
       ...(epic && { epic: { key: epic } }),
       ...(command && {
         command: { name: command, works: true, startedAt: iso(slot.commandStarted),
@@ -237,7 +249,7 @@ export function createSimulation({ names, scope, seed }: Settings) {
       ...(!work && named && { place: { screen: 1, desktop: slot.desktop, order } }),
       ...(!work && {
         details: {
-          folder: `/home/you/dev/${project ? project.toLowerCase() : ['notes', 'dotfiles', 'scripts'][i % 3]}`,
+          folder: `/home/you/dev/${folder}`,
           ...(epic && { addedFolders: ['/home/you/dev/specs'], branch: `${command}/${epic}` }),
           linesAdded: slot.linesAdded, linesRemoved: slot.linesRemoved,
           uncommittedAdded: i * 4, uncommittedRemoved: i,

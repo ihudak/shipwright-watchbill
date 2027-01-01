@@ -29,6 +29,7 @@
       "startedAt": "2026-12-31T08:40:00Z",
       "summary": "specify, Sharing a list",
       "project": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "repo": "orchard-app",
       "epic": {
         "key": "ORCH-022-03",
         "title": "Sharing a list"
@@ -47,6 +48,7 @@
       "startedAt": "2026-12-31T09:15:00Z",
       "summary": "Unsubscribe link",
       "project": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "repo": "bookstore-api",
       "epic": {
         "key": "BOOK-1-03"
       },

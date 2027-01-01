@@ -225,14 +225,14 @@ describe('grid and list', () => {
     expect(textOf(tile(/w-three/, grid))).toMatch(/^✓ Done 31m No project summary of w-three$/)
   })
 
-  test('go here next: where to go, and the folder where there is no place', async () => {
+  test('go here next: where to go, and the folder', async () => {
     await show()
     const next = region('Go here next')
     expect(tiles(next)).toEqual(['w-one', 'b-one', 'b-loose', 'w-three'])
     expect(textOf(tile(/w-one/, next))).toContain('workstation S1D1P2')
     expect(textOf(tile(/w-one/, next))).toContain('Needs you 12 min')
     expect(textOf(tile(/w-one/, next))).toContain('design Asks which of two interfaces to keep summary of w-one !')
-    expect(textOf(tile(/b-loose/, next))).toContain('macbook ~/dev/notes')
+    expect(textOf(tile(/b-loose/, next))).toContain('macbook No project ~/dev/notes')
     expect(textOf(tile(/b-loose/, next))).toContain('Done 1 h')
   })
 
@@ -294,12 +294,12 @@ describe('what a session is about', () => {
   })
 
   test.each<View>(['grid', 'paper', 'needs-me', 'project'])(
-    "%s: of one's own, the summary, else Claude's title, else the last part of the folder", async (view) => {
+    "%s: of one's own, the folder, and the summary, else Claude's title", async (view) => {
       nameless()
       await show(view)
       const said = (key: RegExp) => textOf(tile(key)).replace(/ Orchard$/, '') // some views end with the project
-      expect(said(/ORCH-1/)).toMatch(/fix,? Made up by Claude$/)
-      expect(said(/ORCH-2/)).toMatch(/fix,? notes$/)
+      expect(said(/ORCH-1/)).toMatch(/fix,? ~\/a,? Made up by Claude$/)
+      expect(said(/ORCH-2/)).toMatch(/fix,? ~\/dev\/notes\/$/) // the folder once, and no second time as the text
       expect(said(/ORCH-3/)).toMatch(/fix$/)
       expect(said(/ORCH-4/)).toMatch(/fix,? Usage limit,? Another title/)
       expect(tile(/ORCH-4/).title).toMatch(/\nUsage limit\nAnother title$/)
@@ -309,9 +309,10 @@ describe('what a session is about', () => {
     nameless()
     await show('team')
     expect(textOf(tile(/ORCH-5/))).toMatch(/^A Ana ▸ Working 5m ORCH-5 · fix$/)
-    for (const key of ['ORCH-1', 'ORCH-2', 'ORCH-4']) expect(textOf(tile(new RegExp(key)))).toMatch(/· fix$/)
-    expect(screen.getByRole('main').outerHTML).not.toMatch(/Made up|notes|Usage limit|Another title/)
-    expect(textOf(screen.getByRole('main'))).toContain('which command, the summary, and the state')
+    expect(textOf(tile(/ORCH-1/))).toMatch(/· fix ~\/a$/) // one's own folder, and no text of one's own alone
+    expect(textOf(tile(/ORCH-4/))).toMatch(/· fix$/)
+    expect(screen.getByRole('main').outerHTML).not.toMatch(/Made up|Usage limit|Another title/)
+    expect(textOf(screen.getByRole('main'))).toContain('which command, which repository, the summary, and the state')
   })
 
   test('the panel says why a session waits, and what it is about', async () => {
@@ -1014,5 +1015,95 @@ describe('staying up to date', () => {
     server.down = true // no later wall says what time it is
     await pass(60_000)
     expect(textOf(tile(/w-one/, grid))).toContain('13m')
+  })
+})
+
+describe('the repository and the folder', () => {
+  const LONG = `${'bookstore-'.repeat(5)}warehouse` // 59 characters
+  // Of one's own: in the folder of the repository, elsewhere, and without a folder. And a colleague's.
+  const four = () => Object.assign(server.wall, {
+    sessions: [
+      session('in', 'mini', {
+        ...on('orchard', 'ORCH-1', 'fix'), ...at(1, 1, 'P1'), state: 'done', repo: 'orchard-app',
+        details: { folder: '/home/marko/dev/orchard-app' },
+      }),
+      session('out', 'mini', {
+        ...on('orchard', 'ORCH-2', 'fix'), state: 'done', repo: 'bookstore-api',
+        details: { folder: '/home/marko/dev/specs' },
+      }),
+      session('bare', undefined, { ...on('orchard', 'ORCH-3', 'fix'), state: 'done', repo: LONG }),
+      session('theirs', undefined, {
+        ...on('orchard', 'ORCH-4', 'design'), person: ana, mine: false, repo: 'bookstore-web' }),
+    ],
+  })
+  const ALL: View[] = ['grid', 'paper', 'needs-me', 'project', 'team']
+  const card = (key: string) => {
+    const all = screen.getAllByRole('button', { name: new RegExp(key) })
+    return all.find(b => !b.classList.contains('cell')) ?? all[0]!
+  }
+  const chips = (key: string) => [...card(key).querySelectorAll('.chip')].map(e => e.textContent)
+  const folders = (key: string) => [...card(key).querySelectorAll('.path')].map(e => [
+    e.textContent, e.getAttribute('title'), e.querySelector('strong')?.textContent,
+  ])
+
+  test.each<View>(ALL)('%s: once where the folder ends with it, else both, the repository first', async (view) => {
+    four()
+    await show(view)
+    expect([chips('ORCH-1'), folders('ORCH-1')]).toEqual([
+      [], [['~/dev/orchard-app', '~/dev/orchard-app', 'orchard-app']],
+    ])
+    expect([chips('ORCH-2'), folders('ORCH-2')]).toEqual([
+      ['bookstore-api'], [['~/dev/specs', '~/dev/specs', undefined]],
+    ])
+    expect(card('ORCH-2').innerHTML.indexOf('bookstore-api')).toBeLessThan(card('ORCH-2').innerHTML.indexOf('~/dev/specs'))
+    expect([chips('ORCH-3'), folders('ORCH-3')]).toEqual([[LONG], []])
+    expect(card('ORCH-3').querySelector('.chip')!.getAttribute('title')).toBe(LONG)
+    // In full in the title of the card, which a small card cuts.
+    expect(card('ORCH-1').title.split('\n')).toContain('~/dev/orchard-app')
+    expect(card('ORCH-2').title.split('\n')).toEqual(expect.arrayContaining(['bookstore-api', '~/dev/specs']))
+    expect(card('ORCH-3').title.split('\n')).toContain(LONG)
+  })
+
+  test("needs-me: the small map says them to a screen reader too", async () => {
+    four()
+    await show('needs-me')
+    const said = [...screen.getByRole('main').querySelectorAll('.cell .unseen')].map(e => e.textContent).join('\n')
+    for (const text of ['~/dev/orchard-app', 'bookstore-api', '~/dev/specs']) expect(said).toContain(text)
+  })
+
+  test('team: the repository stands right after the person and the Epic, without a folder for others', async () => {
+    four()
+    await show('team')
+    expect(textOf(card('ORCH-4'))).toMatch(/^A Ana ▸ Working 5m ORCH-4 bookstore-web design summary of theirs$/)
+    expect(folders('ORCH-4')).toEqual([])
+    expect(textOf(card('ORCH-2'))).toMatch(/ORCH-2 bookstore-api fix ~\/dev\/specs summary of out$/)
+    expect(textOf(screen.getByRole('main'))).toContain('which command, which repository, the summary')
+    expect(textOf(screen.getByRole('main'))).toContain('folders')
+  })
+
+  test.each<View>(ALL)('%s: without one, nothing stands there', async (view) => {
+    await show(view)
+    const main = screen.getByRole('main')
+    expect(main.querySelectorAll('.chip.cut')).toHaveLength(0)
+    // The one session with a folder has its folder, and no other card an empty element.
+    const all = [...main.querySelectorAll('.work')]
+    expect(all.filter(e => !e.textContent)).toEqual([])
+    if (view !== 'needs-me') expect(textOf(tile(/w-two/))).toContain('ORCH-010-03')
+  })
+
+  test.each([['bookstore-api', 'out'], ['bookstore-web', 'theirs']])(
+    'the panel says the repository %s beside the command', async (repo, id) => {
+      four()
+      await show('team')
+      await user.click(tile(new RegExp(`summary of ${id}`)))
+      expect(textOf(screen.getByRole('dialog'))).toMatch(new RegExp(`Command /\\w+, started 50 min ago Repository ${repo}`))
+    })
+
+  test('two in one repository are no warning', async () => {
+    server.wall.sessions.find(s => s.id === 'w-two')!.repo = 'orchard-app'
+    server.wall.sessions.at(-1)!.repo = 'orchard-app'
+    server.wall.sessions.at(-1)!.epic = { key: 'ORCH-9' }
+    await show('team')
+    expect(textOf(region('Orchard'))).not.toContain('people on')
   })
 })

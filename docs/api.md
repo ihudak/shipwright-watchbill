@@ -61,8 +61,9 @@ Both scopes:
 - Each `sessions[].project` is the `id` of an entry in `projects`.
 - Each time is a real date, such as `2027-01-31T14:05:00Z`: in UTC, ending in `Z`, with at most three
   digits after the seconds.
-- `machine.name`, `machine.container.name`, `projects[].name` and `sessions[].command.name` are not
-  blank.
+- `machine.name`, `machine.container.name`, `projects[].name`, `sessions[].command.name` and
+  `sessions[].repo` are not blank.
+- No `sessions[].repo` has a `/`, a `\` or `://` in it. It is a name alone, never a path or an address.
 
 Scope `work`:
 
@@ -96,8 +97,12 @@ least once a minute: after two minutes without one, the server shows the session
   project reads it, also on a server that gets `everything`. So never send a title that Claude made up,
   which can come from other work, and never a reason.
 - `sessions[].details.title`: the title that Claude made up, for a session that nobody named. Only the
-  session's person sees it, in place of an empty summary, and the last part of `details.folder` where
-  there is no title.
+  session's person sees it, in place of an empty summary.
+- `sessions[].repo`: the repository in which the session's agent makes its changes, such as
+  `bookstore-api`: its name alone. For a folder in no repository, the last part of the folder's path;
+  leave the field out rather than send the name of the home folder or `/`. Everybody who sees the
+  session reads it, so send no path, address or branch. The session's person also sees
+  `details.folder`, with the repository set off where the folder ends with it.
 - `sessions[].reason`: why the session waits for its person or has stopped, such as
   `Usage limit until 21:00`. Only its person sees it. Send it in no other field.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.

@@ -8,7 +8,7 @@ A machine is connected to each server by its person, who chooses one of two thin
 | | Everything (own server) | Only projects that name this server (team) |
 |---|---|---|
 | Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
-| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up; the repository | Person, project, Epic, command, repository (its name alone, no path), state, summary, since when |
 | Machine load | Yes | No |
 | Project state | Yes | Of those projects |
 
@@ -69,6 +69,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].startedAt` | When it started | Yes | Yes |
 | `sessions[].summary` | One line: what you typed after the place in the session's name, without a leading `P` and number, or the whole name that you typed where it has no place. Where you typed nothing, the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
 | `sessions[].project` | Which of the projects | Yes | Yes |
+| `sessions[].repo` | The repository in which the agent works: its name alone, or for a folder in no repository the last part of its path. Never a whole path, an address or a branch | Yes | Yes |
 | `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
 | `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |
 | `sessions[].epic.title` | Its title | Yes | Yes |
@@ -136,8 +137,9 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 
 - You see all that your own reports hold.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
-  command, state, summary and since when. This holds also where your report held everything. They never
-  see why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
+  command, repository, state, summary and since when. This holds also where your report held everything.
+  They never see your folder or your branch, nor
+  why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
   see none.
 - The server's admins see your sessions of the projects that you are in, as a team gets them, also
   where they are not in the project themselves.

@@ -53,6 +53,16 @@ describe('the simulator', () => {
       else expect([s.summary, s.details!.title, s.details!.name]).toEqual(['', expect.stringMatching(/./), undefined])
   })
 
+  test('names the repository of each session, by the last part of its folder or another', () => {
+    const own = sessionsOf(rounds({}, 1)[0]!)
+    expect(new Set(own.map(s => s.repo))).toEqual(new Set(
+      ['bookstore-api', 'bookstore-web', 'orchard-app', 'lantern-firmware', 'notes', 'dotfiles', 'scripts']))
+    const elsewhere = own.filter(s => s.details!.folder!.split('/').at(-1) !== s.repo)
+    expect(elsewhere.length).toBeGreaterThan(0)
+    expect(elsewhere.length).toBeLessThan(5)
+    for (const s of sessionsOf(rounds({ scope: 'work' }, 1)[0]!)) expect(s.repo).toMatch(/^(bookstore-(api|web)|orchard-app)$/)
+  })
+
   test('the container speaks once, so that its session turns grey', () => {
     const [first, second] = rounds({}, 2)
     expect(second).toHaveLength(4)

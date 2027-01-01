@@ -1,4 +1,6 @@
 // The design's test that is not optional: what each person gets to know of what Ana reports.
+import { createHash } from 'node:crypto'
+import { PassThrough } from 'node:stream'
 import { describe, expect, test } from 'vitest'
 import { isAllowed, Report } from '../../contract/report.ts'
 import { applyReport } from '../../server/intake.ts'
@@ -79,7 +81,7 @@ function keysOf(value: unknown, path = ''): string[] {
 const WALL_KEYS = [
   'now', 'machines', 'projects.id', 'projects.name',
   ...['id', 'person.id', 'person.name', 'mine', 'state', 'since', 'startedAt', 'lastSeen', 'summary', 'project',
-    'epic.key', 'epic.title', 'command.name', 'command.works', 'command.startedAt', 'command.endedAt', 'canDismiss',
+    'repo', 'epic.key', 'epic.title', 'command.name', 'command.works', 'command.startedAt', 'command.endedAt', 'canDismiss',
   ].map(key => `sessions.${key}`),
 ].sort()
 
@@ -91,7 +93,7 @@ const LIST_KEYS = {
 
 // What a member of the project gets to know of Ana's session. Everything else is Ana's alone.
 const FOR_MEMBERS = [
-  'projects.id', 'projects.name', 'sessions.id', 'sessions.project', 'sessions.summary', 'sessions.epic.key',
+  'projects.id', 'projects.name', 'sessions.id', 'sessions.project', 'sessions.summary', 'sessions.repo', 'sessions.epic.key',
   'sessions.epic.title', 'sessions.command.name', 'sessions.since', 'sessions.startedAt', 'sessions.command.startedAt',
   'sessions.command.endedAt',
 ]
@@ -235,6 +237,75 @@ test('Ana sees what she reported, so that the markers can be found at all', asyn
     ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.title', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.place.screen',
     'machine.name', 'machine.load.cpu', 'machine.memoryBytes', 'machine.container.name', 'projects.servers',
   ]))
+})
+
+// The repository is a name alone, and the folder and the branch stay with their owner.
+test('of a session in a folder, the others get the repository and nothing of the path', async () => {
+  const { app, db, lines } = await startApp({ now: () => t0 })
+  const [ana, marko, admin, unrelated] = [signedIn(app, 'Ana'), signedIn(app, 'Marko'),
+    signedIn(app, { name: 'Admin', admin: true }), signedIn(app, 'Unrelated')]
+  const project = { id: '3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10', name: 'Orchard', key: 'wbp_example-orchard' }
+  const since = '2026-12-31T09:00:00Z'
+  const { key } = createKey(db, ana.id, 'mini', t0)
+  const report = (seq: number, repo: string, scope = 'everything') => post(app, '/api/v1/report', {
+    v: 1, reporter: { id: '4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b', seq, version: '1', scope },
+    projects: [project], ended: [],
+    sessions: [{
+      id: 'a', kind: 'interactive', state: 'working', since, startedAt: since, project: project.id, summary: '', repo,
+      epic: { key: 'ORCH-1' }, command: { name: 'fix', works: true, startedAt: since },
+      ...(scope === 'everything' && { details: { folder: '/home/ana/secret-place/orchard-app', branch: 'fix/ORCH-1' } }),
+    }],
+  }, { authorization: `Bearer ${key}` })
+  expect((await report(1, 'orchard-app')).statusCode).toBe(200)
+  resolveProject(db, marko.id, project, t0)
+
+  // The live updates: the line of each, as the browser would read it.
+  const heard = (who: { id: string; cookie: string }) => {
+    const stream = new PassThrough()
+    let text = ''
+    stream.on('data', (chunk) => { text += chunk })
+    const token = createHash('sha256').update(who.cookie.split('=')[1]!).digest('hex')
+    app.events.open(who.id, token, stream)
+    return () => text
+  }
+  const [toMarko, toAdmin, toUnrelated] = [heard(marko), heard(admin), heard(unrelated)]
+  expect((await report(2, 'bookstore-web')).statusCode).toBe(200)
+  for (const line of [toMarko(), toAdmin()]) expect(line).toBe(':\n\nevent: change\ndata: \n\n')
+  expect(toUnrelated()).toBe(':\n\n')
+
+  const answers = async (who: { id: string; cookie: string }) => {
+    const get = async (url: string) => (await app.inject({ url, headers: { cookie: who.cookie } })).body
+    const check = await post(app, '/api/v1/epic-check',
+      { v: 1, scope: 'work', project, key: 'ORCH-1', sessionId: 'asking' },
+      { authorization: `Bearer ${createKey(db, who.id, 'mini', t0).key}` })
+    return { wall: await get('/api/v1/wall'), projects: await get('/api/v1/projects'), check: check.body }
+  }
+  for (const who of [marko, admin]) {
+    const { wall, projects, check } = await answers(who)
+    expect(JSON.parse(wall).sessions).toMatchObject([{ id: 'a', repo: 'bookstore-web' }])
+    expect(wall + projects + check).not.toMatch(/home|secret-place|orchard-app|fix\/ORCH/)
+    expect(projects + check).not.toContain('bookstore-web')
+  }
+  // Not the check: whoever knows the project's key joins by asking, and is then no stranger.
+  for (const url of ['/api/v1/wall', '/api/v1/projects']) {
+    const { body } = await app.inject({ url, headers: { cookie: unrelated.cookie } })
+    expect(body).not.toMatch(/bookstore-web|secret-place/)
+  }
+
+  // A path in the field is refused, in both scopes, and neither kept nor written down.
+  for (const scope of ['everything', 'work']) {
+    const res = await report(3, '/home/ana/secret-place', scope)
+    expect(res.statusCode).toBe(400)
+    expect(res.body).not.toContain('secret-place')
+  }
+  expect(lines.join()).not.toContain('secret-place')
+  expect((await answers(marko)).wall).not.toContain('secret-place')
+
+  // On a server that gets scope work, its owner has the name alone too.
+  expect((await report(4, 'bookstore-api', 'work')).statusCode).toBe(200)
+  const own = (await app.inject({ url: '/api/v1/wall', headers: { cookie: ana.cookie } })).body
+  expect(JSON.parse(own).sessions).toMatchObject([{ mine: true, repo: 'bookstore-api' }])
+  expect(own).not.toMatch(/home|secret-place|details/)
 })
 
 describe('the list of projects', () => {

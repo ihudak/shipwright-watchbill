@@ -574,3 +574,34 @@ test('200 sessions of 20 people and 20 projects are read in under 50 ms', () => 
     expect(Math.min(...times)).toBeLessThan(50)
   }
 })
+
+describe('the repository of a session', () => {
+  const send = (db: Db, person: string, seq: number, more: Partial<ReportedSession>, ended: Report['ended'] = []) => {
+    const r = report('10000000-0000-4000-8000-000000000001',
+      { sessions: ended.length ? [] : [session('s', more)], ended })
+    applyReport(db, person, { ...r, reporter: { ...r.reporter, seq } }, t0)
+    return readWall(db, person, t0, t0).sessions[0]!
+  }
+
+  test('is on the wall as the last report named it, and a report without it takes it away', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    expect(send(db, ana, 1, { repo: 'bookstore-api' }).repo).toBe('bookstore-api')
+    expect(send(db, ana, 2, { repo: 'bookstore-web' }).repo).toBe('bookstore-web')
+    expect(send(db, ana, 3, {})).not.toHaveProperty('repo')
+  })
+
+  test('stays with a session that crashed', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    send(db, ana, 1, { repo: 'bookstore-api' })
+    expect(send(db, ana, 2, {}, crash('s', t0))).toMatchObject({ state: 'stopped', repo: 'bookstore-api' })
+  })
+
+  test('is cleaned like a text, and refused where nothing is left of it', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    expect(send(db, ana, 1, { repo: 'book\u0007store\napi' }).repo).toBe('bookstore api')
+    expect(() => send(db, ana, 2, { repo: ' \t ' })).toThrow('sessions[0].repo is empty')
+  })
+})

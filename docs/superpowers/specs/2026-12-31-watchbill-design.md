@@ -126,9 +126,9 @@ The summary is what follows the place, without a leading `P<number>`; a name wit
 | Some | Desktops as above, and a *not placed* row below with the others |
 | None | The sessions side by side, with no desktops. Where no machine has any, the desktop headings go too |
 
-Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives the folder in place of the desktop. The views by project and by team stay as they are. The mockup of the live views has a switch for the three cases.
+Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives no desktop for them. The views by project and by team stay as they are, but for their order: in each project, the sessions of one repository stand side by side. The mockup of the live views has a switch for the three cases.
 
-Where the summary is empty, a person's own pages show the title that Claude made up, on servers that receive everything, else the last part of the folder. Renaming a session replaces that title. Where the session needs its person or has stopped, they show the reason first and then the summary. Others see nothing in place of an empty summary **(call)**.
+A person's own cards show the folder as the status line does, on servers that receive everything, with the repository set off in it, or before it where the agent works elsewhere. Others see the repository alone. Where the summary is empty, a person's own pages show the title that Claude made up. Renaming a session replaces that title. Where the session needs its person or has stopped, they show the reason first and then the summary. Others see nothing in place of an empty summary **(call)**.
 
 ### Which project a session belongs to
 
@@ -162,11 +162,13 @@ For each server the person chooses:
 | | Everything (own server) | Only projects that name this server (team) |
 |---|---|---|
 | Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
-| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up; the repository | Person, project, Epic, command, repository, state, summary, since when |
 | Machine load | Yes | No |
 | Project state | Yes | Of those projects |
 
 **`project.yml` can only pick among the servers a person has connected.** It can never add one. What a repository says is data that others can write.
+
+**The repository** goes to both: its name alone, or for a folder in no repository the last part of its path, never a whole path, an address or a branch. It is the one where the agent makes most of its changes, and it tells a team on which part of a project somebody works without looking the Epic up; the owner decided this on 2027-01-01.
 
 **The summary that a team gets** is what the person typed after the place, else the command and the Epic's title, else nothing. The title that Claude made up is never sent to a team, since it can come from work before the project, and neither is the reason why a session waits or stopped, since it can tell of a person's limits **(call)**.
 

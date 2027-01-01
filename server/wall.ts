@@ -37,6 +37,7 @@ export type WallSession = {
   lastSeen: string
   summary: string
   project?: string // the id of one in the wall's projects
+  repo?: string // whoever sees the session sees it
   epic?: Epic
   command?: Command
   machine?: string // the id of one in the wall's machines
@@ -94,7 +95,7 @@ export function silence(db: Db, now: number, startedAt: number) {
 type IsSilent = ReturnType<typeof silence>
 
 type SessionRow = {
-  id: string; person: string; project: string | null; state: State; reason: string | null
+  id: string; person: string; project: string | null; repo: string | null; state: State; reason: string | null
   since: number; started: number; crashed: number | null; body_json: string
   name: string; picture: string | null; machine: string | null; machine_json: string | null
   last_seen: number; bye: number | null
@@ -147,7 +148,7 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
 
 // startedAt: when the server started.
 export function readWall(db: Db, viewer: string, now: number, startedAt: number): Wall {
-  const rows = db.prepare(`SELECT s.id, s.person, s.project, s.state, s.reason, s.since, s.started, s.crashed,
+  const rows = db.prepare(`SELECT s.id, s.person, s.project, s.repo, s.state, s.reason, s.since, s.started, s.crashed,
       s.body_json, p.name, p.picture, r.machine, r.machine_json, r.last_seen, r.bye
     FROM session s JOIN person p ON p.id = s.person
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
@@ -181,6 +182,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
       lastSeen: iso(row.last_seen),
       summary: body.summary,
       ...(row.project !== null && { project: row.project }),
+      ...(row.repo !== null && { repo: row.repo }),
       ...(epic && { epic: { key: epic.key, ...(epic.title !== undefined && { title: epic.title }) } }),
       ...(command && {
         command: {

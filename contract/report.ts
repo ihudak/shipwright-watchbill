@@ -151,6 +151,9 @@ const ReportedSession = Type.Object({
   // made up, which can come from other work, and never a reason.
   summary: Text,
   project: Type.Optional(Id), // the id of a ProjectRef
+  // The repository in which the agent works, or for a folder in no repository the last part of its path.
+  // A name alone, since a team gets it too: see reportFault.
+  repo: Type.Optional(Name),
   epic: Type.Optional(Epic),
   command: Type.Optional(Command),
   // Scope 'everything' only, as are the details.
@@ -307,6 +310,8 @@ function teamFault(value: object, fields: string[], at = ''): Fault | undefined 
 }
 
 // The schema, and the rules it does not hold. Every project that a session names is in the list.
+// A repository is no path and no address, in either scope: a reporter that sends one by mistake would
+// else give a team the folders of a person.
 // A report of scope 'work' goes to a team. Every session in it belongs to a project. It says nothing
 // about the machine, the place, the details, the reason for a state (which can tell of a person's
 // limits), or where a project lives, and names no private project, nor one that was private.
@@ -331,6 +336,11 @@ export function reportFault(message: unknown): Fault | undefined {
     const field = `sessions[${i}].project`
     if (session.project !== undefined && !listed.has(session.project))
       return { field, error: `${field} has to be the id of an entry in projects` }
+    // :// has a slash too.
+    if (session.repo !== undefined && /[/\\]/.test(session.repo)) {
+      const repo = `sessions[${i}].repo`
+      return { field: repo, error: `${repo} has to be a name alone, not a path or an address` }
+    }
     if (!work) continue
     if (session.project === undefined) return { field, error: `${field} is missing, which ${NOT_FOR_A_TEAM}` }
     const own = teamFault(session, ['reason', 'place', 'details'], `sessions[${i}].`)

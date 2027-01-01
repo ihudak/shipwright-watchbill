@@ -73,6 +73,14 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .who em { font-style: normal; display: grid; place-items: center; font-size: .68rem; background: var(--ink); color: var(--card) }
 .who img { object-fit: cover }
 
+/* Beside what a session works on: its repository, and of one's own its folder */
+.work { display: flex; flex-wrap: wrap; gap: .1rem .35rem; align-items: baseline; min-width: 0 }
+.work > * { min-width: 0; max-width: 100% }
+.work .chip { color: var(--ink) }
+/* Cut at its start: the text runs from the right, and the path inside it from the left. */
+.path { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left; color: var(--ink2) }
+.path strong { color: var(--ink) }
+
 /* How full a machine is */
 .host { display: flex; flex-direction: column; gap: .35rem; min-width: 0 }
 .verdict { font-size: .75rem; font-weight: 600 }
@@ -113,7 +121,7 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .next .where small { color: var(--ink2); font-size: .7rem; margin-left: .2rem; overflow-wrap: anywhere }
 .next .what { display: flex; flex-direction: column; min-width: 0 }
 .next .m { margin: 0 }
-.wide .next { display: grid; grid-template-columns: 8.5rem 1fr auto; gap: .2rem .8rem; align-items: center; padding: .55rem .7rem }
+.wide .next { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: .2rem .8rem; align-items: center; padding: .55rem .7rem }
 .wide .next .where small { display: block; margin: 0 }
 
 /* Paper drawing */
@@ -260,4 +268,8 @@ legend { margin-bottom: .4rem }
 }
 @media (width < 700px) {
   .mach .hd, .desks { grid-template-columns: minmax(0, 1fr) }
+  /* Between the place and the state there is no room for the work, which has a folder to show. */
+  .wide .next { grid-template-columns: minmax(0, 1fr) auto }
+  .wide .next .what { grid-area: 2 / 1 / auto / -1 }
+  .wide .next .end { grid-area: 1 / 2 }
 }

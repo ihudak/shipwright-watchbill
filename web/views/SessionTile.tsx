@@ -1,5 +1,6 @@
 // One session, in the sizes the views need. Every one of them is a button that opens the panel.
 import { Fragment, type ReactNode } from 'react'
+import type { Place } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT } from '../model/project.ts'
@@ -21,10 +22,32 @@ const titleOf = (wall: Wall, s: WallSession): string => s.epic?.key ?? projectOf
 export const workOf = (wall: Wall, s: WallSession): string =>
   [titleOf(wall, s), s.command?.name].filter(Boolean).join(' · ')
 
-// What a session is about. One's own without a summary has the title that Claude made up, or the folder.
-// Of another's the page is not told these, and so shows nothing in place of an empty summary.
+// What a session is about. One's own without a summary has the title that Claude made up. Of another's
+// the page is not told it, and so shows nothing in place of an empty summary.
 export const aboutOf = ({ summary, details }: WallSession): string | undefined =>
-  summary.trim() || details?.title?.trim() || (details?.folder && lastPart(details.folder))
+  summary.trim() || details?.title?.trim()
+
+// Where a session works: its repository, and of one's own also the folder it was started in, as the
+// status line shows it. Where the folder ends with the repository, the repository stands once, set off
+// in the folder. Of another's the page is not told the folder.
+function whereIn({ repo, details }: WallSession) {
+  const folder = details?.folder ? shortFolder(details.folder) : undefined
+  const inFolder = repo !== undefined && folder !== undefined && lastPart(folder) === repo
+  const at = inFolder ? folder.lastIndexOf(repo) : 0
+  return {
+    inFolder,
+    chip: repo !== undefined && !inFolder && <span className="chip cut" title={repo}>{repo}</span>,
+    // Cut at its start, by the style: the end of a path says more.
+    path: folder !== undefined && (
+      <span className="path" title={folder}>
+        <bdi dir="ltr">
+          {inFolder ? <>{folder.slice(0, at)}<strong>{repo}</strong>{folder.slice(at + repo.length)}</> : folder}
+        </bdi>
+      </span>
+    ),
+    words: [!inFolder && repo, folder].filter(word => !!word) as string[],
+  }
+}
 
 // Why a session waits for its person or has stopped comes first, then what it is about.
 function linesOf(s: WallSession): string[] {
@@ -38,7 +61,7 @@ function Tile({ s, wall, now, open, kind, lines, children }:
   TileProps & { kind: string; lines: string[]; children: ReactNode }) {
   const state = [wordOf(s.state), agoInWords(s.since, now), s.place && placeName(s.place)].filter(Boolean).join(', ')
   // In full, since a tile can cut it.
-  const title = [state, workOf(wall, s), ...lines].join('\n')
+  const title = [state, workOf(wall, s), ...whereIn(s).words, ...lines].join('\n')
   return (
     <button type="button" className={`${kind} ${s.state}`} title={title}
       onClick={(e) => {
@@ -61,6 +84,7 @@ export function GridTile(p: TileProps) {
   const { s, wall } = p
   const part = s.place && partOf(s.place)
   const lines = linesOf(s)
+  const { chip, path } = whereIn(s)
   return (
     <Tile {...p} kind="s" lines={lines}>
       <span className="top">
@@ -68,7 +92,9 @@ export function GridTile(p: TileProps) {
         {part !== undefined && <span className="slot">P{part}</span>}
       </span>
       <b>{titleOf(wall, s)}</b>
-      {s.command && <span className="cut">{s.command.name}</span>}
+      {(s.command || chip || path) && (
+        <span className="work">{s.command && <span className="cut">{s.command.name}</span>}{chip}{path}</span>
+      )}
       <Text lines={lines} />
     </Tile>
   )
@@ -80,6 +106,7 @@ export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean 
   const place = s.place && placeName(s.place)
   const context = s.details?.contextPercent
   const lines = linesOf(s)
+  const { chip, path } = whereIn(s)
   const about = [
     s.epic && projectOf(wall, s), s.details?.plan, context !== undefined && `ctx ${Math.floor(context)}%`,
   ].filter(Boolean).join(' · ')
@@ -89,7 +116,7 @@ export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean 
         <StateWord state={s.state} /><When {...p} />
         <span className="slot">{more ? place : [machineOf(wall, s), place].filter(Boolean).join(' ')}</span>
       </span>
-      <b>{workOf(wall, s)}</b>
+      <span className="work"><b>{workOf(wall, s)}</b>{chip}{path}</span>
       <Text lines={lines} />
       {more && about && <span className="m">{about}</span>}
     </Tile>
@@ -100,13 +127,20 @@ export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean 
 export function TeamTile(p: TileProps) {
   const { s, wall } = p
   const lines = s.summary.trim() ? [s.summary] : []
+  const { chip, path, inFolder } = whereIn(s)
+  const repo = inFolder ? path : chip // stands right after the Epic: who is on which repository
   return (
     <Tile {...p} kind="s" lines={lines}>
       <span className="top">
         <Person s={s} />
         <span className="end"><StateWord state={s.state} /><When {...p} /></span>
       </span>
-      <b>{workOf(wall, s)}</b>
+      <span className="work">
+        {repo
+          ? <><b>{titleOf(wall, s)}</b>{repo}{s.command && <b>{s.command.name}</b>}</>
+          : <b>{workOf(wall, s)}</b>}
+        {!inFolder && path}
+      </span>
       <Text lines={lines} />
     </Tile>
   )
@@ -117,13 +151,14 @@ export function NextTile({ wide = false, ...p }: TileProps & { wide?: boolean })
   const { s, wall, now } = p
   const about = [s.epic && projectOf(wall, s), s.details?.plan].filter(Boolean).join(' · ')
   const lines = linesOf(s)
+  const { chip, path } = whereIn(s)
   return (
     <Tile {...p} kind="s next" lines={lines}>
       <span className="where">
-        <b>{machineOf(wall, s) ?? NO_MACHINE}</b> <small>{whereOf(s, wide)}</small>
+        <b>{machineOf(wall, s) ?? NO_MACHINE}</b> {s.place && <small>{whereOf(s.place, wide)}</small>}
       </span>
       <span className="what">
-        <b>{workOf(wall, s)}</b>
+        <span className="work"><b>{workOf(wall, s)}</b>{chip}{path}</span>
         <Text lines={lines} />
         {wide && about && <span className="m">{about}</span>}
       </span>
@@ -132,8 +167,7 @@ export function NextTile({ wide = false, ...p }: TileProps & { wide?: boolean })
   )
 }
 
-function whereOf({ place, details }: WallSession, wide: boolean): string | undefined {
-  if (!place) return details?.folder && shortFolder(details.folder)
+function whereOf(place: Place, wide: boolean): string {
   if (!wide) return placeName(place)
   const part = partOf(place)
   return `${place.screen === 1 ? '' : `screen ${place.screen}, `}desktop ${place.desktop}`
@@ -147,7 +181,7 @@ export function MapTile(p: TileProps) {
   return (
     <Tile {...p} kind="cell" lines={lines}>
       <span aria-hidden="true">{signOf(s.state)}</span>
-      <span className="unseen">{[wordOf(s.state), workOf(wall, s), ...lines].join(', ')}</span>
+      <span className="unseen">{[wordOf(s.state), workOf(wall, s), ...whereIn(s).words, ...lines].join(', ')}</span>
     </Tile>
   )
 }

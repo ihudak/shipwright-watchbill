@@ -263,16 +263,23 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       expect(Object.keys(s)).not.toContain('reason')
     }
 
+    // Who works in which repository, and of the others' folders nothing.
+    await expect(orchard.getByRole('button').filter({ hasText: 'Marko' }).locator('.chip').first()).toHaveText('orchard-app')
+    await expect(orchard.getByRole('button').filter({ hasText: 'Marko' }).locator('.path')).toHaveCount(0)
+    expect(JSON.stringify(wall)).not.toContain('/home/')
+
     const markos = orchard.getByRole('button').filter({ hasText: 'Marko' }).first()
-    const work = (await markos.locator('b').textContent())!
+    const work = (await markos.locator('b').allTextContents()).join(' · ')
     await markos.click()
     await expect(ana.getByRole('dialog').getByRole('heading', { name: work })).toBeVisible()
     await expect(ana.getByRole('dialog')).not.toContainText(/Cost|\$|Machine|Folder|CPU|Memory/)
     await ana.keyboard.press('Escape')
     // Its owner is shown all of it in the panel of the same session.
     await view(owner, 'Team')
+    // The Epic and the command, between which one's own card has the repository.
+    const [epic, command] = work.split(' · ')
     await owner.getByRole('region', { name: 'Orchard' }).getByRole('button')
-      .filter({ hasText: work }).filter({ hasText: 'You' }).click()
+      .filter({ hasText: epic }).filter({ hasText: command }).filter({ hasText: 'You' }).click()
     await expect(panel.getByRole('heading', { name: work })).toBeVisible()
     for (const shown of ['Machine', 'Cost', /\$\d+\.\d\d/]) await expect(panel).toContainText(shown)
     for (const name of ['Grid and list', 'Paper drawing', 'Who needs me first', 'By project', 'Team']) {
