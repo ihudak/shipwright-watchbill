@@ -2,14 +2,12 @@
 import type { Report, ReportAnswer } from '../contract/report.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { textOrNull } from './people.ts'
+import { textOrNull, UNSHOWN } from './people.ts'
 import { dropPrivate, resolveProject } from './projects.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
 export const clean = (text: string, max = 200): string =>
-  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ')
-    // The marks that turn the direction of what follows them could make one text read as another.
-    .replace(/[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu, '')).slice(0, max).join('')
+  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ').replace(UNSHOWN, '')).slice(0, max).join('')
 
 // The fields that are no text to be shown: ids, keys and times. They stay as they are, and the
 // contract lets no id or key hold what would have to be cleaned.

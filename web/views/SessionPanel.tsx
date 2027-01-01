@@ -84,6 +84,8 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Command', command && joined(`/${command.name}`, command.endedAt === undefined
           ? `started ${when(command.startedAt, now)}` : `ended ${when(command.endedAt, now)}`)],
         ['Repository', repoOf(s) && <bdi dir="auto">{repoOf(s)}</bdi>],
+        // One's own card says where one works now, and a team may be told another.
+        ['Others see', s.repo !== repoOf(s) && s.repo && <bdi dir="auto">{s.repo}</bdi>],
         ['Branch', d.branch],
         ['Worktree', d.worktree],
         ['Lines changed', lines(d.linesAdded, d.linesRemoved)],

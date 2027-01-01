@@ -127,7 +127,9 @@ export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean 
   )
 }
 
-// With the person. It shows what the whole team sees, of one's own sessions too: the summary alone.
+// With the person. Its text is what the whole team sees, of one's own sessions too: the summary alone. The
+// repository of one's own is where one works now, which can be another than the team is told, and one's own
+// folder stands on it too.
 export function TeamTile(p: TileProps) {
   const { s, wall } = p
   const lines = s.summary.trim() ? [s.summary] : []

@@ -106,6 +106,19 @@ async function makeKey(page: Page, name: string): Promise<string> {
   return (await page.getByRole('group', { name: `The key ${name}` }).locator('code').last().textContent())!
 }
 
+// How well one color is read on another. Each as a browser gives it: rgb(35, 35, 37), or
+// color(srgb 0.3 0.2 0.1) for a mix of colors.
+function contrast(text: string, behind: string): number {
+  const light = (color: string) => {
+    const numbers = color.match(/[\d.]+/g)!.map(Number).slice(0, 3)
+    const [r, g, b] = numbers.map(n => (color.startsWith('color') ? n : n / 255))
+      .map(n => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const [low, high] = [light(text), light(behind)].sort((a, b) => a - b)
+  return (high! + 0.05) / (low! + 0.05)
+}
+
 const wallOf = async (page: Page): Promise<Wall> => (await page.request.get(`${url}/api/v1/wall`)).json()
 
 test('from an empty server to a wall that two people look at', async ({ browser }) => {
@@ -163,17 +176,10 @@ test('from an empty server to a wall that two people look at', async ({ browser 
 
   await test.step('in the dark, the small grey text on a yellow card can be read', async () => {
     await owner.emulateMedia({ colorScheme: 'dark' })
-    const ratios = await owner.locator('main button.s.needs-you').evaluateAll((cards) => {
-      // rgb(35, 35, 37), or color(srgb 0.3 0.2 0.1) as a mix of colors is given.
-      const light = (color: string) => {
-        const numbers = color.match(/[\d.]+/g)!.map(Number).slice(0, 3)
-        const [r, g, b] = numbers.map(n => (color.startsWith('color') ? n : n / 255))
-          .map(n => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-      }
-      return cards.flatMap(card => [...card.querySelectorAll('.path, .slot, .m, .where small')]
-        .map(text => (light(getComputedStyle(text).color) + 0.05) / (light(getComputedStyle(card).backgroundColor) + 0.05)))
-    })
+    const colors = await owner.locator('main button.s.needs-you').evaluateAll(cards => cards.flatMap(card =>
+      [...card.querySelectorAll('.path, .slot, .m, .where small')]
+        .map(text => [getComputedStyle(text).color, getComputedStyle(card).backgroundColor] as const)))
+    const ratios = colors.map(([text, behind]) => contrast(text, behind))
     expect(ratios.length).toBeGreaterThan(3)
     expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
     await owner.emulateMedia({ colorScheme: 'light' })
@@ -193,6 +199,71 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await expect(owner.getByRole('region', { name: 'Lantern' })).toBeVisible()
     await view(owner, 'Grid and list')
     await expect(grid).toHaveCount(25)
+  })
+
+  await test.step('a picked repository never lets a session that needs its person, or has stopped, fade', async () => {
+    await view(owner, 'Team')
+    const bookstore = owner.getByRole('region', { name: 'Bookstore' })
+    const pick = bookstore.getByRole('button', { name: /^bookstore-web / })
+    await pick.click()
+    // One that is dimmed turns to Stopped while the button is pressed.
+    const wall = await wallOf(owner)
+    const turns = wall.sessions.find(s => s.epic?.key === 'BOOK-1-01')!
+    const sent = await fetch(`${url}/api/v1/report`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+      body: JSON.stringify({
+        v: 1,
+        reporter: { id: randomUUID(), seq: 1, version: '0.1.0', scope: 'everything' },
+        projects: [{ id: turns.project, name: 'Bookstore', key: 'wbp_example-bookstore' }],
+        sessions: [{
+          id: turns.id, kind: 'interactive', state: 'stopped', since: new Date().toISOString(),
+          startedAt: turns.startedAt, summary: turns.summary, project: turns.project, repo: 'bookstore-api',
+          epic: turns.epic, command: turns.command,
+        }],
+        ended: [],
+      }),
+    })
+    expect(sent.status).toBe(200)
+    await expect(bookstore.locator('button.s.dim.stopped')).toHaveCount(1)
+    await owner.mouse.move(0, 0) // a card under the mouse is shown in full
+
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await owner.emulateMedia({ colorScheme })
+      const cards = await bookstore.locator('button.s.dim:is(.needs-you, .stopped)').evaluateAll(all => all.map((card) => {
+        // How much of an element shows through all that holds it.
+        const strength = (element: Element | null): number =>
+          element ? Number(getComputedStyle(element).opacity) * strength(element.parentElement) : 1
+        const style = getComputedStyle(card)
+        const texts = [...card.querySelectorAll('*')].filter(e => !e.closest('.unseen, i, em')
+          && [...e.childNodes].some(n => n.nodeType === Node.TEXT_NODE && n.textContent!.trim()))
+        return {
+          behind: style.backgroundColor,
+          edge: style.borderTopColor,
+          sign: getComputedStyle(card.querySelector('.st i')!).backgroundColor,
+          word: getComputedStyle(card.querySelector('.st')!).color,
+          others: getComputedStyle(card.querySelector('b')!).color,
+          strength: Math.min(...[...texts, card.querySelector('.st i')!].map(strength)),
+          texts: texts.map(e => getComputedStyle(e).color),
+        }
+      }))
+      expect(cards.length).toBeGreaterThanOrEqual(2)
+      for (const card of cards) {
+        expect(card.strength).toBe(1)
+        expect(card.edge).toBe(card.sign) // the color of the state, whole
+        expect(contrast(card.word, card.behind)).toBeGreaterThanOrEqual(4.5)
+        expect(card.others).not.toBe(card.word) // the rest steps back
+        for (const text of card.texts) expect(contrast(text, card.behind)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    await owner.emulateMedia({ colorScheme: 'light' })
+    // The others do fade: with the other repository picked, some that work are dimmed.
+    await bookstore.getByRole('button', { name: /^bookstore-api / }).click()
+    await owner.mouse.move(0, 0)
+    await expect(bookstore.locator('button.s.dim.working').first()).toHaveCSS('opacity', '0.3')
+    await bookstore.getByRole('button', { name: /^bookstore-api / }).click()
+    await expect(bookstore.locator('button.s.dim')).toHaveCount(0)
+    await view(owner, 'Grid and list')
   })
 
   await test.step('a panel opens and closes with the keyboard', async () => {

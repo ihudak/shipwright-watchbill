@@ -30,8 +30,12 @@ export function emailFrom(input: string): string {
   return email
 }
 
+// What no text keeps: control characters, and the marks that turn the direction of what follows them,
+// which could make one text read as another.
+export const UNSHOWN = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu
+
 // A name as a person typed it, or null where nothing is left of it.
-export const textOrNull = (input: string | null): string | null => input?.replace(/\p{Cc}/gu, '').trim() || null
+export const textOrNull = (input: string | null): string | null => input?.replace(UNSHOWN, '').trim() || null
 
 // The name of a person, who is never shown without one.
 export function nameFrom(input: string | null): string {

@@ -1107,8 +1107,19 @@ describe('the repository and the folder', () => {
     expect(folders('ORCH-1')).toEqual([['~/dev/orchard-app', '~/dev/orchard-app', undefined]])
     expect(chips('ORCH-4')).toEqual(['bookstore-web'])
     await user.click(card('ORCH-1'))
-    expect(textOf(screen.getByRole('dialog'))).toContain('Repository notes')
+    expect(textOf(screen.getByRole('dialog'))).toContain('Repository notes Others see orchard-app')
+    expect(textOf(screen.getByRole('main'))).toContain('Your own cards show where you work now')
   })
+
+  test.each([['in', 'the same', 'orchard-app'], ['bare', 'nothing else known', undefined]])(
+    'the panel says one repository alone where there is no other for %s: %s', async (id, _, now) => {
+      four()
+      if (now) server.wall.sessions[0]!.details!.repo = now
+      await show('team')
+      await user.click(tile(new RegExp(`summary of ${id}`)))
+      expect(textOf(screen.getByRole('dialog'))).toContain('Repository')
+      expect(textOf(screen.getByRole('dialog'))).not.toContain('Others see')
+    })
 
   test('the direction of a name is its own', async () => {
     four()

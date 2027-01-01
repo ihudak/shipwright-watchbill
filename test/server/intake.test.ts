@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
 import { applyReport, clean, cleaned } from '../../server/intake.ts'
+import { nameFrom, textOrNull } from '../../server/people.ts'
 import { createKey } from '../../server/keys.ts'
 import { addPerson, memoryDb, post, startApp } from '../helpers.ts'
 
@@ -398,4 +399,11 @@ test('clean takes out control characters and cuts, between whole characters', ()
   expect(clean('🌳'.repeat(3), 2)).toBe('🌳🌳')
   expect(clean('a'.repeat(300))).toHaveLength(200)
   expect(clean('a\ud800b')).toBe('a\ufffdb')
+})
+
+test('a name of a person and a Git name keep no mark that turns the direction of what follows it', () => {
+  const marks = '\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069'
+  expect(nameFrom(`An${marks}a`)).toBe('Ana')
+  expect(() => nameFrom(marks)).toThrow('The name is missing')
+  expect(textOrNull(`${marks} Marko\u0007 `)).toBe('Marko')
 })
