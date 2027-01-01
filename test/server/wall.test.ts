@@ -464,6 +464,19 @@ describe('machines', () => {
     expect(wall(ana).machines[0]!.verdict).toEqual({ level: 'good', text: 'Room for 3 more' })
   })
 
+  test('the room is worked out from the sessions whose memory is known alone', () => {
+    const { ana, send, wall } = setUp()
+    const mini = (known?: number) => machine('mini', { memoryBytes: 100e9, load: load('host', 1, known) })
+    send(ana, report('r1', { machine: mini(10e9), sessions: [session('a')] }))
+    send(ana, report('r2', { machine: mini(), sessions: [session('b'), session('c'), session('d')] }))
+    send(ana, report('r3', { machine: machine('mini', { memoryBytes: 100e9 }), sessions: [session('e')] }))
+    // One session takes 10 GB, and 35 are left below the warning.
+    expect(wall(ana).machines[0]!.verdict).toEqual({ level: 'good', text: 'Room for 3 more' })
+    // A reporter that is gone counts for neither.
+    send(ana, report('r4', { machine: mini(90e9), sessions: [session('f')] }), t0 - HOUR)
+    expect(wall(ana).machines[0]!.verdict).toEqual({ level: 'good', text: 'Room for 3 more' })
+  })
+
   test('one silent container leaves the machine live, and only its sessions without signal', () => {
     const { ana, send, wall } = setUp()
     send(ana, report('r1', { sessions: [session('a')] }), t0 + 5 * MINUTE)

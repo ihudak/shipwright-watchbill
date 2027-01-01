@@ -109,8 +109,12 @@ An entry of `ended` says `how`:
 An end counts only for a session that this reporter still has. One that stands in `sessions` too is
 running. Where one report ends a session twice, the later end counts.
 
-Reporters of one person that give the
-same `machine.name` share one card.
+Reporters of one person that give the same `machine.name` share one card.
+
+`machine.load.sessionsMemoryBytes` is the memory of this reporter's **own** sessions, those in its
+`sessions`, and not of all on the machine. For *Room for 3 more* the server adds up these values of the
+machine's reporters, and divides them by the sessions of the reporters that sent one. Leave the field
+out where you do not know it.
 
 Text is cut before it is stored: to 200 characters, and addresses and servers to 300. Line breaks and
 tabs become spaces, and other control characters are removed.

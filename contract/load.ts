@@ -11,6 +11,7 @@ export function level(kind: Kind, percent: number): Level {
 }
 
 // The level of a verdict follows CPU and memory. A disk that fills up is added to the text.
+// sessions: those whose memory load.sessionsMemoryBytes is.
 export function verdict({ load, memoryBytes, sessions }: { load?: Load; memoryBytes: number; sessions: number }): Verdict {
   if (!load) return { level: 'unknown', text: 'Load not known' }
   const room = roomFor(load, memoryBytes, sessions)

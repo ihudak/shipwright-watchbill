@@ -110,8 +110,9 @@ const NAME = `(SELECT n.name FROM membership n WHERE n.project = p.id AND n.stat
 const REPORTED = 'EXISTS (SELECT 1 FROM member r WHERE r.project = p.id AND r.name IS NOT NULL)'
 
 // The viewer's projects, and for an admin all that have an identity. Who waits or was removed gets
-// back the name that they reported, and nothing that the server knows.
-export function listProjects(db: Db, viewer: string): ListedProject[] {
+// back the name that they reported, and nothing that the server knows. people: whether an admin is also
+// told who is in each project, or waits, which the wall does not show.
+export function listProjects(db: Db, viewer: string, { people = true } = {}): ListedProject[] {
   const admin = mayManage(db, viewer)
   const visible = visibleProjects(db, viewer)
   const own = new Map(db.prepare('SELECT project, status, name, servers FROM membership WHERE person = ?').all(viewer)
@@ -128,7 +129,8 @@ export function listProjects(db: Db, viewer: string): ListedProject[] {
     if (name === null && !admin) continue // nobody has told them a name for it
     list.push({
       id, name, status: (mine?.status ?? null) as ProjectStatus | null, servers: serversIn(mine?.servers ?? null),
-      ...(admin && { approval: row.approval as Approval, people: peopleIn(id) }),
+      ...(admin && { approval: row.approval as Approval }),
+      ...(admin && people && { people: peopleIn(id) }),
     })
   }
   for (const row of db.prepare('SELECT id, name, servers FROM private_project WHERE person = ?').all(viewer))

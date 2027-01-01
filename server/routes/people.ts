@@ -102,6 +102,6 @@ export const peopleRoutes: FastifyPluginAsyncTypebox = async (app) => {
     const person = await acceptInvitation(db, req.params.token, { password }, name ?? undefined, now(), revokeKeys)
     setSignInCookie(reply, createSignIn(db, person.id, now()))
     events.tell(adminsOf(db)) // their page of people changes
-    return { ok: true }
+    return { ok: true, admin: person.admin } // what the page says after a reset depends on the role
   })
 }

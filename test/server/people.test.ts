@@ -259,6 +259,23 @@ describe('a reset', () => {
     expect(answer(await accept(token, { password: PASSWORD }))).toEqual(GONE)
   })
 
+  test('ends the links that this person made, and no others, once it is done', async () => {
+    const { app, db, ana, marko, invite, reset, open, accept } = await withMarko()
+    db.prepare('UPDATE person SET admin = 1 WHERE id = ?').run(marko.id)
+    const byMarko = async (url: string, body?: object) =>
+      (await send(app, marko.cookie, 'POST', url, body)).json().link.split('/').at(-1) as string
+    const markos = [
+      await byMarko('/api/v1/invitations', { email: 'cy@example.com' }),
+      await byMarko(`/api/v1/people/${ana.id}/reset`),
+    ]
+    const anas = [await invite('di@example.com'), await reset(signedIn(app, 'Bo').id)]
+    const token = await reset(marko.id)
+    for (const each of [...markos, ...anas]) expect((await open(each)).statusCode).toBe(200)
+    expect((await accept(token, { password: PASSWORD })).json()).toEqual({ ok: true, admin: true })
+    for (const each of markos) expect(answer(await open(each))).toEqual(GONE)
+    for (const each of anas) expect((await open(each)).statusCode).toBe(200)
+  })
+
   test('works for 1 day', async () => {
     const { clock, marko, reset, open, accept } = await withMarko()
     const token = await reset(marko.id)

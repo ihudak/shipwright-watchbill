@@ -56,11 +56,12 @@ function Join({ token, opened, start }: { token: string; opened: Opened; start: 
 }
 
 function Reset({ token, opened }: { token: string; opened: Opened }) {
-  const [done, setDone] = useState<{ revoked: boolean }>()
+  const [done, setDone] = useState<{ revoked: boolean; admin: boolean }>()
   const send = async ({ password, revokeKeys }: Values) => {
     const revoked = revokeKeys !== undefined
-    await call('POST', `/invitations/${token}`, { password, ...(revoked && { revokeKeys: true }) })
-    setDone({ revoked })
+    const { admin } = await call<{ admin: boolean }>('POST', `/invitations/${token}`,
+      { password, ...(revoked && { revokeKeys: true }) })
+    setDone({ revoked, admin })
   }
   if (done) return <Done {...done} />
   return (
@@ -82,11 +83,12 @@ function Reset({ token, opened }: { token: string; opened: Opened }) {
   )
 }
 
-const Done = ({ revoked }: { revoked: boolean }) => (
+const Done = ({ revoked, admin }: { revoked: boolean; admin: boolean }) => (
   <Once name="Your password is set">
     <h2>Your password is set</h2>
     <p>You are signed in here, and signed out everywhere else.</p>
     <p>If you had added Google or Microsoft, add them again in your <Link to="/profile">profile</Link>.</p>
+    {admin && <p>Links that you made stopped working.</p>}
     {revoked
       ? <p>Your API keys are revoked. Make a new one for each machine under <Link to="/keys">Keys</Link>.</p>
       : <p>Your API keys still work. You can revoke them under <Link to="/keys">Keys</Link>.</p>}

@@ -111,7 +111,7 @@ const machineId = (person: string, name: string) =>
   createHash('sha256').update(`${person}\n${name.toLowerCase()}`).digest('hex').slice(0, 32)
 
 // One card for the reporters of one machine, which come newest first. sessions: how many run on the
-// live ones.
+// live ones that say how much memory their sessions take.
 function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: IsSilent): WallMachine {
   const all = reporters.map(r => ({
     ...r, body: JSON.parse(r.machine_json) as MachineBody,
@@ -154,7 +154,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
     WHERE s.dismissed IS NULL ORDER BY s.started, s.person, s.id`).all() as SessionRow[]
   const sights = maySeeEach(db, viewer, rows)
   const isSilent = silence(db, now, startedAt)
-  const running = new Map<string, number>() // sessions of the live reporters, by machine
+  const measured = new Map<string, number>() // sessions of the live reporters that say their memory, by machine
   const sessions: WallSession[] = []
 
   rows.forEach((row, i) => {
@@ -166,7 +166,8 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
     const state: ShownState = crashed ? 'stopped' : silent ? 'no-signal' : row.state
     const machine = mine && row.machine_json !== null ? JSON.parse(row.machine_json) as MachineBody : undefined
     const cardId = machine && machineId(viewer, row.machine!)
-    if (cardId && !crashed && !silent && row.bye === null) running.set(cardId, (running.get(cardId) ?? 0) + 1)
+    if (cardId && !crashed && !silent && row.bye === null && machine.load?.sessionsMemoryBytes !== undefined)
+      measured.set(cardId, (measured.get(cardId) ?? 0) + 1)
     const { epic, command } = body
     // Field by field: what the contract gets later is nobody else's until it is added here.
     sessions.push({
@@ -197,25 +198,25 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
 
   return {
     now: iso(now),
-    machines: machinesOf(db, viewer, running, isSilent),
+    machines: machinesOf(db, viewer, measured, isSilent),
     sessions,
     projects: projectsOf(db, viewer, sessions),
   }
 }
 
 // The viewer's own: nobody is told of another's machine.
-function machinesOf(db: Db, viewer: string, running: Map<string, number>, isSilent: IsSilent): WallMachine[] {
+function machinesOf(db: Db, viewer: string, measured: Map<string, number>, isSilent: IsSilent): WallMachine[] {
   const rows = db.prepare(`SELECT machine, machine_json, last_seen, bye FROM reporter
     WHERE person = ? AND machine_json IS NOT NULL ORDER BY last_seen DESC, rowid DESC`).all(viewer) as ReporterRow[]
   const byId = Map.groupBy(rows, row => machineId(viewer, row.machine))
-  return [...byId].map(([id, reporters]) => card(id, reporters, running.get(id) ?? 0, isSilent))
+  return [...byId].map(([id, reporters]) => card(id, reporters, measured.get(id) ?? 0, isSilent))
     .sort((a, b) => a.name.localeCompare(b.name))
 }
 
 // The viewer's projects, and those of the sessions they see. Where the viewer has no name for one, it
 // stands under its id.
 function projectsOf(db: Db, viewer: string, sessions: WallSession[]): Wall['projects'] {
-  const listed = new Map(listProjects(db, viewer).map(p => [p.id, p]))
+  const listed = new Map(listProjects(db, viewer, { people: false }).map(p => [p.id, p]))
   const needed = new Set(sessions.flatMap(s => s.project ?? []))
   return [...new Set([...listed.keys(), ...needed])].flatMap((id) => {
     const { name = null, servers = [] } = listed.get(id) ?? {}

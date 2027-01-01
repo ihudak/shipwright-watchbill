@@ -334,10 +334,17 @@ describe('a link', () => {
         .toContain('If you had added Google or Microsoft, add them again in your profile.')
       expect(page()).not.toContain('were removed')
       expect(page()).toContain('Your API keys still work')
+      expect(page()).not.toContain('Links that you made')
       expect(within(main).getByRole('link', { name: 'profile' }).getAttribute('href')).toBe('/profile')
       expect(within(main).getByRole('link', { name: 'Keys' }).getAttribute('href')).toBe('/keys')
       await user.click(within(main).getByRole('link', { name: 'Go to the wall' }))
       await says('Connect your first machine')
+    })
+
+    test('says to an admin that the links they made are gone', async () => {
+      db.prepare('UPDATE person SET admin = 1 WHERE id = ?').run(ana)
+      await reset(false)
+      expect(page()).toContain('Links that you made stopped working.')
     })
 
     test('revokes the keys where it is ticked, and does not say that they work', async () => {

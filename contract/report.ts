@@ -47,7 +47,7 @@ const Load = Type.Object({
   memory: Percent,
   disk: Percent,
   seenFrom: Type.Union([Type.Literal('host'), Type.Literal('vm')]),
-  sessionsMemoryBytes: Type.Optional(Bytes),
+  sessionsMemoryBytes: Type.Optional(Bytes), // of this reporter's own sessions, and of no other's
 }, closed)
 
 const Container = Type.Object({

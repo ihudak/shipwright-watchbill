@@ -117,8 +117,9 @@ function existing(db: Db, id: string): Person {
   return person
 }
 
-// A link lets its bearer in, and an admin who made one may have kept it. So the unused ones end when
-// their maker stops being an admin. Those of a removed person go by the table's cascade.
+// A link lets its bearer in, and whoever made one in an admin's name may have kept it. So the unused ones
+// end when their maker stops being an admin, and when their password is reset. Those of a removed person
+// go by the table's cascade.
 const endLinksOf = (db: Db, creator: string): void => {
   db.prepare('DELETE FROM invitation WHERE creator = ? AND used IS NULL').run(creator)
 }
@@ -239,9 +240,9 @@ export function openLink(db: Db, token: string, now: number): Link {
 export type By = { password: string } | { issuer: string; subject: string; email: string }
 
 // Makes the person of an invitation, or sets the password of a reset's person, ends their sign-ins and
-// removes their added accounts, so that nobody who added one of their own gets back in. The caller
-// signs the person in. name counts for an invitation only, revokeKeys for a reset only: it revokes
-// the person's API keys too.
+// the links they made, and removes their added accounts, so that nobody who had got in as this person
+// gets back in. The caller signs the person in. name counts for an invitation only, revokeKeys for a
+// reset only: it revokes the person's API keys too.
 export async function acceptInvitation(
   db: Db, token: string, by: By, name: string | undefined, now: number, revokeKeys?: boolean,
 ): Promise<Person> {
@@ -269,6 +270,7 @@ export async function acceptInvitation(
       db.prepare('UPDATE person SET password = ? WHERE id = ?').run(password, link.person)
       db.prepare('DELETE FROM signin WHERE person = ?').run(link.person)
       db.prepare('DELETE FROM identity WHERE person = ?').run(link.person)
+      endLinksOf(db, link.person)
       if (revokeKeys)
         db.prepare('UPDATE api_key SET revoked = ? WHERE person = ? AND revoked IS NULL').run(now, link.person)
       return personById(db, link.person)!

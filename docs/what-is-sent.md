@@ -45,7 +45,7 @@ The person is not a field: the server knows who it is from the API key.
 | `machine.load.memory` | Memory, in percent | Yes | No |
 | `machine.load.disk` | Disk, in percent | Yes | No |
 | `machine.load.seenFrom` | Whether measured on the host or in a virtual machine | Yes | No |
-| `machine.load.sessionsMemoryBytes` | The memory that the sessions use | Yes | No |
+| `machine.load.sessionsMemoryBytes` | The memory that the sessions of this reporter use, and no others | Yes | No |
 | `machine.container` | The container the reporter runs in | Yes | No |
 | `machine.container.name` | Its name | Yes | No |
 | `machine.container.version` | Its version | Yes | No |
