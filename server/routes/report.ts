@@ -9,7 +9,8 @@ import { requireKey } from '../keys.ts'
 export const reportRoutes: FastifyPluginAsync = async (app) => {
   const { db, events, now } = app
 
-  app.post('/api/v1/report', { ...requireKey, bodyLimit: 1024 * 1024 }, async (req) => {
+  // 600 a minute: all containers of one AI-Containers group report with one key.
+  app.post('/api/v1/report', { ...requireKey(600), bodyLimit: 1024 * 1024 }, async (req) => {
     if (!isAllowed(req.body)) throw new HttpError(400, 'The report is not valid')
     const owner = req.keyOwner!
     const report = req.body as Report

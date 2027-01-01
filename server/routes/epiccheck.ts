@@ -9,7 +9,7 @@ import { requireKey } from '../keys.ts'
 export const epicCheckRoutes: FastifyPluginAsync = async (app) => {
   const { db, events, now, startedAt } = app
 
-  app.post('/api/v1/epic-check', { ...requireKey, bodyLimit: 16 * 1024 }, async (req) => {
+  app.post('/api/v1/epic-check', { ...requireKey(120), bodyLimit: 16 * 1024 }, async (req) => {
     if (!isCheckAllowed(req.body)) throw new HttpError(400, 'The check is not valid')
     const owner = req.keyOwner!
     const check = req.body as EpicCheck

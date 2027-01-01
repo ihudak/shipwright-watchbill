@@ -74,15 +74,16 @@ function refuseWithoutKey(req: FastifyRequest): void {
 }
 
 // The options of a route for a reporter, to be spread into its own: req.keyOwner is the person.
+// most: how many calls a minute one key may make of this route.
 // The hooks run in this order: the key is looked up, the limit counts the call, a call without a
 // key is refused. All of it before the body is read. The key is looked at again right before the
 // handler: a body can take a while to arrive, and the key may be revoked meanwhile.
-// A route with a config of its own has to keep requireKey.config in it, or it has no limit.
-export const requireKey = {
+// A route with a config of its own has to keep this config in it, or it has no limit.
+export const requireKey = (most: number) => ({
   config: {
     rateLimit: {
       // By key. Calls without a right one count by address, with as few tries as at the sign-in.
-      max: (req: FastifyRequest) => req.keyOwner ? 120 : 10,
+      max: (req: FastifyRequest) => req.keyOwner ? most : 10,
       keyGenerator: (req: FastifyRequest) => req.keyOwner
         ? `key ${hashToken(keyIn(req.headers.authorization)!)}`
         : `address ${normalizeIP(req.ip)}`,
@@ -95,4 +96,4 @@ export const requireKey = {
     lookAtKey(req)
     refuseWithoutKey(req)
   },
-}
+})

@@ -329,7 +329,7 @@ function options(args: string[], env: NodeJS.ProcessEnv) {
   if (!/^[!-~]+$/.test(key)) throw new Stop('The server refused the key')
   if (names !== 'all' && names !== 'some' && names !== 'none') throw new Stop('--names has to be all, some or none')
   if (scope !== 'everything' && scope !== 'work') throw new Stop('--scope has to be everything or work')
-  // Shorter, and the server takes no more calls with the key. Longer, and sessions turn grey between rounds.
+  // Shorter shows nothing more and counts against the key's limit. Longer, and sessions turn grey between rounds.
   if (!(every >= 3 && every <= 60)) throw new Stop('--every has to be from 3 to 60 seconds')
   if (!Number.isSafeInteger(seed)) throw new Stop('--seed has to be a whole number')
   return { server: new URL(server), key, names, scope, every, seed, once } as const

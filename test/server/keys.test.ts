@@ -140,17 +140,29 @@ describe('a call with a key', () => {
     expect(answer(await report(app, { cookie: ana.cookie }))).toEqual(NO_KEY)
   })
 
-  test('more than 120 a minute with one key give 429', async () => {
+  test('more than 600 reports a minute with one key give 429', async () => {
     const { app, make } = await setUp()
     const { key } = await make()
     const other = await make()
     const send = (k: string, remoteAddress: string) =>
       app.inject({ method: 'POST', url: '/api/v1/report', payload: REPORT, headers: bearer(k), remoteAddress })
-    for (let i = 0; i < 120; i++) expect((await send(key, '10.0.0.1')).statusCode).toBe(200)
+    for (let i = 0; i < 600; i++) expect((await send(key, '10.0.0.1')).statusCode).toBe(200)
     const res = await send(key, '10.0.0.2') // from wherever it comes
     expect(answer(res)).toEqual([429, { error: 'Too many tries. Wait a minute and try again' }])
     expect(Number(res.headers['retry-after'])).toBeGreaterThan(0)
     expect((await send(other.key, '10.0.0.1')).statusCode).toBe(200)
+  })
+
+  test('more than 120 Epic checks a minute with one key give 429', async () => {
+    const { app, make } = await setUp()
+    const { key } = await make()
+    const check = () => app.inject({
+      method: 'POST', url: '/api/v1/epic-check', headers: bearer(key),
+      payload: { v: 1, scope: 'everything', project: { id: 'p1', name: 'Lantern' }, key: 'LAMP-4-05', sessionId: 's1' },
+    })
+    for (let i = 0; i < 120; i++) expect((await check()).statusCode).toBe(200)
+    expect((await check()).statusCode).toBe(429)
+    expect((await report(app, bearer(key))).statusCode).toBe(200) // reports are counted by themselves
   })
 
   test('the 11th try without a valid key from one address gives 429', async () => {
