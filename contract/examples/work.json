@@ -1,0 +1,61 @@
+{
+  "v": 1,
+  "reporter": {
+    "id": "4c1a8f3e-92d7-4b05-bc6e-27a0f5d1983b",
+    "seq": 7,
+    "version": "0.1.0",
+    "scope": "work"
+  },
+  "gitName": "Marko",
+  "projects": [
+    {
+      "id": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "name": "Orchard",
+      "key": "wbp_example-orchard"
+    },
+    {
+      "id": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "name": "Bookstore",
+      "key": "wbp_example-bookstore",
+      "approval": "admin"
+    }
+  ],
+  "sessions": [
+    {
+      "id": "5c9d21e4-7a3b-4f18-9d02-000000000001",
+      "kind": "interactive",
+      "state": "needs-you",
+      "since": "2026-12-31T09:51:00Z",
+      "startedAt": "2026-12-31T08:40:00Z",
+      "summary": "specify, Sharing a list",
+      "project": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "epic": {
+        "key": "ORCH-022-03",
+        "title": "Sharing a list"
+      },
+      "command": {
+        "name": "specify",
+        "works": true,
+        "startedAt": "2026-12-31T09:30:00Z"
+      }
+    },
+    {
+      "id": "5c9d21e4-7a3b-4f18-9d02-000000000002",
+      "kind": "interactive",
+      "state": "working",
+      "since": "2026-12-31T09:48:00Z",
+      "startedAt": "2026-12-31T09:15:00Z",
+      "summary": "Unsubscribe link",
+      "project": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "epic": {
+        "key": "BOOK-1-03"
+      },
+      "command": {
+        "name": "implement",
+        "works": true,
+        "startedAt": "2026-12-31T09:48:00Z"
+      }
+    }
+  ],
+  "ended": []
+}

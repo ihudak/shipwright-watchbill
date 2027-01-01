@@ -1,0 +1,150 @@
+# What is sent to whom
+
+A machine is connected to each server by its person, who chooses one of two things for it:
+
+- **Everything**, for your own server. The report has the scope `everything`.
+- **Only the work of projects that name this server**, for a team. The report has the scope `work`.
+
+| | Everything (own server) | Only projects that name this server (team) |
+|---|---|---|
+| Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
+| Machine load | Yes | No |
+| Project state | Yes | Of those projects |
+
+The tables below say the same field by field, as the contract has it in
+[`contract/report.ts`](../contract/report.ts). *Project state* is the second stage of Watchbill: it is
+not built, and nothing of it is sent.
+
+The program on your machine that sends the reports is the **reporter**. It does not exist yet (see the
+[README](../README.md#status)). The choice of what a team gets is made on your machine, and the server
+checks it: it refuses a report of scope `work` that holds a field marked *No* below.
+
+The person is not a field: the server knows who it is from the API key.
+
+## The report
+
+| Field | What it is | Own server | Team server |
+|---|---|---|---|
+| `v` | The version of the format | Yes | Yes |
+| `reporter` | The reporter itself | Yes | Yes |
+| `reporter.id` | A random number, which says nothing about the machine | Yes | Yes |
+| `reporter.seq` | A counter, so that an old report changes nothing | Yes | Yes |
+| `reporter.version` | The version of the reporter | Yes | Yes |
+| `reporter.scope` | `everything` or `work` | Yes | Yes |
+| `reporter.bye` | Says that the reporter ends | Yes | Yes |
+| `gitName` | Your name as it stands in your commits | Yes | Yes |
+| `machine` | The machine | Yes | No |
+| `machine.name` | Its name | Yes | No |
+| `machine.os` | Its operating system | Yes | No |
+| `machine.arch` | Its processor type | Yes | No |
+| `machine.cores` | The number of its processors | Yes | No |
+| `machine.memoryBytes` | Its memory | Yes | No |
+| `machine.load` | How full it is | Yes | No |
+| `machine.load.cpu` | Processor, in percent | Yes | No |
+| `machine.load.memory` | Memory, in percent | Yes | No |
+| `machine.load.disk` | Disk, in percent | Yes | No |
+| `machine.load.seenFrom` | Whether measured on the host or in a virtual machine | Yes | No |
+| `machine.load.sessionsMemoryBytes` | The memory that the sessions of this reporter use, and no others | Yes | No |
+| `machine.container` | The container the reporter runs in | Yes | No |
+| `machine.container.name` | Its name | Yes | No |
+| `machine.container.version` | Its version | Yes | No |
+| `machine.container.mode` | Its mode | Yes | No |
+| `machine.container.cpus` | Its processors | Yes | No |
+| `machine.container.memoryBytes` | Its memory | Yes | No |
+| `projects` | The projects of the sessions | Yes | Yes |
+| `projects[].id` | The random number in `project.yml`, or a hash of the repository's address where there is none | Yes | Yes, never a hash |
+| `projects[].name` | The project's name | Yes | Yes |
+| `projects[].key` | The key in `project.yml` | Yes | Yes |
+| `projects[].approval` | Whether joining needs an admin | Yes | Yes |
+| `projects[].was` | The hash it had before it got `project.yml` | Yes | No |
+| `projects[].address` | The address of its repository, without credentials | Yes | No |
+| `projects[].servers` | The servers that the project is reported to | Yes | No |
+| `sessions` | The sessions that run | Yes | Those of the projects |
+| `sessions[].id` | The session's number | Yes | Yes |
+| `sessions[].kind` | Interactive or background | Yes | Yes |
+| `sessions[].state` | Working, needs you, done, or stopped | Yes | Yes |
+| `sessions[].reason` | Why it waits for you or has stopped, which can tell of your limits. It stands here and nowhere else | Yes | No |
+| `sessions[].since` | Since when it is in that state | Yes | Yes |
+| `sessions[].startedAt` | When it started | Yes | Yes |
+| `sessions[].summary` | One line: what you typed after the place in the session's name, without a leading `P` and number, or the whole name that you typed where it has no place. Where you typed nothing, the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
+| `sessions[].project` | Which of the projects | Yes | Yes |
+| `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
+| `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |
+| `sessions[].epic.title` | Its title | Yes | Yes |
+| `sessions[].command` | The Shipwright command | Yes | Yes |
+| `sessions[].command.name` | Its name | Yes | Yes |
+| `sessions[].command.works` | Whether it works on the Epic or only looks | Yes | Yes |
+| `sessions[].command.startedAt` | When it started | Yes | Yes |
+| `sessions[].command.endedAt` | When it ended | Yes | Yes |
+| `sessions[].place` | Where the session sits, from its name | Yes | No |
+| `sessions[].place.screen` | The screen | Yes | No |
+| `sessions[].place.desktop` | The virtual desktop | Yes | No |
+| `sessions[].place.order` | What sorts it on the desktop | Yes | No |
+| `sessions[].details` | What the status line shows | Yes | No |
+| `sessions[].details.folder` | The folder | Yes | No |
+| `sessions[].details.addedFolders` | Folders added to the session | Yes | No |
+| `sessions[].details.branch` | The Git branch | Yes | No |
+| `sessions[].details.worktree` | The Git worktree | Yes | No |
+| `sessions[].details.linesAdded` | Lines added | Yes | No |
+| `sessions[].details.linesRemoved` | Lines removed | Yes | No |
+| `sessions[].details.uncommittedAdded` | Lines added and not committed | Yes | No |
+| `sessions[].details.uncommittedRemoved` | Lines removed and not committed | Yes | No |
+| `sessions[].details.contextPercent` | How full the context is | Yes | No |
+| `sessions[].details.contextWindow` | The size of the context | Yes | No |
+| `sessions[].details.tokensIn` | Tokens in | Yes | No |
+| `sessions[].details.tokensOut` | Tokens out | Yes | No |
+| `sessions[].details.costUsd` | Cost in US dollars | Yes | No |
+| `sessions[].details.model` | The model | Yes | No |
+| `sessions[].details.effort` | The effort | Yes | No |
+| `sessions[].details.thinking` | Whether thinking is on | Yes | No |
+| `sessions[].details.agent` | The agent | Yes | No |
+| `sessions[].details.account` | The Claude account | Yes | No |
+| `sessions[].details.plan` | The plan of the account | Yes | No |
+| `sessions[].details.limits` | The usage limits | Yes | No |
+| `sessions[].details.limits[].name` | Which limit | Yes | No |
+| `sessions[].details.limits[].percent` | How much of it is used | Yes | No |
+| `sessions[].details.limits[].resetsAt` | When it starts again | Yes | No |
+| `sessions[].details.limits[].note` | A remark about it | Yes | No |
+| `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |
+| `sessions[].details.shipwrightVersion` | The version of Shipwright | Yes | No |
+| `sessions[].details.name` | The session's whole name | Yes | No |
+| `sessions[].details.title` | The title that Claude made up, which can come from other work | Yes | No |
+| `sessions[].details.runningMs` | How long it has run | Yes | No |
+| `ended` | Sessions that are gone | Yes | Those of the projects |
+| `ended[].id` | The session's number | Yes | Yes |
+| `ended[].how` | Closed or crashed | Yes | Yes |
+| `ended[].at` | When | Yes | Yes |
+
+## The Epic check
+
+When a command starts on an Epic, the machine asks each server that gets the project who else is on it.
+
+| Field | What it is | Own server | Team server |
+|---|---|---|---|
+| `v` | The version of the format | Yes | Yes |
+| `scope` | `everything` or `work` | Yes | Yes |
+| `project` | The project | Yes | Yes |
+| `project.id` | As `projects[].id` above | Yes | Yes, never a hash |
+| `project.name` | The project's name | Yes | Yes |
+| `project.key` | The key in `project.yml` | Yes | Yes |
+| `project.approval` | Whether joining needs an admin | Yes | Yes |
+| `key` | The Epic's key | Yes | Yes |
+| `sessionId` | The asking session's number | Yes | Yes |
+
+## Who sees what on the server
+
+- You see all that your own reports hold.
+- Others who are in the same project see your session as a team gets it: person, project, Epic,
+  command, state, summary and since when. This holds also where your report held everything. They never
+  see why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
+  see none.
+- The server's admins see your sessions of the projects that you are in, as a team gets them, also
+  where they are not in the project themselves.
+- A session without a project, or in a project without `project.yml`, is shown to you alone.
+- The server stores the present state only, and keeps no history.
+- The server sends nothing anywhere on its own. It calls Google or Microsoft only where you set up
+  signing in with them. A picture in a profile is loaded by the browser from its own address.
+
+Whoever runs the server can read its database. So connect a machine with *everything* only to a
+server that you trust with all of it.
