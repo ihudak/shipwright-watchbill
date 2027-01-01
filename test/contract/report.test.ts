@@ -54,6 +54,14 @@ test('a work report with a machine, a place, details, an address, servers, or a 
     expect(isAllowed({ ...work, ...extra })).toBe(false)
 })
 
+test('the size of the disk may be there or not, and goes to no team', () => {
+  const { diskBytes, ...without } = machine
+  expect(diskBytes).toEqual(expect.any(Number))
+  expect(isAllowed({ ...everything, machine: without })).toBe(true)
+  expect(reportFault({ ...work, machine: { ...without, diskBytes } }))
+    .toEqual({ field: 'machine', error: 'machine is not allowed with scope work' })
+})
+
 test('a report of scope everything may carry all of them', () => {
   const report = {
     ...work,
@@ -207,7 +215,7 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.details.limits.0.percent', -1],
   ],
   'a negative count, size, cost or duration': [
-    'machine.memoryBytes', 'machine.container.memoryBytes', 'machine.container.cpus',
+    'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes', 'machine.container.cpus',
     'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
     'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
     'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
@@ -247,7 +255,7 @@ test('an id or a key is visible ASCII without spaces', () => {
 })
 
 const wholeNumbers = [
-  'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.container.memoryBytes',
+  'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes',
   'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
   'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
   'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',

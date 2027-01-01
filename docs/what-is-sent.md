@@ -43,6 +43,7 @@ The person is not a field: the server knows who it is from the API key.
 | `machine.arch` | Its processor type | Yes | No |
 | `machine.cores` | The number of its processors | Yes | No |
 | `machine.memoryBytes` | Its memory | Yes | No |
+| `machine.diskBytes` | The size of its disk | Yes | No |
 | `machine.load` | How full it is | Yes | No |
 | `machine.load.cpu` | Processor, in percent | Yes | No |
 | `machine.load.memory` | Memory, in percent | Yes | No |

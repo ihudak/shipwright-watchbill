@@ -130,6 +130,10 @@ Reporters of one person that give the same `machine.name` share one card.
 machine's reporters, and divides them by the sessions of the reporters that sent one. Leave the field
 out where you do not know it.
 
+`machine.diskBytes` is the whole size of the disk of which `machine.load.disk` says how full it is, in
+bytes. The pages work out from the two how much is free, as they do from `machine.memoryBytes` and
+`machine.load.memory`. Leave it out where you do not know it: then the percentage stands there alone.
+
 Every percentage is a number from 0 to 100, and not from 0 to 1: `machine.load.cpu`, `memory` and
 `disk`, `details.contextPercent` and `details.limits[].percent`.
 

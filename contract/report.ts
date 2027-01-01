@@ -64,6 +64,7 @@ const Machine = Type.Object({
   arch: Name,
   cores: Count,
   memoryBytes: Bytes,
+  diskBytes: Type.Optional(Bytes), // the whole size of the disk of which load.disk says how full it is
   load: Type.Optional(Load),
   container: Type.Optional(Container),
 }, closed)

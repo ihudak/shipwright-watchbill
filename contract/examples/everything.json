@@ -13,6 +13,7 @@
     "arch": "x86_64",
     "cores": 24,
     "memoryBytes": 68719476736,
+    "diskBytes": 1979120929996,
     "load": {
       "cpu": 58,
       "memory": 71,
