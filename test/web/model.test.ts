@@ -1,11 +1,12 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Command, Place } from '../../contract/report.ts'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { clashes } from '../../web/model/clash.ts'
 import { goHereNext } from '../../web/model/next.ts'
 import { inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
-import { ago, agoInWords, clockAhead, lasting, serverTime, when } from '../../web/model/time.ts'
+import { freeOf, size } from '../../web/model/size.ts'
+import { ago, agoInWords, clockAhead, lasting, serverTime, until, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
@@ -91,6 +92,38 @@ describe('layOut', () => {
     const l = layOut([m], [at(1, 1, '', { mine: false }), at(2, 1, '', { machine: 'gone' }),
       at(2, 2, '', { machine: undefined }), session({ mine: false })])
     expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [] }] })
+  })
+})
+
+describe('sizes', () => {
+  const GB = 2 ** 30
+  test.each<[number, string]>([
+    [125.4 * GB, '125 GB'], [7.68 * GB, '7.7 GB'], [9.97 * GB, '10 GB'], [931 * GB, '931 GB'], [8 * GB, '8 GB'],
+    [1.82 * 1024 * GB, '1.8 TB'], [1024 * GB, '1 TB'], [0, '0 GB'],
+  ])('%d bytes are %s', (bytes, said) => expect(size(bytes)).toBe(said))
+
+  test.each<[number, number, string]>([
+    [125 * GB, 22, '98 of 125 GB free'],
+    [1.82 * 1024 * GB, 12, '1.6 of 1.8 TB free'],
+    [931 * GB, 12, '819 of 931 GB free'],
+    [1.82 * 1024 * GB, 97, '56 GB of 1.8 TB free'], // and not 0.1 TB
+    [16 * GB, 97, '0.5 of 16 GB free'],
+    [16 * GB, 100, '0 of 16 GB free'],
+  ])('%d bytes that are full by %d %%: %s', (total, percent, said) => expect(freeOf(total, percent)).toBe(said))
+})
+
+describe('until when', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  // In the time zone of the person who looks, and with the day where it is another one there.
+  test.each<[string, string, string]>([
+    ['UTC', '2026-12-31T21:00:00Z', '21:00'],
+    ['Europe/Berlin', '2026-12-31T21:00:00Z', '22:00'],
+    ['Europe/Berlin', '2026-12-31T23:30:00Z', '1 Jan, 00:30'],
+    ['America/New_York', '2026-12-31T23:30:00Z', '18:30'],
+    ['UTC', '2027-01-04T09:05:00Z', '4 Jan, 09:05'],
+  ])('in %s, %s is %s', (zone, at, said) => {
+    vi.stubEnv('TZ', zone)
+    expect(until(at, now)).toBe(said)
   })
 })
 

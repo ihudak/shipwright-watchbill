@@ -41,6 +41,12 @@ test('a summary is what the person typed, else the command and the title of the 
   expect(everything.sessions.filter(one => one.summary === '').map(one => one.details?.title)).toEqual([expect.any(String)])
 })
 
+test('a usage limit names no time, which the limit that is full has', () => {
+  const stopped = everything.sessions.filter(one => one.reason?.startsWith('Usage limit'))
+  expect(stopped.map(one => [one.reason, one.details?.limits?.find(l => l.percent === 100)?.resetsAt]))
+    .toEqual([['Usage limit', '2026-12-31T20:00:00Z']])
+})
+
 test('a work report with a machine, a place, details, an address, servers, or a private project does not fit', () => {
   for (const extra of [
     { machine },

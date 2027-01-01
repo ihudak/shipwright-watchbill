@@ -235,7 +235,7 @@ test('Ana sees what she reported, so that the markers can be found at all', asyn
   const seen = found(await s.get('ana', '/api/v1/wall'), s.marked)
   expect(seen).toEqual(expect.arrayContaining([
     ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.title', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.place.screen',
-    'machine.name', 'machine.load.cpu', 'machine.memoryBytes', 'machine.container.name', 'projects.servers',
+    'machine.name', 'machine.load.cpu', 'machine.memoryBytes', 'machine.diskBytes', 'machine.container.name', 'projects.servers',
   ]))
 })
 

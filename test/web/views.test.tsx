@@ -151,6 +151,30 @@ describe('grid and list', () => {
     expect(tiles(within(region('workstation')).getByRole('group', { name: 'Desktop 1' }))).toEqual(['w-one', 'w-two'])
   })
 
+  test.each<View>(['grid', 'paper', 'needs-me'])('%s: how much of a machine is free, as an amount', async (view) => {
+    const TB = 2 ** 40
+    Object.assign(server.wall.machines[3]!, { diskBytes: 1.8 * TB, load: { cpu: 9, memory: 22, disk: 12, seenFrom: 'host' } })
+    Object.assign(server.wall.machines[2]!, { cores: 1 })
+    await show(view)
+    expect(textOf(region('workstation'))).toContain('CPU 9% 24 cores Memory 22% 50 of 64 GB free Disk 12% 1.6 of 1.8 TB free')
+    // Without the size of the disk, its percentage stands there alone.
+    expect(textOf(region('mini'))).toMatch(/CPU 58% 1 core Memory 71% 19 of 64 GB free Disk 62%( [^\d]|$)/)
+  })
+
+  test.each<View>(['grid', 'paper', 'needs-me'])("%s: a virtual machine's load is a part of its own sizes", async (view) => {
+    const vm = { cores: 4, memoryBytes: 8 * 2 ** 30 }
+    Object.assign(server.wall.machines[1]!, { load: { cpu: 9, memory: 50, disk: 12, seenFrom: 'vm' }, diskBytes: 2 ** 40, vm })
+    await show(view)
+    expect(textOf(region('macbook'))).toMatch(/CPU 9% 4 cores Memory 50% 4 of 8 GB free Disk 12% Seen from inside Docker/)
+  })
+
+  test('sizes that are not known are not said', async () => {
+    Object.assign(server.wall.machines[3]!, { cores: 0, memoryBytes: 0, diskBytes: 0 })
+    await show()
+    expect(textOf(region('workstation'))).toContain('CPU 58% Memory 71% Disk 62% ')
+    expect(textOf(region('workstation'))).not.toMatch(/free (Memory|Disk)|GB|cores/)
+  })
+
   test('all with a place: desktops. Some: also a row not placed. None: neither', async () => {
     await show()
     const groups = (name: string) => within(region(name)).queryAllByRole('group').map(g => g.getAttribute('aria-label'))
@@ -304,6 +328,33 @@ describe('what a session is about', () => {
       expect(said(/ORCH-4/)).toMatch(/fix,? Usage limit,? Another title/)
       expect(tile(/ORCH-4/).title).toMatch(/\nUsage limit\nAnother title$/)
     })
+
+  // The reporter knows no time zone but its own, and in a container that is not the person's.
+  describe('a usage limit', () => {
+    afterEach(() => vi.unstubAllEnvs())
+    type Limits = NonNullable<Details['limits']>
+    const full = (resetsAt?: string, name = '5 h') => ({ name, percent: 100, ...(resetsAt && { resetsAt }) })
+    test.each<[string, string, Limits | undefined, string]>([
+      ['the time where the reader is', 'Usage limit', [{ name: '7 d', percent: 63, resetsAt: before(-9000) }, full(before(-540))], 'Usage limit until 22:00'],
+      ['the later of two', 'Usage limit', [full(before(-540)), full('2027-01-04T09:00:00Z', '7 d')], 'Usage limit until 4 Jan, 10:00'],
+      ['none that is full', 'Usage limit', [{ name: '5 h', percent: 99.9, resetsAt: before(-540) }], 'Usage limit'],
+      ['one without an end', 'Usage limit', [full()], 'Usage limit'],
+      ['an end before it stopped', 'Usage limit', [full(before(38))], 'Usage limit'], // of an earlier limit
+      ['an end that has passed since', 'Usage limit', [full(before(10))], 'Usage limit until 12:50'],
+      ['no limits', 'Usage limit', undefined, 'Usage limit'],
+      ['another reason', 'Error from the API', [full(before(-540))], 'Error from the API'],
+    ])('%s', async (_, reason, limits, said) => {
+      vi.stubEnv('TZ', 'Europe/Berlin')
+      Object.assign(server.wall, {
+        sessions: [session('it', 'mini', { state: 'stopped', since: before(37), summary: '', reason, details: { limits } })],
+      })
+      await show()
+      expect(tile(/No project/).querySelector('.t')!.textContent).toBe(said)
+      expect(tile(/No project/).title.split('\n')).toContain(said)
+      await user.click(tile(/No project/))
+      expect(textOf(screen.getByRole('dialog'))).toContain(`No project ${said} Where`)
+    })
+  })
 
   test('team: what the others see too, and nothing in place of an empty summary', async () => {
     nameless()
@@ -497,12 +548,12 @@ describe('the panel', () => {
 
   test('it shows what the wall has beside the details', async () => {
     Object.assign(server.wall.sessions[1]!,
-      { container: 'lantern-48213', epic: { key: 'LAMP-4-05', title: 'Export of reading lists' } })
+      { container: { name: 'lantern-48213', cpus: 4, memoryBytes: 8 * 2 ** 30 }, epic: { key: 'LAMP-4-05', title: 'Export of reading lists' } })
     await show()
     await user.click(tile(/w-one/))
     for (const text of [
       'Needs you, 12 min', 'Asks which of two interfaces to keep', 'Machine workstation, Linux',
-      'Place screen 1, desktop 1, part 2', 'Container lantern-48213', 'Project Lantern',
+      'Place screen 1, desktop 1, part 2', 'Container lantern-48213, 4 cores, 8 GB', 'Project Lantern',
       'Epic LAMP-4-05, Export of reading lists', 'Command /design, started 50 min ago',
       'ID w-one', 'Started 1 h ago', 'Last heard of just now',
     ]) expect(textOf(dialog())).toContain(text)
@@ -1062,6 +1113,24 @@ describe('the repository and the folder', () => {
     expect(card('ORCH-1').title.split('\n')).toContain('~/dev/orchard-app')
     expect(card('ORCH-2').title.split('\n')).toEqual(expect.arrayContaining(['bookstore-api', '~/dev/specs']))
     expect(card('ORCH-3').title.split('\n')).toContain(LONG)
+  })
+
+  // A second clone is called orchard-app-4: its name holds the repository's, and both would be cut.
+  test.each<[string, string, string, [string[], string, string | undefined]]>([
+    ['begins with it', 'orchard-app', '/workspace/orchard-app-4', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
+    ['begins with it, and a slash', 'orchard-app', '/workspace/orchard-app-4/', [[], '/workspace/orchard-app-4/', 'orchard-app-4']],
+    ['holds it elsewhere', 'orchard-app', '/srv/my-orchard-app', [['orchard-app'], '/srv/my-orchard-app', undefined]],
+    ['is shorter', 'orchard-app', '/srv/orchard', [['orchard-app'], '/srv/orchard', undefined]],
+    ['has it in a folder above', 'orchard-app', '/srv/orchard-app/web', [['orchard-app'], '/srv/orchard-app/web', undefined]],
+  ])('where the last part of the folder %s', async (_, repo, folder, [chip, path, strong]) => {
+    Object.assign(server.wall, { sessions: [session('it', 'mini', { ...on('orchard', 'ORCH-7', 'fix'), repo, details: { folder } })] })
+    for (const view of ['grid', 'paper', 'project', 'team'] as const) {
+      server.asked = []
+      await show(view)
+      expect([chips('ORCH-7'), folders('ORCH-7')]).toEqual([chip, [[path, path, strong]]])
+      expect(card('ORCH-7').title.split('\n')).toContain(path)
+      cleanup()
+    }
   })
 
   test("needs-me: the small map says them to a screen reader too", async () => {

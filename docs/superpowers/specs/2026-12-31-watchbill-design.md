@@ -108,9 +108,9 @@ A session that was closed disappears at once. A crashed one stays red until some
 - *Full: add nothing* where one is yellow;
 - otherwise *Room for more*, with a number where it can be estimated from the memory the present sessions use **(call)**. A disk that fills up is added to the verdict.
 
-In a container on Linux these are the host's values. In a container on a Mac they are those of Docker's virtual machine: the reporter marks them so, and the server prefers the values of a reporter on the Mac itself where there is one.
+In a container on Linux these are the host's values. In a container on a Mac they are those of Docker's virtual machine: the reporter marks them so, and the server prefers the values of a reporter on the Mac itself where there is one. Beside each bar stands how much that is: the processor cores, and how much memory and disk is free of how much.
 
-**One card per machine.** All reporters of one person that give the same machine name land on one card. The name is `AI_MACHINE_NAME`, which the AI-Containers launcher passes in, else the host's short name.
+**One card per machine.** All reporters of one person that give the same machine name land on one card. The name is `AI_MACHINE_NAME`, which the AI-Containers launcher passes in, else the host's short name. Its system, cores, memory and disk come from a reporter on the machine itself where there ever was one, also after its goodbye, since a container names its own system.
 
 ### Where a session sits, and what it is doing
 

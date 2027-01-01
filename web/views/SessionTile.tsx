@@ -4,7 +4,7 @@ import type { Place } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT, repoOf } from '../model/project.ts'
-import { ago, agoInWords } from '../model/time.ts'
+import { ago, agoInWords, byTime, until } from '../model/time.ts'
 import { NO_MACHINE } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { signOf, StateWord, wordOf } from './State.tsx'
@@ -28,24 +28,25 @@ export const aboutOf = ({ summary, details }: WallSession): string | undefined =
   summary.trim() || details?.title?.trim()
 
 // Where a session works: its repository, and of one's own also the folder it was started in, as the
-// status line shows it. Where the folder ends with the repository, the repository stands once, set off
-// in the folder. Of another's the page is not told the folder.
+// status line shows it. Where the last part of the folder begins with the repository, as that of a second
+// clone does, the folder stands alone, with that part set off. Of another's the page is not told the folder.
 function whereIn(s: WallSession) {
   const repo = repoOf(s)
   const folder = s.details?.folder ? shortFolder(s.details.folder) : undefined
-  const inFolder = repo !== undefined && folder !== undefined && lastPart(folder) === repo
-  const at = inFolder ? folder.lastIndexOf(repo) : 0
+  const last = folder === undefined ? '' : lastPart(folder)
+  const inFolder = repo !== undefined && folder !== undefined && last.startsWith(repo)
+  const at = inFolder ? folder.lastIndexOf(last) : 0
   return {
     inFolder,
     chip: repo !== undefined && !inFolder && <span className="chip cut" dir="auto" title={repo}>{repo}</span>,
-    // Cut at its start, by the style: the end of a path says more. What stands before the repository is
+    // Cut at its start, by the style: the end of a path says more. What stands before the last part is
     // cut first.
     path: folder !== undefined && (inFolder
       ? (
         <span className="path split" title={folder}>
           <span><bdi dir="ltr">{folder.slice(0, at)}</bdi></span>
-          <strong><bdi dir="auto">{repo}</bdi></strong>
-          {folder.slice(at + repo.length)}
+          <strong><bdi dir="auto">{last}</bdi></strong>
+          {folder.slice(at + last.length)}
         </span>
       )
       : <span className="path" title={folder}><bdi dir="ltr">{folder}</bdi></span>),
@@ -53,10 +54,20 @@ function whereIn(s: WallSession) {
   }
 }
 
-// Why a session waits for its person or has stopped comes first, then what it is about.
-function linesOf(s: WallSession): string[] {
+// Why a session waits for its person or has stopped. To a usage limit that names no end comes the one of
+// the limit that is full, the later of two: the reporter may run in a container, which does not know the
+// time zone of its person. An end before the session stopped is that of an earlier limit.
+export function reasonOf({ reason, since, details }: WallSession, now: string): string | undefined {
+  if (reason !== 'Usage limit') return reason
+  const ends = (details?.limits ?? []).flatMap(({ percent, resetsAt }) => percent >= 100 && resetsAt ? [resetsAt] : [])
+  const end = ends.sort(byTime).at(-1)
+  return end !== undefined && byTime(since, end) < 0 ? `${reason} until ${until(end, now)}` : reason
+}
+
+// That comes first, then what it is about.
+function linesOf(s: WallSession, now: string): string[] {
   const waits = s.state === 'needs-you' || s.state === 'stopped'
-  return [waits && s.reason, aboutOf(s)].filter(line => !!line) as string[]
+  return [waits && reasonOf(s, now), aboutOf(s)].filter(line => !!line) as string[]
 }
 
 const machineOf = (wall: Wall, s: WallSession) => wall.machines.find(m => m.id === s.machine)?.name
@@ -85,9 +96,9 @@ const Text = ({ lines }: { lines: string[] }) => lines.length > 0 && (
 
 // In the grid.
 export function GridTile(p: TileProps) {
-  const { s, wall } = p
+  const { s, wall, now } = p
   const part = s.place && partOf(s.place)
-  const lines = linesOf(s)
+  const lines = linesOf(s, now)
   const { chip, path } = whereIn(s)
   return (
     <Tile {...p} kind="s" lines={lines}>
@@ -106,10 +117,10 @@ export function GridTile(p: TileProps) {
 
 // With the place beside the state. more: also the project, the account and the context.
 export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean }) {
-  const { s, wall } = p
+  const { s, wall, now } = p
   const place = s.place && placeName(s.place)
   const context = s.details?.contextPercent
-  const lines = linesOf(s)
+  const lines = linesOf(s, now)
   const { chip, path } = whereIn(s)
   const about = [
     s.epic && projectOf(wall, s), s.details?.plan, context !== undefined && `ctx ${Math.floor(context)}%`,
@@ -156,7 +167,7 @@ export function TeamTile(p: TileProps) {
 export function NextTile({ wide = false, ...p }: TileProps & { wide?: boolean }) {
   const { s, wall, now } = p
   const about = [s.epic && projectOf(wall, s), s.details?.plan].filter(Boolean).join(' · ')
-  const lines = linesOf(s)
+  const lines = linesOf(s, now)
   const { chip, path } = whereIn(s)
   return (
     <Tile {...p} kind="s next" lines={lines}>
@@ -182,8 +193,8 @@ function whereOf(place: Place, wide: boolean): string {
 
 // In the small map: the sign alone, and the rest for a screen reader.
 export function MapTile(p: TileProps) {
-  const { s, wall } = p
-  const lines = linesOf(s)
+  const { s, wall, now } = p
+  const lines = linesOf(s, now)
   return (
     <Tile {...p} kind="cell" lines={lines}>
       <span aria-hidden="true">{signOf(s.state)}</span>

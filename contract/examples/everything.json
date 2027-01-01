@@ -174,14 +174,15 @@
       "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000004",
       "kind": "interactive",
       "state": "stopped",
-      "reason": "Usage limit until 21:00",
+      "reason": "Usage limit",
       "since": "2026-12-31T09:23:00Z",
       "startedAt": "2026-12-31T09:00:00Z",
       "summary": "",
       "repo": "notes",
       "details": {
         "folder": "/home/ana/dev/notes",
-        "title": "Sort the notes of the week"
+        "title": "Sort the notes of the week",
+        "limits": [{ "name": "5 h", "percent": 100, "resetsAt": "2026-12-31T20:00:00Z" }]
       }
     }
   ],

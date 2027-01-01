@@ -95,10 +95,16 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .host { display: flex; flex-direction: column; gap: .35rem; min-width: 0 }
 .verdict { font-size: .75rem; font-weight: 600 }
 .verdict .st { white-space: normal; line-height: 1.35 }
-.loads { display: flex; flex-direction: column; gap: .35rem }
+.loads { display: flex; flex-direction: column; gap: .35rem; container-type: inline-size }
 .loads.old .load { opacity: .5 }
-.load { display: grid; grid-template-columns: 2.6rem 1fr 2.4rem; gap: .4rem; align-items: center; font-size: .72rem; line-height: 1.4; color: var(--ink2) }
-.load span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink) }
+.load { display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) 2.4rem; gap: 0 .4rem; align-items: center; font-size: .72rem; line-height: 1.4; color: var(--ink2) }
+.load .percent { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink) }
+/* How much that is: below the bar where there is little room, else beside it */
+.load .amount { grid-column: 2 / -1; font-size: .68rem; line-height: 1.25; font-variant-numeric: tabular-nums }
+@container (width >= 17rem) {
+  .loads .load { grid-template-columns: 2.6rem minmax(0, 1fr) 2.4rem 8rem }
+  .loads .amount { grid-column: auto; font-size: inherit; line-height: inherit }
+}
 .track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c) 22%, var(--card)); overflow: hidden }
 .track u { display: block; height: 100%; background: var(--c); border-radius: 0 3px 3px 0 }
 

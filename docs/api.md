@@ -109,7 +109,11 @@ least once a minute: after two minutes without one, the server shows the session
   Only the session's person sees it, and their cards show it in place of `repo`, set off in
   `details.folder` where the folder ends with it.
 - `sessions[].reason`: why the session waits for its person or has stopped, such as
-  `Usage limit until 21:00`. Only its person sees it. Send it in no other field.
+  `Wants permission to run a command`. Only its person sees it. Send it in no other field.
+
+  For a usage limit send `Usage limit` alone, and the limit in `details.limits` with 100 percent and
+  `resetsAt`. The pages make `Usage limit until 21:00` of it, in the time zone of the person who looks,
+  which a reporter in a container does not know.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
 - `reporter.bye`: `true` in the last report of a reporter that ends. Its sessions are then taken off
   the wall, whatever `sessions` holds (crashed ones stay), and it does not turn *No signal*. A goodbye
@@ -123,7 +127,11 @@ An entry of `ended` says `how`:
 An end counts only for a session that this reporter still has. One that stands in `sessions` too is
 running. Where one report ends a session twice, the later end counts.
 
-Reporters of one person that give the same `machine.name` share one card.
+Reporters of one person that give the same `machine.name` share one card. What the machine is (`name`,
+`os`, `cores`, `memoryBytes` and `diskBytes`) comes from a reporter on the machine itself where there ever
+was one, also after its goodbye, and else from the container that was heard last. So always send
+`machine.container` from inside a container. The load comes from the reporter that was heard last. One
+with `seenFrom` `vm` counts only while no other is heard: its percentages are shown with its own sizes.
 
 `machine.load.sessionsMemoryBytes` is the memory of this reporter's **own** sessions, those in its
 `sessions`, and not of all on the machine. For *Room for 3 more* the server adds up these values of the

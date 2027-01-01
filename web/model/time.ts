@@ -48,3 +48,12 @@ const calendar = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeSty
 // The date and the time where the reader is: "31 Dec 2026, 22:15". It needs no clock, so a wrong one
 // of the browser does no harm.
 export const dateAndTime = (at: string): string => calendar.format(new Date(at))
+
+const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+
+// The time of day where the reader is, "21:00", and with the day where that is not today: "4 Jan, 09:05".
+export function until(at: string, now: string): string {
+  const [then, today] = [new Date(at), new Date(now)]
+  return then.toLocaleString('en-GB', then.toDateString() === today.toDateString()
+    ? clock : { ...clock, day: 'numeric', month: 'short' })
+}

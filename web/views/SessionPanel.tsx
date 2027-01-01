@@ -6,12 +6,14 @@ import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
+import { size } from '../model/size.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
 import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
-import { aboutOf, projectOf, workOf } from './SessionTile.tsx'
+import { aboutOf, projectOf, reasonOf, workOf } from './SessionTile.tsx'
 import { StateMeaning } from './State.tsx'
+import { many } from './words.ts'
 
 type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
 
@@ -21,7 +23,7 @@ export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
       <button type="button" className="x" onClick={close}>Close</button>
       <StateMeaning state={s.state} since={agoInWords(s.since, now)} />
       <h2 id="panel-title">{workOf(wall, s)}</h2>
-      {s.reason && <p>{s.reason}</p>}
+      {s.reason && <p>{reasonOf(s, now)}</p>}
       {aboutOf(s) && <p>{aboutOf(s)}</p>}
       {!s.mine && <Person s={s} />}
       {s.canDismiss && <Dismiss s={s} done={reload} />}
@@ -74,7 +76,9 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Machine', machine && `${machine.name}, ${machine.os}`],
         ['Place', place && joined(`screen ${place.screen}`, `desktop ${place.desktop}`,
           part !== undefined && `part ${part}`)],
-        ['Container', s.container],
+        // With the limits of its own, where it has some.
+        ['Container', s.container && joined(s.container.name, s.container.cpus && many(s.container.cpus, 'core'),
+          s.container.memoryBytes && size(s.container.memoryBytes))],
         ['Folder', d.folder],
         ['Added folders', d.addedFolders?.length && d.addedFolders.map((folder, i) => <div key={i}>{folder}</div>)],
       ]} />
@@ -137,7 +141,7 @@ function Section({ name, rows }: { name: string; rows: Row[] }) {
   )
 }
 
-const joined = (...parts: (string | false | undefined)[]): string => parts.filter(Boolean).join(', ')
+const joined = (...parts: (string | 0 | false | undefined)[]): string => parts.filter(Boolean).join(', ')
 
 const lines = (added?: number, removed?: number): string =>
   [added !== undefined && `+${added}`, removed !== undefined && `-${removed}`].filter(Boolean).join(' ')

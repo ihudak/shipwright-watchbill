@@ -117,6 +117,25 @@ describe('time', () => {
     expect(count(db, 'reporter')).toBe(0)
   })
 
+  // What `watchbill connect` leaves, which tries its key with the goodbye of a reporter of its own.
+  test('cleanUp removes a reporter that said goodbye after a day, where it has no session and no machine', () => {
+    const { db, ana, send } = setUp()
+    const none = { machine: undefined }
+    send(ana, report('tried', none, true))
+    send(ana, report('speaks', none))
+    send(ana, report('known', {}, true))
+    send(ana, report('crashed', { ...none, sessions: [session('a')] }))
+    send(ana, report('crashed', { ...none, ended: crash('a', t0 + HOUR) }), t0 + HOUR)
+    send(ana, report('crashed', none, true), t0 + HOUR) // its session stays for a day from the crash
+    const left = () => db.prepare('SELECT id FROM reporter ORDER BY id').all().map(r => r.id)
+    cleanUp(db, t0 + DAY)
+    expect(left()).toEqual(['crashed', 'known', 'speaks', 'tried'])
+    expect(cleanUp(db, t0 + DAY + 1)).toBe(false) // nothing of a wall went
+    expect(left()).toEqual(['crashed', 'known', 'speaks'])
+    cleanUp(db, t0 + DAY + HOUR + 1)
+    expect(left()).toEqual(['known', 'speaks'])
+  })
+
   test('cleanUp forgets a private project with its last session, and old sign-ins and invitations', () => {
     const { db, ana, send } = setUp()
     send(ana, report('r1', { projects: [{ id: 'addr:ab', name: 'Lantern' }], sessions: [session('a', { project: 'addr:ab' })] }))
@@ -367,7 +386,7 @@ describe('what is on the wall', () => {
       command: { name: 'design', works: true, startedAt: iso(t0) }, details: { folder: '/x' },
     }
     send(ana, report('r1', {
-      machine: machine('workstation', { container: { name: 'orchard-1' } }),
+      machine: machine('workstation', { container: { name: 'orchard-1', version: '1', mode: 'open', cpus: 4, memoryBytes: 8e9 } }),
       projects: [{ ...ref, servers: ['https://home.example.com'] }], sessions: [session('a', more)],
     }))
     const mine = wall(ana)
@@ -379,7 +398,7 @@ describe('what is on the wall', () => {
     }
     expect(mine.now).toBe(iso(t0))
     expect(mine.sessions).toStrictEqual([{
-      ...common, mine: true, canDismiss: false, machine: card, container: 'orchard-1', place: more.place,
+      ...common, mine: true, canDismiss: false, machine: card, container: { name: 'orchard-1', cpus: 4, memoryBytes: 8e9 }, place: more.place,
       details: more.details,
     }])
     expect(mine.projects).toEqual([{ id: P, name: 'Orchard', servers: ['https://home.example.com'] }])
@@ -441,6 +460,63 @@ describe('machines', () => {
     send(ana, report('r3', { machine: machine('mini', { load: load('vm', 30) }) }), t0)
     send(ana, report('r4', { machine: machine('mini', { load: load('vm', 35) }) }), t0 + 1000)
     expect(wall(ana, t0 + 1000).machines[1]).toMatchObject({ load: { cpu: 35, seenFrom: 'vm' }, loadAt: iso(t0 + 1000) })
+  })
+
+  // A container names its own system, and the machine's memory and processors. It is heard from later
+  // than the machine, as its reporters come last.
+  const itself = { os: 'openSUSE Tumbleweed', cores: 16, memoryBytes: 125e9, diskBytes: 2e12 }
+  const inside = (name: string, cpu: number, more: Partial<Machine> = {}) => machine('Homeserver',
+    { os: 'Ubuntu 24.04', cores: 4, memoryBytes: 120e9, diskBytes: 1e12, load: load('host', cpu), container: { name }, ...more })
+
+  test('what a machine is, a reporter on the machine itself says, and the load whoever was heard last', () => {
+    const { ana, send, wall } = setUp()
+    const host = machine('homeserver', { ...itself, load: load('host', 10) })
+    send(ana, report('r1', { machine: host }), t0)
+    send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), t0 + 1000)
+    expect(wall(ana, t0 + 1000).machines).toMatchObject([{ name: 'homeserver', ...itself, load: { cpu: 20 }, loadAt: iso(t0 + 1000) }])
+    send(ana, report('r1', { machine: host }), t0 + 2000)
+    expect(wall(ana, t0 + 2000).machines).toMatchObject([{ ...itself, load: { cpu: 10 }, loadAt: iso(t0 + 2000) }])
+    // Also when it has said goodbye, and when it has only gone silent.
+    send(ana, report('r1', { machine: undefined }, true), t0 + 3000)
+    send(ana, report('r2', { machine: inside('one', 30), sessions: [session('a')] }), t0 + HOUR)
+    expect(wall(ana, t0 + HOUR).machines).toMatchObject([{ name: 'homeserver', ...itself, load: { cpu: 30 }, signal: 'live' }])
+  })
+
+  test('where only containers report, what a machine is comes from the one heard last', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: inside('one', 20) }), t0)
+    send(ana, report('r2', { machine: inside('two', 30, { os: 'Debian 13', diskBytes: undefined }) }), t0 + 1000)
+    expect(wall(ana, t0 + 1000).machines).toMatchObject([{ name: 'Homeserver', os: 'Debian 13', cores: 4, load: { cpu: 30 } }])
+    expect(wall(ana, t0 + 1000).machines[0]).not.toHaveProperty('diskBytes')
+  })
+
+  test('the sweep keeps what is known of a machine as long as its containers report', () => {
+    const { db, ana, marko, send, wall } = setUp()
+    for (const [id, os] of [['r0', 'older'], ['r1', itself.os]] as const)
+      send(ana, report(id, { machine: machine('homeserver', { ...itself, os, load: load('host', 10) }) }), id === 'r0' ? t0 - 1000 : t0)
+    send(marko, report('r1', { machine: machine('homeserver') }), t0) // of somebody else, where nobody is left
+    const late = t0 + 3 * DAY + 1
+    send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), late)
+    expect(cleanUp(db, late)).toBe(true)
+    expect(count(db, 'reporter')).toBe(2) // the last one on the machine itself, and the container
+    expect(wall(ana, late).machines).toMatchObject([{ os: itself.os, diskBytes: 2e12, load: { cpu: 20 }, signal: 'live' }])
+    expect(cleanUp(db, late)).toBe(false) // and nothing is told again each minute
+    // When the containers have said goodbye, nobody waits for a word of the machine itself.
+    send(ana, report('r2', { machine: undefined }, true), late + 1000)
+    expect(wall(ana, late + HOUR).machines).toMatchObject([{ os: itself.os, signal: 'no-sessions' }])
+    expect(cleanUp(db, late + 1001 + 3 * DAY)).toBe(true)
+    expect(count(db, 'reporter')).toBe(0)
+  })
+
+  test('a load that is seen from a virtual machine comes with the sizes that it is a part of', () => {
+    const { ana, send, wall } = setUp()
+    const host = machine('macbook', { cores: 12, memoryBytes: 64e9, diskBytes: 2e12, load: load('host', 10) })
+    send(ana, report('r1', { machine: host }), t0)
+    expect(wall(ana).machines[0]).not.toHaveProperty('vm')
+    send(ana, report('r1', { machine: host }, true), t0 + 1000)
+    const vm = { cores: 4, memoryBytes: 8e9, diskBytes: 1e11 }
+    send(ana, report('r2', { machine: machine('macbook', { ...vm, load: load('vm', 20), container: { name: 'one' } }) }), t0 + 2000)
+    expect(wall(ana, t0 + 2000).machines).toMatchObject([{ cores: 12, memoryBytes: 64e9, diskBytes: 2e12, load: { cpu: 20 }, vm }])
   })
 
   test('the load of a silent host gives way to that of a live virtual machine', () => {
