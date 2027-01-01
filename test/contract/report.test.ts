@@ -1,7 +1,9 @@
 import { readFileSync } from 'node:fs'
-import { expect, test } from 'vitest'
+import { describe, expect, test } from 'vitest'
 import { Value } from 'typebox/value'
-import { EpicCheck, EpicCheckAnswer, isAllowed, isCheckAllowed, Report, ReportAnswer } from '../../contract/report.ts'
+import {
+  checkFault, EpicCheck, EpicCheckAnswer, isAllowed, isCheckAllowed, Report, ReportAnswer, reportFault, VERSIONS,
+} from '../../contract/report.ts'
 import { writtenSchema } from '../../tools/write-schema.ts'
 
 const json = (path: string) => JSON.parse(readFileSync(new URL(`../../contract/${path}`, import.meta.url), 'utf8'))
@@ -223,9 +225,10 @@ const ids = [
 
 test('an id or a key is visible ASCII without spaces', () => {
   for (const path of ids)
-    for (const value of ['', 'a b', 'a\n', 'a\u0007', 'a\ud800', 'ä', 'x'.repeat(301)])
+    for (const value of ['', '.', '..', 'a b', 'a\n', 'a\u0007', 'a\ud800', 'ä', 'x'.repeat(301)])
       expect(Value.Check(Report, withValue(path, value)), `${path} ${JSON.stringify(value)}`).toBe(false)
-  for (const value of ['a b', 'a\ud800']) {
+  for (const value of ['...', '.a', 'a.']) expect(Value.Check(Report, withValue('sessions.0.id', value)), value).toBe(true)
+  for (const value of ['a b', 'a\ud800', '.', '..']) {
     for (const bad of [{ key: value }, { sessionId: value }, { project: { ...p, id: value } }, { project: { ...p, key: value } }])
       expect(isCheckAllowed({ ...check, ...bad }), JSON.stringify(bad)).toBe(false)
   }
@@ -246,6 +249,111 @@ test('a number that is too large to be exact, or to be true, is refused', () => 
       expect(Value.Check(Report, withValue(path, most)), path).toBe(true)
       for (const value of [most + 1, 1e300]) expect(Value.Check(Report, withValue(path, value)), path).toBe(false)
     }
+})
+
+describe('a refusal names the first wrong field and the rule', () => {
+  test.each<[string, unknown, string, string]>([
+    ['reporter.id', 'macbook-host', 'reporter.id', 'has to be a random UUID in small letters'],
+    ['reporter.seq', -1, 'reporter.seq', 'has to be a whole number from 0 to 9007199254740991'],
+    ['reporter.scope', 'all', 'reporter.scope', 'has to be everything or work'],
+    ['machine.name', '', 'machine.name', 'has to be a text of 1 to 300 characters'],
+    ['machine.load.cpu', 101, 'machine.load.cpu', 'has to be a number from 0 to 100'],
+    ['machine', 'macbook', 'machine', 'has to be an object'],
+    ['projects.1.name', undefined, 'projects[1].name', 'is missing'],
+    ['projects.0.servers', many(4, 'https://home.example.com'), 'projects[0].servers', 'has to be a list of at most 3 entries'],
+    ['sessions.3.id', '..', 'sessions[3].id',
+      'has to be 1 to 300 visible ASCII characters without spaces, and not . or ..'],
+    ['sessions.3.state', 'idle', 'sessions[3].state', 'has to be working, needs-you, done or stopped'],
+    ['sessions.3.since', 'yesterday', 'sessions[3].since', 'has to be a time in UTC such as 2027-01-31T14:05:00Z'],
+    ['sessions.3.summary', 'x'.repeat(10_001), 'sessions[3].summary', 'has to be a text of at most 10000 characters'],
+    ['sessions.0.details.contextPercent', 140, 'sessions[0].details.contextPercent', 'has to be a number from 0 to 100'],
+    ['sessions.0.details.thinking', 'on', 'sessions[0].details.thinking', 'has to be true or false'],
+    ['sessions.0.details.limits.1.percent', null, 'sessions[0].details.limits[1].percent', 'has to be a number from 0 to 100'],
+    ['sessions.0.details.addedFolders.0', 7, 'sessions[0].details.addedFolders[0]', 'has to be a text of at most 10000 characters'],
+    ['sessions.0.details.more', 1, 'sessions[0].details.more', 'is a field that the format does not have'],
+    ['ended', {}, 'ended', 'has to be a list of at most 500 entries'],
+  ])('%s = %j', (path, value, field, rule) => {
+    expect(reportFault(withValue(path, value))).toEqual({ field, error: `${field} ${rule}` })
+  })
+
+  test('of several it is the first in the order of the contract', () => {
+    const report = structuredClone(everything) as any
+    report.more = 1
+    report.sessions[2].since = 'now'
+    report.sessions[1].details.contextPercent = -5
+    expect(reportFault(report)).toMatchObject({ field: 'sessions[1].details.contextPercent' })
+  })
+
+  test('between the fields, in both scopes', () => {
+    const report = { ...work, sessions: [s, { ...s, project: 'unlisted' }] }
+    const fault = { field: 'sessions[1].project', error: 'sessions[1].project has to be the id of an entry in projects' }
+    expect(reportFault(report)).toEqual(fault)
+    expect(reportFault({ ...report, reporter: { ...work.reporter, scope: 'everything' } })).toEqual(fault)
+  })
+
+  test.each<[object, string]>([
+    [{ machine }, 'machine'],
+    [{ projects: [p, { ...otherProjects[0], address: 'https://git.example.com/secret' }] }, 'projects[1].address'],
+    [{ projects: [{ ...p, servers: [] }, ...otherProjects] }, 'projects[0].servers'],
+    [{ projects: [{ ...p, was: privateProject.id }, ...otherProjects] }, 'projects[0].was'],
+    [{ sessions: [s, { ...s, place }] }, 'sessions[1].place'],
+    [{ sessions: [{ ...s, details: {} }] }, 'sessions[0].details'],
+    [{ sessions: [{ ...s, reason: 'Usage limit until 21:00' }] }, 'sessions[0].reason'],
+  ])('what a team may not get: %j', (extra, field) => {
+    expect(reportFault({ ...work, ...extra })).toEqual({ field, error: `${field} is not allowed with scope work` })
+  })
+
+  test('a team gets no private project, and no session without a project', () => {
+    expect(reportFault({ ...work, projects: [...work.projects, privateProject] }))
+      .toEqual({ field: 'projects[2].id', error: 'projects[2].id begins with addr:, which is not allowed with scope work' })
+    const { project: _, ...loose } = s
+    expect(reportFault({ ...work, sessions: [s, loose] }))
+      .toEqual({ field: 'sessions[1].project', error: 'sessions[1].project is missing, which is not allowed with scope work' })
+  })
+
+  test('of an Epic check', () => {
+    expect(checkFault(check)).toBeUndefined()
+    expect(checkFault({ ...check, key: 'with space' })).toMatchObject({ field: 'key' })
+    expect(checkFault({ ...check, project: { ...p, was: 'x' } }))
+      .toEqual({ field: 'project.was', error: 'project.was is a field that the format does not have' })
+    expect(checkFault({ ...check, project: privateProject }))
+      .toEqual({ field: 'project.id', error: 'project.id begins with addr:, which is not allowed with scope work' })
+  })
+
+  test('what is no object at all, or has a version that is no number', () => {
+    for (const value of [undefined, null, 'x', 1, []]) {
+      expect(reportFault(value)).toEqual({ error: 'The report has to be an object' })
+      expect(checkFault(value)).toEqual({ error: 'The check has to be an object' })
+    }
+    expect(reportFault({})).toEqual({ field: 'v', error: 'v is missing' })
+    expect(reportFault({ ...work, v: '2' })).toEqual({ field: 'v', error: 'v has to be 1' })
+  })
+
+  test('a version that is not known is said before all else, with those that are', () => {
+    for (const v of [0, 2]) {
+      expect(reportFault({ v, more: 1 }))
+        .toEqual({ field: 'v', error: `This server does not know version ${v} of the report`, versions: [1] })
+      expect(checkFault({ ...check, v }))
+        .toEqual({ field: 'v', error: `This server does not know version ${v} of the check`, versions: [1] })
+    }
+    expect(VERSIONS).toEqual([1])
+  })
+
+  test('it never repeats what was sent, and a name that looks like no field stands for nothing', () => {
+    const secret = 'wbp secret'
+    for (const path of ['reporter.scope', 'machine', 'projects.0.key', 'sessions.0.state', 'sessions.0.since', 'sessions.0.epic.key'])
+      expect(JSON.stringify(reportFault(withValue(path, secret))), path).not.toContain(secret)
+    expect(reportFault({ ...everything, [secret]: 1 })).toEqual({ error: 'The report has a field that the format does not have' })
+    expect(reportFault(withValue(`sessions.0.epic.${secret}`, 1)))
+      .toEqual({ field: 'sessions[0].epic', error: 'sessions[0].epic has a field that the format does not have' })
+  })
+
+  test('there is one wherever the schema refuses', () => {
+    for (const [path, value] of Object.values(refused).flat()) {
+      const field = path.replace(/\.(\d+)/g, '[$1]')
+      expect(reportFault(withValue(path, value))?.field, path).toBe(field)
+    }
+  })
 })
 
 test('the largest allowed values pass', () => {

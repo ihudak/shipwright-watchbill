@@ -132,17 +132,20 @@ describe('a report', () => {
     expect(JSON.parse(reporterRow(db).machine_json as string)).toMatchObject({ name: cut, container: { name: cut } })
   })
 
-  test('with a time that cannot be read gives 400 and changes nothing', () => {
+  test('with a time that cannot be read gives 400, names it, and changes nothing', () => {
     const { db, ana } = setUp()
     const bad = '2026-13-45T99:99:99Z'
     const command = { name: 'design', works: true, startedAt: at }
-    for (const parts of [
-      { sessions: [s('a', { since: bad })] }, { sessions: [s('a', { startedAt: bad })] },
-      { sessions: [s('a', { command: { ...command, startedAt: bad } })] },
-      { sessions: [s('a', { command: { ...command, endedAt: bad } })] },
-      { sessions: [s('a', { details: { limits: [{ name: '5 h', percent: 1, resetsAt: bad }] } })] },
-      { ended: [{ id: 'a', how: 'closed' as const, at: bad }] },
-    ]) expect(() => applyReport(db, ana, report(parts), t0)).toThrow('The report has a time that cannot be read')
+    for (const [field, parts] of [
+      ['sessions[0].since', { sessions: [s('a', { since: bad })] }],
+      ['sessions[1].startedAt', { sessions: [s('b'), s('a', { startedAt: bad })] }],
+      ['sessions[0].command.startedAt', { sessions: [s('a', { command: { ...command, startedAt: bad } })] }],
+      ['sessions[0].command.endedAt', { sessions: [s('a', { command: { ...command, endedAt: bad } })] }],
+      ['sessions[0].details.limits[1].resetsAt',
+        { sessions: [s('a', { details: { limits: [{ name: '7 d', percent: 1 }, { name: '5 h', percent: 1, resetsAt: bad }] } })] }],
+      ['ended[0].at', { ended: [{ id: 'a', how: 'closed' as const, at: bad }] }],
+    ] as [string, Parts][]) expect(() => applyReport(db, ana, report(parts), t0))
+      .toThrow(expect.objectContaining({ statusCode: 400, message: `${field} is a time that does not exist`, field }))
     expect(db.prepare('SELECT count(*) AS n FROM reporter').get()!.n).toBe(0)
   })
 })
@@ -267,9 +270,9 @@ describe('names', () => {
   const command = { name: '\u0007', works: true, startedAt: at }
   test.each<[string, Parts]>([
     ['machine.name', { machine: { ...machine(), name: '\u0007' } }],
-    ['container.name', { machine: { ...machine(), container: { name: ' \u0000 ' } } }],
-    ['project.name', { projects: [{ id: ORCHARD, name: '\n' }] }],
-    ['command.name', { sessions: [s('a', { command })] }],
+    ['machine.container.name', { machine: { ...machine(), container: { name: ' \u0000 ' } } }],
+    ['projects[0].name', { projects: [{ id: ORCHARD, name: '\n' }] }],
+    ['sessions[1].command.name', { sessions: [s('b'), s('a', { command })] }],
   ])('%s that is empty after cleaning gives 400 and changes nothing', (field, parts) => {
     const { db, ana } = setUp()
     expect(() => applyReport(db, ana, report({ gitName: 'Ana', ...parts }), t0))
@@ -346,16 +349,20 @@ describe('the report route', () => {
     const { db, send } = await server()
     await send(good({ sessions: [s('a')] }))
     const many = Array.from({ length: 201 }, (_, i) => s(`s${i}`))
-    for (const bad of [
-      good({ seq: 2, scope: 'work', machine: machine() }),
-      good({ seq: 2, sessions: [s('b', { project: ORCHARD })] }),
-      good({ seq: 2, sessions: many }),
-      { ...good({ seq: 2 }), extra: 1 },
-      [good({ seq: 2 })],
-    ]) {
+    for (const [bad, field, error] of [
+      [good({ seq: 2, scope: 'work', machine: machine() }), 'machine', 'machine is not allowed with scope work'],
+      [good({ seq: 2, sessions: [s('b', { project: ORCHARD })] }), 'sessions[0].project',
+        'sessions[0].project has to be the id of an entry in projects'],
+      [good({ seq: 2, sessions: many }), 'sessions', 'sessions has to be a list of at most 200 entries'],
+      [{ ...good({ seq: 2 }), extra: 1 }, 'extra', 'extra is a field that the format does not have'],
+      [[good({ seq: 2 })], undefined, 'The report has to be an object'],
+    ] as const) {
       const res = await send(bad)
-      expect([res.statusCode, res.json()]).toEqual([400, { error: 'The report is not valid' }])
+      expect([res.statusCode, res.json()]).toEqual([400, { error, field }])
     }
+    const newer = await send({ ...good({ seq: 2 }), v: 2, extra: 1 })
+    expect([newer.statusCode, newer.json()]).toEqual(
+      [400, { error: 'This server does not know version 2 of the report', field: 'v', versions: [1] }])
     expect((await send(good({ seq: 2, sessions: [s('b', { since: '2026-13-45T99:99:99Z' })] }))).statusCode).toBe(400)
     expect(ids(db)).toEqual(['a'])
     expect(reporterRow(db, R1).seq).toBe(1)

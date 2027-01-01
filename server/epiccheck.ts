@@ -19,8 +19,8 @@ type Row = {
   machine: string | null; last_seen: number; bye: number | null
 }
 
-// Takes a check that isCheckAllowed has let through. It changes what a report would change of the
-// person and the project, which they join if they may, and nothing else.
+// Takes a check that checkFault has let through. It changes what a report would change of the person
+// and the project, which they join if they may, and nothing else.
 export function whoElse(db: Db, person: string, check: EpicCheck, now: number, startedAt: number): EpicCheckAnswer {
   const project = { ...check.project, name: clean(check.project.name) }
   if (!project.name.trim()) throw new HttpError(400, 'project.name is empty', 'project.name')

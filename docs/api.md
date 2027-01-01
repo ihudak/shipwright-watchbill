@@ -11,7 +11,23 @@ whole client. [what-is-sent.md](what-is-sent.md) says what each field means.
 **The schema file does not hold the rules between fields.** A body that the schema accepts can still be
 refused: see [Rules between fields](#rules-between-fields).
 
-The other paths under `/api` are for the server's own pages. They may change with any version.
+The other paths under `/api` are for the server's own pages, and may change at any time. One of them is
+for you too: see [Versions](#versions).
+
+## Versions
+
+`v` is the version of the format, in a report and in a check. There is one: `1`. Every change of the
+format is a new version, one more field too, since a server refuses a field that it does not know.
+
+`GET /api/v1/start` needs no key, and its answer says which versions the server knows:
+
+```json
+{ "versions": [1] }
+```
+
+It holds more fields, which are for the pages. Ask when your reporter starts, and send the highest
+version that both of you know. Ask again when a call is refused with `versions`: the server was updated
+or went back to an older version.
 
 ## The key
 
@@ -154,18 +170,30 @@ and neither is one that crashed or was dismissed.
 
 ## Refused calls
 
-Each refusal is a JSON body with one sentence for a person:
+Each refusal is a JSON body with one sentence for a person, and `field` where a field is at fault:
 
 ```json
-{ "error": "The report is not valid" }
+{
+  "error": "sessions[3].details.contextPercent has to be a number from 0 to 100",
+  "field": "sessions[3].details.contextPercent"
+}
 ```
 
-Where one field is at fault, `field` names it.
+`field` is the path of the first wrong field, in the order of the schema. The sentence names the rule
+that it breaks, also where that is a [rule between fields](#rules-between-fields). It never repeats the
+value that you sent. Where the body has a field that the format does not have, and its name does not look
+like that of a field, `field` is the object that holds it.
+
+A version that the server does not know is refused with those that it knows:
+
+```json
+{ "error": "This server does not know version 2 of the report", "field": "v", "versions": [1] }
+```
 
 | Status | When |
 |---|---|
-| 400 | The body is not JSON, does not fit the schema, or breaks a rule between fields: *The report is not valid*, *The check is not valid*, *The request is not valid* |
-| 400 | *The report has a time that cannot be read*, or a name is blank, such as *project.name is empty* |
+| 400 | The body is not JSON: *The request is not valid* |
+| 400 | The version is not known, or the body does not fit the schema, or breaks a rule between fields: with `field` |
 | 400 | The person would have more than 1000 sessions, or be in more than 300 projects |
 | 401 | *The API key is missing or not valid*: also one that was revoked |
 | 403 | The call has the headers of another website |
@@ -190,7 +218,7 @@ A report is taken as a whole or not at all.
 | `ended` in a report | 500 |
 | `sessions[].details.addedFolders`, `sessions[].details.limits` | 20 each |
 | `projects[].servers` | 3 |
-| Ids and keys | 1 to 300 visible ASCII characters, no spaces |
+| Ids and keys | 1 to 300 visible ASCII characters, no spaces, and not `.` or `..` |
 | Names | 1 to 300 characters |
 | Free text | 10,000 characters |
 | `place.screen`, `place.desktop` | 0 to 99 |

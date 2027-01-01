@@ -41,7 +41,7 @@ describe('main.ts', () => {
     const { child, out, ended } = start({ PUBLIC_URL: `http://localhost:${port}`, PORT: String(port), DATA_DIR: data })
     await expect.poll(() => out.stdout, { timeout: 4000 }).toContain('Listening on port')
     const res = await fetch(`http://127.0.0.1:${port}/api/v1/start`)
-    expect(await res.json()).toEqual({ setup: true, google: false, microsoft: false })
+    expect(await res.json()).toEqual({ setup: true, google: false, microsoft: false, versions: [1] })
     child.kill(signal)
     expect(await ended).toBe(0)
     expect(out.stderr).toBe('')

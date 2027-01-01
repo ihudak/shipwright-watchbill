@@ -103,9 +103,9 @@ describe('setup', () => {
 
   test('GET start tells what the first page offers', async () => {
     const fresh = await startApp()
-    expect((await fresh.app.inject('/api/v1/start')).json()).toEqual({ setup: true, google: false, microsoft: false })
+    expect((await fresh.app.inject('/api/v1/start')).json()).toEqual({ setup: true, google: false, microsoft: false, versions: [1] })
     const { app } = await setUp({ env: { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 's' } })
-    expect((await app.inject('/api/v1/start')).json()).toEqual({ setup: false, google: true, microsoft: false })
+    expect((await app.inject('/api/v1/start')).json()).toEqual({ setup: false, google: true, microsoft: false, versions: [1] })
   })
 })
 

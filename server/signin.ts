@@ -3,6 +3,7 @@ import type { FastifyPluginAsyncTypebox } from '@fastify/type-provider-typebox'
 import type { FastifyReply, FastifyRequest } from 'fastify'
 import { randomInt } from 'node:crypto'
 import { Type } from 'typebox'
+import { VERSIONS } from '../contract/report.ts'
 import { hearingOfPerson } from './access.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
@@ -127,8 +128,10 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
 
   const me = (person: Person) => ({ ...person, team: teamOn(db), ways: waysOf(db, person.id) })
 
+  // versions: of the contract, for the reporters.
   app.get('/api/v1/start', async () => ({
     setup: !hasAdmin(db), google: !!config.GOOGLE_CLIENT_ID, microsoft: !!config.MICROSOFT_CLIENT_ID,
+    versions: VERSIONS,
   }))
 
   app.post('/api/v1/setup', {

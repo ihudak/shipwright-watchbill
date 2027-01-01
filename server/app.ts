@@ -61,7 +61,7 @@ function refused({ validation = [] }: FastifyError): HttpError {
   return new HttpError(400, `The ${name} is not valid`, field)
 }
 
-// Every error leaves as { error, field? }. What nobody expected goes to the log only.
+// Every error leaves as { error, field?, versions? }. What nobody expected goes to the log only.
 function answer(log: (line: string) => void) {
   // Anything can be thrown, also null.
   return (thrown: FastifyError | HttpError | null | undefined, req: FastifyRequest, reply: FastifyReply) => {
@@ -76,7 +76,7 @@ function answer(log: (line: string) => void) {
       log(`Error in ${req.method} ${req.routeOptions.url ?? ''}: ${thrown?.stack ?? thrown}`)
       error = new HttpError(500, 'Something went wrong')
     }
-    return reply.code(error.statusCode).send({ error: error.message, field: error.field })
+    return reply.code(error.statusCode).send({ error: error.message, field: error.field, versions: error.versions })
   }
 }
 

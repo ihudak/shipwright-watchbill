@@ -255,13 +255,17 @@ describe('POST /api/v1/epic-check', () => {
 
   test('refuses a check that the contract does not allow', async () => {
     const { db, ask } = await served()
-    for (const body of [
-      {}, { ...check(), v: 2 }, { ...check(), more: 1 }, check({ key: 'with space' }),
-      check({ scope: 'work', project: { id: PRIVATE, name: 'Lantern' } }),
-    ]) {
+    for (const [body, answer] of [
+      [{}, { field: 'v', error: 'v is missing' }],
+      [{ ...check(), v: 2 }, { field: 'v', error: 'This server does not know version 2 of the check', versions: [1] }],
+      [{ ...check(), more: 1 }, { field: 'more', error: 'more is a field that the format does not have' }],
+      [check({ key: 'with space' }),
+        { field: 'key', error: 'key has to be 1 to 300 visible ASCII characters without spaces, and not . or ..' }],
+      [check({ scope: 'work', project: { id: PRIVATE, name: 'Lantern' } }),
+        { field: 'project.id', error: 'project.id begins with addr:, which is not allowed with scope work' }],
+    ] as const) {
       const res = await ask(body)
-      expect(res.statusCode).toBe(400)
-      expect(res.json()).toEqual({ error: 'The check is not valid' })
+      expect([res.statusCode, res.json()]).toEqual([400, answer])
     }
     expect(count(db, 'member')).toBe(1)
   })

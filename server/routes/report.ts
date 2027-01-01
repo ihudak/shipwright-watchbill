@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from 'fastify'
-import { isAllowed, type Report } from '../../contract/report.ts'
+import { type Report, reportFault } from '../../contract/report.ts'
 import { hearingOf } from '../access.ts'
 import { HttpError } from '../errors.ts'
 import { applyReport } from '../intake.ts'
@@ -11,7 +11,8 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
 
   // 600 a minute: all containers of one AI-Containers group report with one key.
   app.post('/api/v1/report', { ...requireKey(600), bodyLimit: 1024 * 1024 }, async (req) => {
-    if (!isAllowed(req.body)) throw new HttpError(400, 'The report is not valid')
+    const fault = reportFault(req.body)
+    if (fault) throw new HttpError(400, fault.error, fault.field, fault.versions)
     const owner = req.keyOwner!
     const report = req.body as Report
     // Who is told: the owner, and by the projects that the report names and those of the sessions of

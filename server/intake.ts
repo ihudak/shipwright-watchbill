@@ -24,26 +24,31 @@ export function cleaned<T>(value: T, field = ''): T {
   return Object.fromEntries(Object.entries(value).map(([name, item]) => [name, cleaned(item, name)])) as T
 }
 
+type Field = [path: string, value: string | undefined]
+
 // The contract's pattern for a time lets impossible dates through.
 function checkTimes({ sessions, ended }: Report): void {
-  const times = [
-    ...ended.map(e => e.at),
-    ...sessions.flatMap(s => [
-      s.since, s.startedAt, s.command?.startedAt, s.command?.endedAt,
-      ...(s.details?.limits ?? []).map(l => l.resetsAt),
+  const times: Field[] = [
+    ...sessions.flatMap((s, i): Field[] => [
+      [`sessions[${i}].since`, s.since],
+      [`sessions[${i}].startedAt`, s.startedAt],
+      [`sessions[${i}].command.startedAt`, s.command?.startedAt],
+      [`sessions[${i}].command.endedAt`, s.command?.endedAt],
+      ...(s.details?.limits ?? []).map((l, n): Field => [`sessions[${i}].details.limits[${n}].resetsAt`, l.resetsAt]),
     ]),
+    ...ended.map((e, i): Field => [`ended[${i}].at`, e.at]),
   ]
-  if (times.some(t => t !== undefined && Number.isNaN(Date.parse(t))))
-    throw new HttpError(400, 'The report has a time that cannot be read')
+  const wrong = times.find(([, time]) => time !== undefined && Number.isNaN(Date.parse(time)))
+  if (wrong) throw new HttpError(400, `${wrong[0]} is a time that does not exist`, wrong[0])
 }
 
 // A name of which nothing is left cannot be shown.
 function checkNames({ machine, projects, sessions }: Report): void {
-  const names: [string, string | undefined][] = [
+  const names: Field[] = [
     ['machine.name', machine?.name],
-    ['container.name', machine?.container?.name],
-    ...projects.map((p): [string, string] => ['project.name', p.name]),
-    ...sessions.map((s): [string, string | undefined] => ['command.name', s.command?.name]),
+    ['machine.container.name', machine?.container?.name],
+    ...projects.map((p, i): Field => [`projects[${i}].name`, p.name]),
+    ...sessions.map((s, i): Field => [`sessions[${i}].command.name`, s.command?.name]),
   ]
   const empty = names.find(([, name]) => name?.trim() === '')
   if (empty) throw new HttpError(400, `${empty[0]} is empty`, empty[0])
@@ -131,7 +136,7 @@ function store(db: Db, person: string, report: Report, before: string | null, no
   }
 }
 
-// Takes in a report that isAllowed has let through, all of it or nothing. One that is not newer than
+// Takes in a report that reportFault has let through, all of it or nothing. One that is not newer than
 // the last of its reporter changes nothing.
 export function applyReport(db: Db, person: string, report: Report, now: number): ReportAnswer {
   checkTimes(report)

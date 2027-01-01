@@ -1,20 +1,36 @@
 // What a reporter and the server say to each other: the report and the Epic check.
 // report.schema.json is written from this file with `npm run contract`.
 // Times are ISO 8601 in UTC.
-import { type Static, Type } from 'typebox'
+import { type Static, type TSchema, Type } from 'typebox'
 import { Value } from 'typebox/value'
 
 const closed = { additionalProperties: false } as const
 
-// The limits live here, so that both sides of the contract have the same ones.
+// Every change of the format is a new version, a field more too: a server refuses what it does not
+// know, so that nothing reaches a team by mistake.
+const Version = Type.Literal(1)
+export const VERSIONS: number[] = [Version.const] // all that this server knows
+
+// The limits live here, so that both sides of the contract have the same ones. A description says in
+// words what a pattern means: a refusal quotes it.
 const Name = Type.String({ minLength: 1, maxLength: 300 }) // a name or a code
-// An id or a key: visible ASCII without spaces, so that it is stored and compared as it is.
-const Id = Type.String({ pattern: '^[!-~]{1,300}$' })
+// An id or a key: visible ASCII without spaces, so that it is stored and compared as it is. An address
+// with the id . or .. would lead somewhere else.
+const Id = Type.String({
+  pattern: '^(?!\\.{1,2}$)[!-~]{1,300}$',
+  description: '1 to 300 visible ASCII characters without spaces, and not . or ..',
+})
 const Text = Type.String({ maxLength: 10_000 }) // free text; the server cuts it to what it shows
 // [0-9] and not \d, which matches other digits too in the reporter's language.
-const Time = Type.String({ pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$' })
+const Time = Type.String({
+  pattern: '^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\\.[0-9]{1,3})?Z$',
+  description: 'a time in UTC such as 2027-01-31T14:05:00Z',
+})
 // Random, so that it says nothing about the machine: a team server gets it too.
-const Uuid = Type.String({ pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' })
+const Uuid = Type.String({
+  pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
+  description: 'a random UUID in small letters',
+})
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
 // No number is larger than can be exact, or than can be true.
 const Bytes = Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
@@ -143,7 +159,7 @@ const Ended = Type.Object({
 }, closed)
 
 export const Report = Type.Object({
-  v: Type.Literal(1),
+  v: Version,
   reporter: Type.Object({
     id: Uuid,
     seq: Count,
@@ -165,7 +181,7 @@ export const ReportAnswer = Type.Object({
 }, closed)
 
 export const EpicCheck = Type.Object({
-  v: Type.Literal(1),
+  v: Version,
   scope: Scope,
   project: CheckedProject,
   key: Id,
@@ -203,23 +219,125 @@ export type Details = Static<typeof Details>
 // A project that one person alone knows: it has no project.yml, so its id stands for its address.
 export const isPrivate = (id: string): boolean => id.startsWith('addr:')
 
+// Why a message is refused: the rule that it breaks, and the first field that breaks it. It never
+// repeats what was sent, which can be private and can end in a log.
+export type Fault = { error: string; field?: string; versions?: number[] }
+
+// What is used of the schemas above.
+type Schema = {
+  type?: string; const?: unknown; anyOf?: Schema[]; description?: string
+  properties?: Record<string, Schema>; required?: string[]; items?: Schema; maxItems?: number
+  minLength?: number; maxLength?: number; minimum?: number; maximum?: number
+}
+
+const either = new Intl.ListFormat('en-GB', { type: 'disjunction' })
+
+// What a value has to be, in words.
+function ruleOf(s: Schema): string {
+  if (s.description !== undefined) return s.description
+  if (s.anyOf) return either.format(s.anyOf.map(ruleOf))
+  if ('const' in s) return String(s.const)
+  switch (s.type) {
+    case 'object': return 'an object'
+    case 'array': return `a list of at most ${s.maxItems} entries`
+    case 'boolean': return 'true or false'
+    case 'integer': return `a whole number from ${s.minimum} to ${s.maximum}`
+    case 'number': return `a number from ${s.minimum} to ${s.maximum}`
+    default: return `a text of ${s.minLength ? `${s.minLength} to` : 'at most'} ${s.maxLength} characters`
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value)
+
+// The first field that does not fit, in the order of the contract. at: the path of the value, and name:
+// how a sentence calls it.
+function misfit(schema: Schema, value: unknown, at = '', name = at): Fault | undefined {
+  const fault = (rule: string): Fault => ({ ...(at && { field: at }), error: `${name} ${rule}` })
+  const { properties, items } = schema
+  if (properties && isObject(value)) {
+    for (const [key, child] of Object.entries(properties)) {
+      const path = at ? `${at}.${key}` : key
+      if (value[key] !== undefined) {
+        const inside = misfit(child, value[key], path)
+        if (inside) return inside
+      } else if (schema.required?.includes(key)) return { field: path, error: `${path} is missing` }
+    }
+    const unknown = Object.keys(value).find(key => !Object.hasOwn(properties, key))
+    if (unknown === undefined) return
+    // What looks like no name of a field may be anything, so it is not repeated.
+    if (!/^[a-z]\w{0,40}$/i.test(unknown)) return fault('has a field that the format does not have')
+    const path = at ? `${at}.${unknown}` : unknown
+    return { field: path, error: `${path} is a field that the format does not have` }
+  }
+  if (items && Array.isArray(value) && value.length <= schema.maxItems!) {
+    for (const [i, item] of value.entries()) {
+      const inside = misfit(items, item, `${at}[${i}]`)
+      if (inside) return inside
+    }
+    return
+  }
+  if (!Value.Check(schema as TSchema, value)) return fault(`has to be ${ruleOf(schema)}`)
+}
+
+// The version comes first: in another one, all else can be right.
+function formFault(schema: TSchema, message: unknown, what: string): Fault | undefined {
+  const v = isObject(message) ? message.v : undefined
+  if (Number.isSafeInteger(v) && !VERSIONS.includes(v as number))
+    return { error: `This server does not know version ${v} of the ${what}`, field: 'v', versions: VERSIONS }
+  if (Value.Check(schema, message)) return
+  return misfit(schema as Schema, message, '', `The ${what}`) ?? { error: `The ${what} is not valid` }
+}
+
+const NOT_FOR_A_TEAM = 'is not allowed with scope work'
+
+const privateFault = (field: string): Fault =>
+  ({ field, error: `${field} begins with addr:, which ${NOT_FOR_A_TEAM}` })
+
+// The first of these fields that is there.
+function teamFault(value: object, fields: string[], at = ''): Fault | undefined {
+  const found = fields.find(name => (value as Record<string, unknown>)[name] !== undefined)
+  if (found !== undefined) return { field: at + found, error: `${at}${found} ${NOT_FOR_A_TEAM}` }
+}
+
 // The schema, and the rules it does not hold. Every project that a session names is in the list.
 // A report of scope 'work' goes to a team. Every session in it belongs to a project. It says nothing
 // about the machine, the place, the details, the reason for a state (which can tell of a person's
 // limits), or where a project lives, and names no private project, nor one that was private.
-export function isAllowed(report: unknown): boolean {
-  if (!Value.Check(Report, report)) return false
-  const listed = new Set(report.projects.map(p => p.id))
-  if (!report.sessions.every(s => s.project === undefined || listed.has(s.project))) return false
-  if (report.reporter.scope === 'everything') return true
-  return report.machine === undefined
-    && report.sessions.every(s =>
-      s.project !== undefined && s.place === undefined && s.details === undefined && s.reason === undefined)
-    && report.projects.every(p =>
-      !isPrivate(p.id) && p.was === undefined && p.address === undefined && p.servers === undefined)
+export function reportFault(message: unknown): Fault | undefined {
+  const fault = formFault(Report, message, 'report')
+  if (fault) return fault
+  const report = message as Report
+  const work = report.reporter.scope === 'work'
+  const listed = new Set<string>()
+  if (work) {
+    const machine = teamFault(report, ['machine'])
+    if (machine) return machine
+  }
+  for (const [i, project] of report.projects.entries()) {
+    listed.add(project.id)
+    if (!work) continue
+    if (isPrivate(project.id)) return privateFault(`projects[${i}].id`)
+    const where = teamFault(project, ['was', 'address', 'servers'], `projects[${i}].`)
+    if (where) return where
+  }
+  for (const [i, session] of report.sessions.entries()) {
+    const field = `sessions[${i}].project`
+    if (session.project !== undefined && !listed.has(session.project))
+      return { field, error: `${field} has to be the id of an entry in projects` }
+    if (!work) continue
+    if (session.project === undefined) return { field, error: `${field} is missing, which ${NOT_FOR_A_TEAM}` }
+    const own = teamFault(session, ['reason', 'place', 'details'], `sessions[${i}].`)
+    if (own) return own
+  }
 }
 
-export function isCheckAllowed(check: unknown): boolean {
-  if (!Value.Check(EpicCheck, check)) return false
-  return check.scope === 'everything' || !isPrivate(check.project.id)
+export function checkFault(message: unknown): Fault | undefined {
+  const fault = formFault(EpicCheck, message, 'check')
+  if (fault) return fault
+  const { scope, project } = message as EpicCheck
+  if (scope === 'work' && isPrivate(project.id)) return privateFault('project.id')
 }
+
+export const isAllowed = (report: unknown): boolean => reportFault(report) === undefined
+export const isCheckAllowed = (check: unknown): boolean => checkFault(check) === undefined
