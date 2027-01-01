@@ -163,10 +163,12 @@ alone:
   last 1,000 to 2,000.
 - **Marks** of a session's end and of the kind of failure that stopped it.
 - **The state and the health** of the reporter: the sessions and projects it has seen, what each server
-  has, and how each answers. No key.
+  has, and how each answers. No key. Those of a container or a Claude folder that has written nothing for
+  7 days are removed; those of the running one stay until you disconnect the last server.
 
-A running reporter removes what a session left a day after the session is gone; folders of changed files
-stay longer for a session that can be resumed with an open command. Where you disconnect the last server,
+A running reporter removes the snapshots, folders of changed files and marks a day after they were written
+last. Those of a running session stay, and so do the folders of changed files of a session that can be
+resumed with an open command. Where you disconnect the last server,
 all of it is removed, but for the command and one small file that says where the plugin is.
 
 ## Who sees what on the server

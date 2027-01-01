@@ -48,14 +48,17 @@ docker compose logs watchbill
 ```
 
 Open <http://localhost:8080>, and set the server up with the `Setup code` from the log. Then make a key
-under **Keys**, and run, with your key in place of `wbk_...`:
+under **Keys**, and run:
 
 ```
 npm ci --omit=dev
 ```
 
+The next line waits: paste the key and press Enter. Nothing shows, and the key does not land in your
+shell's history.
+
 ```
-export WATCHBILL_KEY=wbk_...
+read -rs WATCHBILL_KEY && export WATCHBILL_KEY
 ```
 
 ```

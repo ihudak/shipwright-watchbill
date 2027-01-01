@@ -175,7 +175,8 @@ HTTP/2 over https; Caddy does it by itself.
 
 The reporter, the program that sends your real sessions, is part of
 [Shipwright](https://github.com/ihudak/shipwright), in the plugin `workflows-core` from version 1.215.0.
-On each machine, with Claude Code and that plugin:
+On each machine, with Claude Code and
+[that plugin installed](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/getting-started.md):
 
 1. In Claude Code, type `/workflows-core:watchbill`. It sets up the command `watchbill`.
 2. In the browser, open **Keys**, and make a key for this machine. It is shown once.
@@ -188,8 +189,11 @@ watchbill connect <address>
 [The reporter's page](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) says what you see then, and how several machines, containers and a team's
 server work. Use the same address on every machine, and a key of its own for each.
 
-A server on `http` can be reached only from its own machine and from a home network, and no proxy is
-used. In a restricted container of AI-Containers, the server's name has to stand in the project's
+The reporter sends over `http` only to its own machine and to addresses of a home network, and uses no
+proxy. The pages themselves can be opened by everybody who reaches the port, so a server that can be
+reached from the internet needs `https`.
+
+In a restricted container of AI-Containers, the server's name has to stand in the project's
 `allowlist-domains.d/custom.txt`, or its address in `allowlist-cidrs.d/custom.txt`.
 
 ### Made-up sessions
@@ -204,10 +208,11 @@ To see the wall at work without Shipwright, let the simulator send made-up sessi
 npm ci --omit=dev
 ```
 
-3. Give it the key, with your own in place of `wbk_...`:
+3. Give it the key. This line waits: paste the key and press Enter. Nothing shows, and the key does not
+   land in your shell's history.
 
 ```
-export WATCHBILL_KEY=wbk_...
+read -rs WATCHBILL_KEY && export WATCHBILL_KEY
 ```
 
 4. Start it, with the address of your server:

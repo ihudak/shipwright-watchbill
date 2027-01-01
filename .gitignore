@@ -4,3 +4,7 @@ data
 .superpowers
 test-results
 __pycache__/
+.env
+.env.*
+*.db
+*.db-*
