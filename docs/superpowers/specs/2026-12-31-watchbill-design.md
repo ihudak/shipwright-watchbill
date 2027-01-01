@@ -83,7 +83,7 @@ Two repositories change: this one (server and web pages) and `shipwright` (the r
 | `claude agents --json` (56 ms, measured) | Each session's id, name, folder, `status` (`busy`, `waiting`, `idle`), and `waitingFor` |
 | A snapshot file per session, which Shipwright's status line writes on each draw, as it writes the cost snapshot today | Everything the status line shows |
 | Marker files that small hooks write | A turn that ended by an error or a limit (`StopFailure`), a session that was closed (`SessionEnd`), a new prompt |
-| A work file per session, which the shared start step writes | Project, Epic, command, when it started and ended |
+| The record that Shipwright's start step keeps for each running command, and removes at its end | Project, Epic, command, when it started and ended |
 | The operating system | CPU, memory, and disk |
 
 **What it sends.** One report per server on every change, and at least once a minute **(call)**. A server that does not answer is tried again with growing pauses. Only the newest state is kept for it, never a queue. Each report and each Epic check names the version of the format. Every change of the format is a new version, one more field too. A server says which versions it knows and refuses any other, and the reporter sends the highest that both know **(call)**.
@@ -97,6 +97,8 @@ Two repositories change: this one (server and web pages) and `shipwright` (the r
 | Done, waiting for a new command (blue) | `idle` |
 | Stopped (red) | The last turn ended by an error or a usage limit, and no prompt came since; or the session's process is gone and it was never closed |
 | No signal (grey) | The server heard nothing from this reporter for 2 minutes and got no goodbye |
+
+Runs of `claude -p` are listed by Claude Code like sessions, and plugins make many that last seconds. They are left out, save where one runs a Shipwright command or lasts longer than a minute **(call)**. After a power cut or a restart of the machine, the sessions that were open go from the wall and are not shown as crashed **(call)**.
 
 A session that was closed disappears at once. A crashed one stays red until somebody dismisses it, for one day at most **(call)**. A grey one stays 3 days, a setting of the server, and can be dismissed with a click. It comes back by itself when its machine does. Background sessions of Claude Code count like others as long as they have a process: `working`, `blocked`, `done`, and `failed` or `stopped` are then *Working*, *Needs you*, *Done*, and *Stopped*. One without a process is left out, since every container that shares the folder would list it, for months **(call)**.
 
@@ -176,7 +178,7 @@ The reporter sends keys over HTTPS alone. It accepts plain HTTP only for the mac
 
 Over 40 Shipwright commands begin with one shared step (`specs-git.py start`), which is given the key the command was typed with and can already return a question for the command to ask. The check goes there. `specify`, `design`, `implement`, and `fix` can also be typed with a PRD and pick the Epic later, and `design` can go on to a next Epic in the same run: they make the same check a second time, by one call of the same script, right after the Epic is settled and before any work on it **(call)**.
 
-1. The check writes the session's work file, so the reporter shows the Epic within seconds.
+1. The command's record names the Epic, so the reporter shows it within seconds. Where the Epic is picked later, the check writes it into the record.
 2. For a command that does work on the Epic, it asks each server that gets this project who else is on the same key. All are asked at once, and it waits **two seconds** at most.
 3. The answers:
 
