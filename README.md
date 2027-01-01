@@ -16,12 +16,14 @@ software under the [MIT license](LICENSE).
 
 ## Status
 
-**The server and its pages work. Your real sessions cannot reach it yet.**
+**The server and its pages work, and your sessions can reach it.** The reporter, the program on your
+machine that sends them, is part of Shipwright, in the plugin `workflows-core` from version 1.215.0.
+[Connect a machine](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) in three steps.
 
-The reporter, the program on your machine that sends the sessions, is the next step. It will be part of
-Shipwright and does not exist yet, so neither does the command `watchbill connect` that the pages show.
-Until then, the simulator shows the wall with made-up sessions. The state of a project by BRD, PRD and
-Epic comes after that.
+A team's server gets a session only where the project's `.dev-workflows/project.yml` names it. A later
+version of Shipwright writes that file, so until then only your own server shows sessions. The Epic check
+and the state of a project by BRD, PRD and Epic come later too. To see the wall without Shipwright, the
+simulator shows it with made-up sessions.
 
 No image is published yet: you build it from this repository.
 

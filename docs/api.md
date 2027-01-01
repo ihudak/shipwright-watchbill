@@ -1,6 +1,6 @@
 # The API for reporters
 
-For those who write a reporter of their own. A reporter tells a server which sessions run, and asks who
+For those who write a reporter of their own; Shipwright's is in its plugin `workflows-core`. A reporter tells a server which sessions run, and asks who
 else is on an Epic. Both calls are `POST` with a JSON body.
 
 The format is in [`contract/report.ts`](../contract/report.ts), and written as JSON Schema in
@@ -164,7 +164,8 @@ uses the `id` too. Take a new `id`, store it, and send the whole state again.
 
 ## POST /api/v1/epic-check
 
-Ask when a command starts on an Epic. Do not wait long: Shipwright waits two seconds, and then goes on.
+Ask when a command starts on an Epic. Do not wait long: a command must not hang on it. Wait two seconds,
+and then go on.
 
 ```json
 {

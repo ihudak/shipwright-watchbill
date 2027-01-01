@@ -173,11 +173,29 @@ HTTP/2 over https; Caddy does it by itself.
 
 ## Your sessions on the wall
 
-The reporter, the program that sends your real sessions, does not exist yet. The pages show the command
-`watchbill connect`, which does not exist yet either.
+The reporter, the program that sends your real sessions, is part of
+[Shipwright](https://github.com/ihudak/shipwright), in the plugin `workflows-core` from version 1.215.0.
+On each machine, with Claude Code and that plugin:
 
-To see the wall at work, let the simulator send made-up sessions. It needs Node.js 24.15 or newer on
-the machine you run it from, and the folder that you cloned.
+1. In Claude Code, type `/workflows-core:watchbill`. It sets up the command `watchbill`.
+2. In the browser, open **Keys**, and make a key for this machine. It is shown once.
+3. In a terminal, not in Claude, run this with the address of your server, and paste the key when it asks:
+
+```
+watchbill connect <address>
+```
+
+[The reporter's page](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) says what you see then, and how several machines, containers and a team's
+server work. Use the same address on every machine, and a key of its own for each.
+
+A server on `http` can be reached only from its own machine and from a home network, and no proxy is
+used. In a restricted container of AI-Containers, the server's name has to stand in the project's
+`allowlist-domains.d/custom.txt`, or its address in `allowlist-cidrs.d/custom.txt`.
+
+### Made-up sessions
+
+To see the wall at work without Shipwright, let the simulator send made-up sessions. It needs Node.js
+24.15 or newer on the machine you run it from, and the folder that you cloned.
 
 1. In the browser, open **Keys**, and make a key. Copy it: it is shown once.
 2. In the folder, get what the simulator needs:

@@ -16,9 +16,12 @@ The tables below say the same field by field, as the contract has it in
 [`contract/report.ts`](../contract/report.ts). *Project state* is the second stage of Watchbill: it is
 not built, and nothing of it is sent.
 
-The program on your machine that sends the reports is the **reporter**. It does not exist yet (see the
-[README](../README.md#status)). The choice of what a team gets is made on your machine, and the server
-checks it: it refuses a report of scope `work` that holds a field marked *No* below.
+The program on your machine that sends the reports is the **reporter**. It is part of Shipwright, in the
+plugin `workflows-core` from version 1.215.0. The choice of what a team gets is made on your machine, and
+the server checks it: it refuses a report of scope `work` that holds a field marked *No* below.
+
+A team's server gets a session only where `.dev-workflows/project.yml` in the project's specs repository
+names that server. A later version of Shipwright writes that file.
 
 The person is not a field: the server knows who it is from the API key.
 
@@ -107,7 +110,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.limits[].name` | Which limit | Yes | No |
 | `sessions[].details.limits[].percent` | How much of it is used | Yes | No |
 | `sessions[].details.limits[].resetsAt` | When it starts again | Yes | No |
-| `sessions[].details.limits[].note` | A remark about it | Yes | No |
+| `sessions[].details.limits[].note` | A remark about it, which can be an amount of money | Yes | No |
 | `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |
 | `sessions[].details.shipwrightVersion` | The version of Shipwright | Yes | No |
 | `sessions[].details.name` | The session's whole name | Yes | No |
@@ -120,7 +123,8 @@ The person is not a field: the server knows who it is from the API key.
 
 ## The Epic check
 
-When a command starts on an Epic, the machine asks each server that gets the project who else is on it.
+When a command starts on an Epic, the machine is to ask each server that gets the project who else is on
+it. The server answers this already; Shipwright does not ask yet.
 
 | Field | What it is | Own server | Team server |
 |---|---|---|---|
@@ -133,6 +137,37 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 | `project.approval` | Whether joining needs an admin | Yes | Yes |
 | `key` | The Epic's key | Yes | Yes |
 | `sessionId` | The asking session's number | Yes | Yes |
+
+## Which repository a team sees
+
+What you do beside a Shipwright command can be private. So the others read only a repository of the
+command that gave the session its project, and only one of its family:
+
+- the repository of its specs;
+- of a command that writes code, the first other repository in which it makes a change, whoever owns it;
+- and each repository that has the owner of one of these two.
+
+Where in doubt they read none. When the command is over, the name stays. A command that you broke off
+looks like one that still runs, so before private work type `/clear` or start a new session.
+
+## What is kept on your machine
+
+Once a server is connected, the reporter keeps these files in `~/.claude/dev-workflows/`, readable by you
+alone:
+
+- **The servers**: each one's address, API key and what it receives, until you disconnect it.
+- **A snapshot of the status line** for each session: all that Claude Code hands the status line, with the
+  branch, changed lines, account, plan and usage limits. It is written for any connected server, also
+  where only a team's is connected and none of it is sent.
+- **The folders of changed files** for each session, with the time: no file's name and no content, the
+  last 1,000 to 2,000.
+- **Marks** of a session's end and of the kind of failure that stopped it.
+- **The state and the health** of the reporter: the sessions and projects it has seen, what each server
+  has, and how each answers. No key.
+
+A running reporter removes what a session left a day after the session is gone; folders of changed files
+stay longer for a session that can be resumed with an open command. Where you disconnect the last server,
+all of it is removed, but for the command and one small file that says where the plugin is.
 
 ## Who sees what on the server
 
