@@ -1,8 +1,9 @@
-# The checks of each pull request. It needs no secret.
+# The checks of each pull request, and of each version before image.yml publishes it. It needs no secret.
 name: ci
 
 on:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
