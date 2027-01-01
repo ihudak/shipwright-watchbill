@@ -1,0 +1,55 @@
+# Watchbill on the internet: Caddy in front, which gets a certificate by itself. Only Caddy's
+# ports are open, so that nobody reaches the server around it.
+# Put these two lines into .env, and every `docker compose` command uses this file:
+#   COMPOSE_FILE=compose.https.yaml
+#   DOMAIN=watch.example.com
+name: watchbill
+
+services:
+  watchbill:
+    image: ghcr.io/ihudak/shipwright-watchbill:latest
+    build: .
+    restart: unless-stopped
+    environment:
+      PUBLIC_URL: https://${DOMAIN:?Set DOMAIN in .env to the name of this server}
+      TRUST_PROXY: "on" # Caddy is the one proxy in front, and writes X-Forwarded-For
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      MICROSOFT_CLIENT_ID: ${MICROSOFT_CLIENT_ID:-}
+      MICROSOFT_CLIENT_SECRET: ${MICROSOFT_CLIENT_SECRET:-}
+      MICROSOFT_TENANT: ${MICROSOFT_TENANT:-}
+    volumes:
+      - data:/data
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2-alpine
+    command: caddy reverse-proxy --from ${DOMAIN} --to watchbill:8080
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - caddy_data:/data # the certificates
+      - caddy_config:/config
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    cap_add:
+      - NET_BIND_SERVICE # for ports 80 and 443
+
+volumes:
+  data:
+  caddy_data:
+  caddy_config:

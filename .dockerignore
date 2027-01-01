@@ -1,0 +1,9 @@
+# Only what the image is built from is sent to Docker.
+*
+!package.json
+!package-lock.json
+!tsconfig.json
+!vite.config.ts
+!contract
+!server
+!web

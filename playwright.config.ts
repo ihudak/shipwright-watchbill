@@ -2,9 +2,10 @@
 import { existsSync } from 'node:fs'
 import { defineConfig } from '@playwright/test'
 
-// The browser to use: the one named, else the system's Chromium, else Playwright's own.
+// The browser to use: the one named, else the system's Chromium, else Playwright's own. On GitHub it
+// is Playwright's own, which the workflow installs.
 const chromium = process.env.WATCHBILL_CHROMIUM
-  || (existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
+  || (!process.env.CI && existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined)
 
 export default defineConfig({
   testDir: 'e2e',
