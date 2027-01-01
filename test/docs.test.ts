@@ -19,7 +19,7 @@ function listed(file: string, heading: string): string[] {
 type Schema = { properties?: Record<string, Schema>; items?: Schema }
 
 // Every field of a schema, however deep: sessions[].details.costUsd
-const fields = (schema: Schema, before = ''): string[] => Object.entries(schema.properties ?? {})
+const fields = (schema: object, before = ''): string[] => Object.entries((schema as Schema).properties ?? {})
   .flatMap(([name, value]) => [
     before + name,
     ...fields(value, `${before}${name}.`),
