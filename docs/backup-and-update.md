@@ -52,18 +52,35 @@ docker compose run --rm -T --no-deps watchbill sh -c 'rm -f /data/watchbill.db-w
 docker compose start watchbill
 ```
 
+The server then knows what it knew on the day of the backup. What was ended since is back: people whom
+you removed, API keys that were revoked, sign-ins, links, and old passwords. So after a restore:
+
+- Look at the page **People**, and remove whoever should be gone.
+- Ask each person to look at their **Keys**.
+- Where somebody had got in who should not have, make a **Reset link** for that person. Setting a new
+  password ends their sign-ins and the links that they made, and their keys too where they tick that.
+
 ## Update
 
 Back up first. A new version changes the database when it starts, and an older version refuses a
 database that a newer one has changed.
 
-Until the first release, note the commit that you run now, in case you want to go back:
+First note the version that you run now, in case you want to go back. Where you build the image
+yourself, it is the commit in your folder:
 
 ```
 git rev-parse --short HEAD
 ```
 
-Then fetch the new code and build it. `--pull` also fetches the newest Node.js image that it is built
+Where you use the published image, this prints its version, such as `0.1.0`, while the server runs:
+
+```
+docker inspect --format '{{ index .Config.Labels "org.opencontainers.image.version" }}' $(docker compose ps -q watchbill)
+```
+
+An empty line means that you built the image yourself.
+
+Until the first release, fetch the new code and build it. `--pull` also fetches the newest Node.js image that it is built
 on:
 
 ```
@@ -125,7 +142,8 @@ docker compose pull watchbill
 ```
 
 If this fails, do not go on: `docker compose up` would then build the code in your folder, and give it
-the name of the old version.
+the name of the old version. Take the line with `WATCHBILL_VERSION` out of `.env` again, and look whether
+the version was the right one.
 
 Then, in both cases, stop the server, put the backup back, and start the old version:
 

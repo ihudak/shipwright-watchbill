@@ -8,7 +8,7 @@ A machine is connected to each server by its person, who chooses one of two thin
 | | Everything (own server) | Only projects that name this server (team) |
 |---|---|---|
 | Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
-| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time | Person, project, Epic, command, state, summary, since when |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
 | Machine load | Yes | No |
 | Project state | Yes | Of those projects |
 

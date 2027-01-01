@@ -101,19 +101,16 @@ folder in its place. The probe is copied into the project folder, which a contai
 `/workspace/bookstore`. `SANDBOX_COPIES=off` makes both containers use that folder itself, so the
 files they write are in your folder afterwards.
 
-If the project's work folder is a named volume (`SANDBOX_WORKDIR=@app`), the folder is
-`/workspace/app` and its files do not land on the host: copy the probe in and each result out with
-`docker cp`, from a terminal on the host while the container runs (its name is printed at launch):
+If the project's work folder is a named volume (`SANDBOX_WORKDIR=@app`), the folder in the container is
+`/workspace/app`, and its files do not land on the host. Use it in place of `/workspace/bookstore` below.
+Two steps are different then, and both need the running container, whose name is printed at launch. Copy
+the probe in when the container is up, from a terminal on the host, in the folder of this repository:
 
 ```
 docker cp tools/probe/probe.py <container>:/workspace/app/watchbill-probe.py
 ```
 
-```
-docker cp <container>:/workspace/app/<result file> ~/
-```
-
-Then remove both inside the container, with `rm watchbill-probe.py step5-*.jsonl`.
+And copy each result out before you leave the container: the steps below say when.
 
 ### Two containers of one group, on Linux
 
@@ -160,10 +157,31 @@ claude
 ```
 
 Type `say hi`. Leave both sessions open for 3 more minutes, then type `/exit` in each. In **terminal
-2** and **terminal 3**, stop the probe and leave the container:
+2** and **terminal 3**, stop the probe, and stay in the container:
 
 ```
 kill %1
+```
+
+**Only where the work folder is a named volume:** copy both results out, in a new terminal on the host:
+
+```
+docker cp <container A>:/workspace/app/step5-a.jsonl ~/
+```
+
+```
+docker cp <container B>:/workspace/app/step5-b.jsonl ~/
+```
+
+Then remove them inside the containers, in **terminal 2** and in **terminal 3**:
+
+```
+rm -f watchbill-probe.py step5-a.jsonl step5-b.jsonl
+```
+
+In all cases, leave both containers, in **terminal 2** and **terminal 3**:
+
+```
 exit
 ```
 
@@ -211,10 +229,27 @@ claude
 ```
 
 Type `say hi`. Leave both sessions open for 3 minutes, then type `/exit` in each. In **terminal 2**,
-stop the probe and leave the container:
+stop the probe, and stay in the container:
 
 ```
 kill %1
+```
+
+**Only where the work folder is a named volume:** copy the result out, in a new terminal on the Mac:
+
+```
+docker cp <container>:/workspace/app/step5-mac-container.jsonl ~/
+```
+
+Then remove it inside the container, in **terminal 2**:
+
+```
+rm -f watchbill-probe.py step5-mac-container.jsonl
+```
+
+In all cases, leave the container, in **terminal 2**:
+
+```
 exit
 ```
 
@@ -224,17 +259,26 @@ Then press Ctrl+C in **terminal 1**.
 
 The files are `~/step5-linux-host.jsonl`, `~/dev/bookstore/step5-a.jsonl`,
 `~/dev/bookstore/step5-b.jsonl`, and from the Mac `~/step5-mac-host.jsonl` and
-`~/dev/bookstore/step5-mac-container.jsonl`. After you have handed them back, on Linux:
+`~/dev/bookstore/step5-mac-container.jsonl`. What you copied out of a named volume is in your home
+folder instead. After you have handed them back, on Linux:
 
 ```
-rm ~/step5-*.jsonl ~/dev/bookstore/step5-*.jsonl ~/dev/bookstore/watchbill-probe.py
+rm -f ~/step5-linux-host.jsonl
+rm -f ~/step5-a.jsonl
+rm -f ~/step5-b.jsonl
+rm -f ~/dev/bookstore/step5-a.jsonl
+rm -f ~/dev/bookstore/step5-b.jsonl
+rm -f ~/dev/bookstore/watchbill-probe.py
 ```
 
 On the Mac:
 
 ```
-rm ~/step5-*.jsonl ~/dev/bookstore/step5-*.jsonl ~/dev/bookstore/watchbill-probe.py
-rm -r ~/watchbill-probe
+rm -f ~/step5-mac-host.jsonl
+rm -f ~/step5-mac-container.jsonl
+rm -f ~/dev/bookstore/step5-mac-container.jsonl
+rm -f ~/dev/bookstore/watchbill-probe.py
+rm -rf ~/watchbill-probe
 ```
 
 ## If you ever hit a usage limit

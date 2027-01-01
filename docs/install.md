@@ -203,7 +203,8 @@ as `https://watch.example.com`.
 
 The wall shows 25 sessions on 4 machines, which change as time goes by. One of them turns grey after
 two minutes, on purpose. Ctrl-C stops the simulator; its sessions turn grey two minutes later, and
-leave the wall after three days. You can revoke the key under Keys.
+leave the wall after three days. You can revoke the key under Keys. The simulator's three projects,
+Bookstore, Lantern and Orchard, stay on the page Projects until an admin forgets them there.
 
 ## Stop and remove
 

@@ -68,7 +68,7 @@ The product owner picked 1, on the condition that it works inside AI-Containers.
 
 Two repositories change: this one (server and web pages) and `shipwright` (the reporter and everything on the machine, in the plugin `workflows-core`). AI-Containers needs documentation only.
 
-**Technology (call):** TypeScript on Node.js for the server and its pages, SQLite in one file, one Docker image for x86-64 and ARM. Python 3.11 with the standard library alone for the machine side, since Shipwright needs both already. Frameworks are left to the builder.
+**Technology (call):** TypeScript on Node.js for the server and its pages, SQLite in one file, one Docker image for x86-64 and ARM. Its compose file opens the port to its own machine alone; opening it to a network takes a setting, so that a first try puts no plain HTTP into one. Python 3.11 with the standard library alone for the machine side, since Shipwright needs both already. Frameworks are left to the builder.
 
 ## On the machine: the reporter
 
@@ -86,7 +86,7 @@ Two repositories change: this one (server and web pages) and `shipwright` (the r
 | A work file per session, which the shared start step writes | Project, Epic, command, when it started and ended |
 | The operating system | CPU, memory, and disk |
 
-**What it sends.** One report per server on every change, and at least once a minute **(call)**. A server that does not answer is tried again with growing pauses. Only the newest state is kept for it, never a queue.
+**What it sends.** One report per server on every change, and at least once a minute **(call)**. A server that does not answer is tried again with growing pauses. Only the newest state is kept for it, never a queue. Each report and each Epic check names the version of the format. Every change of the format is a new version, one more field too. A server says which versions it knows and refuses any other, and the reporter sends the highest that both know **(call)**.
 
 **A session's state**
 
@@ -114,7 +114,7 @@ In a container on Linux these are the host's values. In a container on a Mac the
 
 A session name that opens with `S<screen>D<desktop>` gives its place: that screen and that desktop. **Everything after it only sorts** the sessions on that desktop, from left to right. So `S1D2P1 fix the login` and `S1D2P2 tests` stand side by side in this order, and two names that both open with `S1D2P1` are no conflict: both stand on desktop 2, sorted by what follows. Numbers sort as numbers, so `P2` comes before `P10`, and where two names are the same, the session that started first comes first **(call)**. Upper and lower case count the same. `P<number>` is a habit and not a rule: `S1D2 fix the login` works as well.
 
-The summary is what follows the place, without a leading `P<number>`.
+The summary is what follows the place, without a leading `P<number>`; a name without a place counts whole. Where the person typed nothing there, the summary is the Shipwright command and the Epic's title, and where there is no such title either, it is empty. Everybody in the project reads the summary, also on a server that receives everything. So it is never a title that Claude made up, and never the reason why a session waits or stopped: these have fields of their own, which the session's person alone sees **(call)**.
 
 **Names are optional.** The page adapts to each machine by itself, and nothing has to be switched **(call)**:
 
@@ -126,7 +126,7 @@ The summary is what follows the place, without a leading `P<number>`.
 
 Sessions without a place stand in the order in which they started, so none of them jumps when its state changes. The list *Go here next* gives the folder in place of the desktop. The views by project and by team stay as they are. The mockup of the live views has a switch for the three cases.
 
-A session that nobody named shows the title that Claude made up, on servers that receive everything. Renaming a session replaces that title. Where nothing follows the place, the summary is the Shipwright command and the Epic's title, else the name of the folder.
+Where the summary is empty, a person's own pages show the title that Claude made up, on servers that receive everything, else the last part of the folder. Renaming a session replaces that title. Where the session needs its person or has stopped, they show the reason first and then the summary. Others see nothing in place of an empty summary **(call)**.
 
 ### Which project a session belongs to
 
@@ -160,13 +160,13 @@ For each server the person chooses:
 | | Everything (own server) | Only projects that name this server (team) |
 |---|---|---|
 | Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
-| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time | Person, project, Epic, command, state, summary, since when |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
 | Machine load | Yes | No |
 | Project state | Yes | Of those projects |
 
 **`project.yml` can only pick among the servers a person has connected.** It can never add one. What a repository says is data that others can write.
 
-**The summary that a team gets** is what the person typed after the place, else the command and the Epic's title. The title that Claude made up is never sent to a team, since it can come from work before the project **(call)**.
+**The summary that a team gets** is what the person typed after the place, else the command and the Epic's title, else nothing. The title that Claude made up is never sent to a team, since it can come from work before the project, and neither is the reason why a session waits or stopped, since it can tell of a person's limits **(call)**.
 
 The reporter sends keys over HTTPS alone. It accepts plain HTTP only for the machine itself and private network addresses, after asking when the server is connected **(call)**.
 
@@ -198,9 +198,9 @@ Over 40 Shipwright commands begin with one shared step (`specs-git.py start`), w
 
 1. The first visit asks for a setup code that the server printed to its log, then for name, e-mail, and password. This makes the admin.
 2. The admin chooses *just me* or *a team*, and can change it later. A team member is invited by e-mail address; name and picture are optional. The server sends no mail: the admin passes on the invitation link **(call)**.
-3. Signing in works by e-mail and password, always, and by Google and Microsoft once the admin has set them up. Google refuses plain HTTP and bare IP addresses, so a server at home may have only the first.
+3. Signing in works by e-mail and password, always, and by Google and Microsoft once the admin has set them up. Microsoft takes the accounts of one tenant, named by its ID, or `consumers`, which are the personal ones **(call)**. Google refuses plain HTTP and bare IP addresses, so a server at home may have only the first.
 4. A Google or Microsoft account is tied to a person when they open their invitation link and the address matches. After that the account's own identifier counts, never the address **(call)**.
-5. An admin can make others admin, and make a link that resets a password. A command inside the container resets the admin's **(call)**.
+5. An admin can make others admin, and make a link that resets a password. A command inside the container resets the admin's **(call)**. Setting a new password by such a link signs the person out everywhere, removes the Google and Microsoft accounts that they added, and ends the links that they made. It revokes their API keys only if they ask for it there, since that silences their machines **(call)**.
 
 ### Keys
 

@@ -51,7 +51,9 @@ The pages cited:
   off, a menu of options opens, and the session waits only if the person picks that there. The same
   for an Opus or Sonnet limit while a model of another family runs.
 - Documented (interactive mode): background sessions and `-p` runs are not offered a wait, and
-  neither are API keys, cloud providers, and usage-based billing.
+  neither are API keys, cloud providers, and usage-based billing. Remote Control sessions and the
+  teammate sessions of an agent team do not wait by themselves either: a person at that terminal can
+  start the wait.
 - Open: what `status` and `waitingFor` show during the wait, and at that menu (`dialog open` is a
   guess).
 - Documented (hooks): `permission_prompt` of the `Notification` hook comes only after about six

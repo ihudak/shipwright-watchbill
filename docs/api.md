@@ -81,14 +81,17 @@ A project without `project.yml` has the id `addr:` and the SHA-256 of its addres
 A report is the **whole present state** of one reporter, not a change. Send one on each change, and at
 least once a minute: after two minutes without one, the server shows the sessions as *No signal*.
 
-- `reporter.id`: a random UUID in small letters. One for each reporter, kept for as long as it counts
-  up.
-- `reporter.seq`: a whole number that is higher in each report than in the one before. A reporter that
-  starts again and counts from 0 needs a new `id`.
+- `reporter.id`: a random UUID in small letters. One for each reporter: two that share one push each
+  other's sessions off the wall.
+- `reporter.seq`: a whole number that is higher in each report than in the one before.
+
+  Keep both in a file, write the new `seq` before you send it, and go on with both after a restart. Only
+  the same `id` can close the sessions that ended while the reporter was away. Those of an `id` that is
+  not heard of again stay as *No signal* for three days. Where the file is lost, begin with a new `id`.
 - `sessions`: all that run. A session of this reporter that is not in the list is taken off the wall.
-- `sessions[].summary`: what the person typed after the place in the session's name. Where they typed
-  nothing, the command and the Epic's title, such as `design, Export of reading lists`. Where there is no
-  such title either, an empty text. Everybody in the project reads it, also on a server that gets
+- `sessions[].summary`: what the person typed after the place in the session's name, or the whole name
+  that they typed where it has no place. Where they typed nothing, the command and the Epic's title, such
+  as `design, Export of reading lists`. Where there is no such title either, an empty text. Everybody in the project reads it, also on a server that gets
   `everything`. So never send a title that Claude made up, which can come from other work, and never a
   reason.
 - `sessions[].details.title`: the title that Claude made up, for a session that nobody named. Only the
@@ -98,8 +101,8 @@ least once a minute: after two minutes without one, the server shows the session
   `Usage limit until 21:00`. Only its person sees it. Send it in no other field.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
 - `reporter.bye`: `true` in the last report of a reporter that ends. Its sessions are then taken off
-  the wall, whatever `sessions` holds (crashed ones stay), and it does not turn *No signal*. A goodbye without `machine`
-  leaves what the server knows of the machine.
+  the wall, whatever `sessions` holds (crashed ones stay), and it does not turn *No signal*. A goodbye
+  without `machine` leaves what the server knows of the machine.
 
 An entry of `ended` says `how`:
 
@@ -115,6 +118,9 @@ Reporters of one person that give the same `machine.name` share one card.
 `sessions`, and not of all on the machine. For *Room for 3 more* the server adds up these values of the
 machine's reporters, and divides them by the sessions of the reporters that sent one. Leave the field
 out where you do not know it.
+
+Every percentage is a number from 0 to 100, and not from 0 to 1: `machine.load.cpu`, `memory` and
+`disk`, `details.contextPercent` and `details.limits[].percent`.
 
 Text is cut before it is stored: to 200 characters, and addresses and servers to 300. Line breaks and
 tabs become spaces, and other control characters are removed.
@@ -139,6 +145,10 @@ sign of life. The answer is then:
 ```json
 { "ok": true, "stale": true, "projects": [] }
 ```
+
+For a late copy of an older report that is as it should be: do nothing. Where your **newest** report gets
+this answer, the server knows a higher `seq` of this `id`: your file is an old one, or another reporter
+uses the `id` too. Take a new `id`, store it, and send the whole state again.
 
 ## POST /api/v1/epic-check
 
@@ -236,6 +246,7 @@ A report is taken as a whole or not at all.
 | Names | 1 to 300 characters |
 | Free text | 10,000 characters |
 | `place.screen`, `place.desktop` | 0 to 99 |
+| Percentages | 0 to 100 |
 | Sessions of one person on the server | 1000 |
 | Projects of one person | 300 |
 
