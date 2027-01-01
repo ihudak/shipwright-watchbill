@@ -124,6 +124,9 @@ echo 'WATCHBILL_VERSION=0.1.0' >> .env
 docker compose pull watchbill
 ```
 
+If this fails, do not go on: `docker compose up` would then build the code in your folder, and give it
+the name of the old version.
+
 Then, in both cases, stop the server, put the backup back, and start the old version:
 
 ```
