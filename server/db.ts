@@ -144,24 +144,30 @@ const UPGRADES = [
 
 const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)
 
-// Opens the file, or ':memory:', and brings its tables up to date.
-export function openDb(file: string): Db {
+// Opens the file, or ':memory:', and brings its tables up to date. Only the tests give other upgrades.
+export function openDb(file: string, upgrades = UPGRADES): Db {
   // The command line writes to the same file as the running server, so a writer waits for the other.
-  const db = new DatabaseSync(file, { enableForeignKeyConstraints: true, timeout: 5000 })
+  // Foreign keys are off during the upgrades: dropping a table to make it anew would otherwise delete
+  // the rows that refer to it. Inside a transaction they cannot be switched.
+  const db = new DatabaseSync(file, { enableForeignKeyConstraints: false, timeout: 5000 })
   try {
     // Before anything is written: a newer database stays as it is.
-    if (version(db) > UPGRADES.length) throw new Error('This database is from a newer Watchbill')
+    if (version(db) > upgrades.length) throw new Error('This database is from a newer Watchbill')
     db.exec('PRAGMA journal_mode = WAL') // a database in memory keeps its own mode
     for (let done = false; !done;) {
       done = tx(db, () => {
         // Read inside the transaction: another process may have upgraded in the meantime.
         const from = version(db)
-        if (from >= UPGRADES.length) return true
-        db.exec(UPGRADES[from]!)
+        if (from >= upgrades.length) return true
+        db.exec(upgrades[from]!)
+        const loose = db.prepare('PRAGMA foreign_key_check').get()
+        if (loose)
+          throw new Error(`Version ${from + 1} of the database would leave rows in the table ${loose.table} that refer to nothing`)
         db.exec(`PRAGMA user_version = ${from + 1}`)
         return false
       })
     }
+    db.exec('PRAGMA foreign_keys = ON')
     return db
   } catch (error) {
     db.close()

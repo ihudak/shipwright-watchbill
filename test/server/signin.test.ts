@@ -1,4 +1,6 @@
 import { scrypt } from 'node:crypto'
+import type { IncomingMessage } from 'node:http'
+import { connect } from 'node:net'
 import { describe, expect, test, vi } from 'vitest'
 import { buildApp } from '../../server/app.ts'
 import { readConfig } from '../../server/config.ts'
@@ -364,6 +366,24 @@ describe('every request', () => {
     const res = await app.inject('/broken')
     expect([res.statusCode, res.json()]).toEqual([500, { error: 'Something went wrong' }])
     expect(lines.join('\n')).toContain('GET /broken')
+  })
+
+  test.each([
+    ['a length', 'content-length: 1000'], ['chunks', 'transfer-encoding: chunked'],
+  ])('a connection that drops while a body with %s is on its way is no fault of the server', async (_what, header) => {
+    const { app, lines } = await startApp()
+    const arrived = new Promise<IncomingMessage>(done => app.server.once('request', done))
+    const { port } = new URL(await app.listen({ port: 0, host: '127.0.0.1' }))
+    const before = lines.length
+    const socket = connect(Number(port), '127.0.0.1')
+    socket.write(`POST /api/v1/signin HTTP/1.1\r\nhost: x\r\ncontent-type: application/json\r\n${header}\r\n\r\n3\r\n{"e`)
+    const req = await arrived
+    const gone = new Promise(done => req.on('close', done))
+    socket.destroy()
+    await gone
+    await new Promise(setImmediate)
+    expect(lines.slice(before)).toEqual([])
+    await app.close()
   })
 
   test('an unexpected error goes to the log and not into the answer', async () => {

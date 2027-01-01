@@ -71,6 +71,8 @@ function answer(log: (line: string) => void) {
     // Only Fastify's own errors are believed about their status. Another's may come from anywhere.
     else if (String(thrown?.code).startsWith('FST_') && thrown!.statusCode! >= 400 && thrown!.statusCode! < 500)
       error = new HttpError(thrown!.statusCode!, thrown!.statusCode === 413 ? 'The request is too large' : NOT_VALID)
+    // The caller went away before the whole body was here. Nobody gets this answer.
+    else if (thrown?.code === 'ECONNRESET' && !req.raw.complete) error = new HttpError(400, NOT_VALID)
     else {
       // The route's pattern and not the address asked for, which may hold a token.
       log(`Error in ${req.method} ${req.routeOptions.url ?? ''}: ${thrown?.stack ?? thrown}`)

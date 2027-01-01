@@ -2,7 +2,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { afterEach, beforeEach, expect, test } from 'vitest'
+import { afterEach, beforeEach, describe, expect, test } from 'vitest'
 import { type Db, dryRun, openDb, tx } from '../../server/db.ts'
 import { addPerson, everyRow, memoryDb } from '../helpers.ts'
 
@@ -34,6 +34,42 @@ test('a database file uses WAL and checks foreign keys', () => {
   expect(() => db.prepare("INSERT INTO signin (token, person, expires) VALUES ('t', 'nobody', 0)").run())
     .toThrow('FOREIGN KEY')
   db.close()
+})
+
+describe('an upgrade', () => {
+  const FIRST = `
+    CREATE TABLE ship (id TEXT NOT NULL PRIMARY KEY, name TEXT) STRICT;
+    CREATE TABLE watch (ship TEXT NOT NULL REFERENCES ship ON DELETE CASCADE, hour INTEGER NOT NULL) STRICT;
+    INSERT INTO ship VALUES ('a', 'Ana'), ('m', 'Marko');
+    INSERT INTO watch VALUES ('a', 4), ('m', 8);`
+  // SQLite changes little of a table that is there, so an upgrade makes it anew.
+  const rebuild = (rows: string) => `
+    CREATE TABLE new_ship (id TEXT NOT NULL PRIMARY KEY, name TEXT NOT NULL) STRICT;
+    INSERT INTO new_ship SELECT id, name FROM ship ${rows};
+    DROP TABLE ship;
+    ALTER TABLE new_ship RENAME TO ship;`
+
+  test('can make a table anew that others refer to, and their rows stay', () => {
+    openDb(file, [FIRST]).close()
+    const db = openDb(file, [FIRST, rebuild('')])
+    expect(pragma(db, 'user_version')).toBe(2)
+    expect(db.prepare('SELECT ship, hour FROM watch').all().map(row => ({ ...row })))
+      .toEqual([{ ship: 'a', hour: 4 }, { ship: 'm', hour: 8 }])
+    // The keys are looked at again, and refer to the new table.
+    expect(() => db.exec("INSERT INTO watch VALUES ('nobody', 12)")).toThrow('FOREIGN KEY')
+    db.exec("DELETE FROM ship WHERE id = 'a'")
+    expect(count(db, 'watch')).toBe(1)
+    db.close()
+  })
+
+  test('that leaves rows which refer to nothing stops the start, and the database stays as it was', () => {
+    openDb(file, [FIRST]).close()
+    expect(() => openDb(file, [FIRST, rebuild("WHERE id = 'a'")]))
+      .toThrow('Version 2 of the database would leave rows in the table watch that refer to nothing')
+    const db = openDb(file, [FIRST])
+    expect([pragma(db, 'user_version'), count(db, 'ship'), count(db, 'watch')]).toEqual([1, 2, 2])
+    db.close()
+  })
 })
 
 test('a database from a newer Watchbill is refused and left as it is', () => {
