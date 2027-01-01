@@ -145,9 +145,10 @@ const ReportedSession = Type.Object({
   reason: Type.Optional(Text),
   since: Time,
   startedAt: Time,
-  // What the person typed after the place in the session's name, else the command and the Epic's title,
-  // such as 'design, Export of reading lists', else empty. Others read it. So it is never a title that
-  // Claude made up, which can come from other work, and never a reason.
+  // What the person typed after the place in the session's name, without a leading P<number>, or the
+  // whole name that they typed where it has no place; else the command and the Epic's title, such as
+  // 'design, Export of reading lists'; else empty. Others read it. So it is never a title that Claude
+  // made up, which can come from other work, and never a reason.
   summary: Text,
   project: Type.Optional(Id), // the id of a ProjectRef
   epic: Type.Optional(Epic),

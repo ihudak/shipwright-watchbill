@@ -67,7 +67,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].reason` | Why it waits for you or has stopped, which can tell of your limits. It stands here and nowhere else | Yes | No |
 | `sessions[].since` | Since when it is in that state | Yes | Yes |
 | `sessions[].startedAt` | When it started | Yes | Yes |
-| `sessions[].summary` | One line: what you typed after the place in the session's name, else the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
+| `sessions[].summary` | One line: what you typed after the place in the session's name, without a leading `P` and number, or the whole name that you typed where it has no place. Where you typed nothing, the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
 | `sessions[].project` | Which of the projects | Yes | Yes |
 | `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
 | `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |

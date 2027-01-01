@@ -56,6 +56,8 @@ The server then knows what it knew on the day of the backup. What was ended sinc
 you removed, API keys that were revoked, sign-ins, links, and old passwords. So after a restore:
 
 - Look at the page **People**, and remove whoever should be gone.
+- Look at the page **Projects**: who is in a project, and whether joining it needs an admin, is as it was
+  on that day too. Remove whoever you had removed since.
 - Ask each person to look at their **Keys**.
 - Where somebody had got in who should not have, make a **Reset link** for that person. Setting a new
   password ends their sign-ins and the links that they made, and their keys too where they tick that.

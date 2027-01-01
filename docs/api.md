@@ -89,11 +89,12 @@ least once a minute: after two minutes without one, the server shows the session
   the same `id` can close the sessions that ended while the reporter was away. Those of an `id` that is
   not heard of again stay as *No signal* for three days. Where the file is lost, begin with a new `id`.
 - `sessions`: all that run. A session of this reporter that is not in the list is taken off the wall.
-- `sessions[].summary`: what the person typed after the place in the session's name, or the whole name
-  that they typed where it has no place. Where they typed nothing, the command and the Epic's title, such
-  as `design, Export of reading lists`. Where there is no such title either, an empty text. Everybody in the project reads it, also on a server that gets
-  `everything`. So never send a title that Claude made up, which can come from other work, and never a
-  reason.
+- `sessions[].summary`: what the person typed after the place in the session's name, without a leading
+  `P<number>`: `S1D1P1 reading lists` gives `reading lists`. Where the name has no place, the whole name
+  that they typed. Where they typed nothing, the command and the Epic's title, such as
+  `design, Export of reading lists`. Where there is no such title either, an empty text. Everybody in the
+  project reads it, also on a server that gets `everything`. So never send a title that Claude made up,
+  which can come from other work, and never a reason.
 - `sessions[].details.title`: the title that Claude made up, for a session that nobody named. Only the
   session's person sees it, in place of an empty summary, and the last part of `details.folder` where
   there is no title.
