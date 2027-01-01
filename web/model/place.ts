@@ -36,6 +36,15 @@ export function layOut(machines: WallMachine[], sessions: WallSession[]): { colu
   }
 }
 
+// Between two desktops of a screen stands a break, which is the gap between them while there is room. For
+// each, the desktops that have to fit beside each other, or they go below each other there. First the
+// screen parts into halves, and then each half: four become two and two, and never three and one.
+export const breaksOf = <T>(desktops: T[]): T[][] => desktops.slice(1).map((_, i) => {
+  const after = i + 1
+  const half = after & -after // the largest power of two that divides it
+  return desktops.slice(after - half, after + half)
+})
+
 // On each screen in use, every desktop from the first to the last in use.
 function columnsOf(sessions: WallSession[]): { screen: number; desktop: number }[] {
   const places = sessions.flatMap(s => s.place ?? [])

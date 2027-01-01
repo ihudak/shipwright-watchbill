@@ -46,7 +46,6 @@ function whereIn(s: WallSession) {
         <span className="path split" title={folder}>
           <span><bdi dir="ltr">{folder.slice(0, at)}</bdi></span>
           <strong><bdi dir="auto">{last}</bdi></strong>
-          {folder.slice(at + last.length)}
         </span>
       )
       : <span className="path" title={folder}><bdi dir="ltr">{folder}</bdi></span>),

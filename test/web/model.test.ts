@@ -3,7 +3,7 @@ import type { Command, Place } from '../../contract/report.ts'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { clashes } from '../../web/model/clash.ts'
 import { goHereNext } from '../../web/model/next.ts'
-import { inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
+import { breaksOf, inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
 import { freeOf, size } from '../../web/model/size.ts'
 import { ago, agoInWords, clockAhead, lasting, serverTime, until, when } from '../../web/model/time.ts'
@@ -92,6 +92,25 @@ describe('layOut', () => {
     const l = layOut([m], [at(1, 1, '', { mine: false }), at(2, 1, '', { machine: 'gone' }),
       at(2, 2, '', { machine: undefined }), session({ mine: false })])
     expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [] }] })
+  })
+})
+
+describe('the breaks between the desktops of a screen', () => {
+  // For each break, the desktops that have to fit beside each other, or it breaks there.
+  const between = (n: number) => {
+    const names = Array.from({ length: n }, (_, i) => i + 1)
+    return breaksOf(names.map(width => ({ width }))).map(b => b.map(d => d.width).join(' '))
+  }
+  test('one desktop has none, and two go below each other where the two do not fit', () => {
+    expect([between(0), between(1), between(2)]).toEqual([[], [], ['1 2']])
+  })
+  test('four become two and two, and never three and one', () => {
+    expect(between(4)).toEqual(['1 2', '1 2 3 4', '3 4'])
+  })
+  test('eight become four and four; what is over stands last', () => {
+    expect(between(8)).toEqual(['1 2', '1 2 3 4', '3 4', '1 2 3 4 5 6 7 8', '5 6', '5 6 7 8', '7 8'])
+    expect(between(3)).toEqual(['1 2', '1 2 3'])
+    expect(between(5)).toEqual(['1 2', '1 2 3 4', '3 4', '1 2 3 4 5'])
   })
 })
 

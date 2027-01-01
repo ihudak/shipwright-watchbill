@@ -1,79 +1,26 @@
 // The real server with an empty folder, the simulator as the reporters, and one person after another
 // in a real browser.
 import { type BrowserContext, expect, type Page, test } from '@playwright/test'
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { createServer } from 'node:net'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
 import type { Wall } from '../server/wall.ts'
+import { type Served, serve } from './server.ts'
 
-const root = join(import.meta.dirname, '..')
 const PASSWORD = 'a long passphrase'
 
-let server: ChildProcess | undefined
-let folder: string | undefined
+let served: Served
 let url = ''
-let code = ''
-const children: ChildProcess[] = []
-
-// The newest change in a folder or a file.
-const changed = (path: string): number => statSync(path).isDirectory()
-  ? Math.max(0, ...readdirSync(path).map(name => changed(join(path, name))))
-  : statSync(path).mtimeMs
-
-// The pages are built where there are none, or where what they are built from is newer.
-function buildPages(): void {
-  const built = join(root, 'dist', 'index.html')
-  const sources = ['web', 'contract', 'server/oidc-errors.ts', 'vite.config.ts'].map(name => changed(join(root, name)))
-  if (!existsSync(built) || statSync(built).mtimeMs < Math.max(...sources))
-    execFileSync('npm', ['run', 'build'], { cwd: root, stdio: 'pipe' })
-}
-
-const freePort = () => new Promise<number>((done) => {
-  const probe = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = probe.address() as { port: number }
-    probe.close(() => done(port))
-  })
-})
-
-// A program of this repository, with what it has written so far and how it ends.
-function run(args: string[], env: Record<string, string> = {}) {
-  // No more of the environment than this: a setting of whoever runs the test must not change it.
-  const child = spawn(process.execPath, args, { cwd: root, env: { PATH: process.env.PATH, ...env } })
-  children.push(child)
-  const output = { text: '' }
-  for (const stream of [child.stdout, child.stderr]) stream.on('data', (data) => { output.text += data })
-  const ended = new Promise<number | null>(done => child.on('close', done))
-  return { child, output, ended }
-}
 
 async function simulate(key: string, ...options: string[]) {
-  const { output, ended } = run(['tools/simulate.ts', '--server', url, ...options], { WATCHBILL_KEY: key })
+  const { output, ended } = served.run(['tools/simulate.ts', '--server', url, ...options], { WATCHBILL_KEY: key })
   return { code: await ended, text: output.text }
 }
 
 test.beforeAll(async () => {
-  buildPages()
-  folder = mkdtempSync(join(tmpdir(), 'watchbill-e2e-'))
-  const port = await freePort()
-  url = `http://127.0.0.1:${port}`
-  const started = run(['server/main.ts'], { PORT: String(port), DATA_DIR: folder, PUBLIC_URL: url })
-  server = started.child
-  await expect.poll(() => started.output.text).toContain('Listening')
-  code = /Setup code: (\S+)/.exec(started.output.text)![1]!
+  served = await serve()
+  url = served.url
 })
 
-test.afterAll(async () => {
-  for (const child of [...children].reverse()) {
-    if (child.exitCode !== null || child.signalCode !== null) continue
-    const ended = new Promise(done => child.on('close', done))
-    child.kill(child === server ? 'SIGTERM' : 'SIGKILL')
-    await ended
-  }
-  if (folder) rmSync(folder, { recursive: true, force: true })
-})
+test.afterAll(() => served?.stop())
 
 // Every error of the browser's console, and every breach of the Content-Security-Policy. Two answers
 // are meant to be refusals, and the browser writes each of them down.
@@ -127,6 +74,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
   const tiles = owner.locator('main button.s, main button.cell')
   const grid = owner.locator('.matrix button.s')
   const panel = owner.getByRole('dialog')
+  const { code } = served
   let key = ''
 
   await test.step('setup refuses a wrong code and takes the right one', async () => {
@@ -312,7 +260,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
   })
 
   await test.step('the simulator goes on by itself, and Ctrl-C sends no goodbye', async () => {
-    const running = run(['tools/simulate.ts', '--server', url, '--every', '3', '--seed', '7'], { WATCHBILL_KEY: key })
+    const running = served.run(['tools/simulate.ts', '--server', url, '--every', '3', '--seed', '7'], { WATCHBILL_KEY: key })
     await expect.poll(() => running.output.text, { timeout: 10_000 }).toContain('Round 2:')
     await expect(owner.getByText('Asks whether to keep the old table')).toHaveCount(0) // taken over again
     running.child.kill('SIGINT')
@@ -333,7 +281,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       [[...at, '--key', '-abc'], {}, "Option '--key' argument is ambiguous"],
       [[...at, '--every', '1'], { WATCHBILL_KEY: 'wbk_any' }, '--every has to be from 3 to 60 seconds'],
     ] as const) {
-      const { output, ended } = run([...args], env)
+      const { output, ended } = served.run([...args], env)
       expect([await ended, output.text]).toEqual([2, `${line}\n`])
     }
   })

@@ -111,6 +111,65 @@ describe('the simulator', () => {
         if (s.command) expect(s.summary, s.command.name).not.toMatch(/brainstorming|clean-up|report script|terminal theme/)
   })
 
+  // The wall of a real desk: two screens of two desktops, most of the work in containers, which name their
+  // own system and report after the machine.
+  describe('the wall of two screens', () => {
+    const wall = 'screens'
+    test('begins with 17 sessions on 3 machines, each in the place that a person gave it', () => {
+      const [first] = rounds({ wall }, 1)
+      expect(first!.every(isAllowed)).toBe(true)
+      const places = Object.fromEntries(['workstation', 'homeserver', 'macbook'].map(name => [name,
+        sessionsOf(first!.filter(r => r.machine!.name === name)).map(s => s.details!.name?.split(' ')[0]).sort()]))
+      expect(places).toEqual({
+        workstation: ['S1D1P1', 'S1D1P2', 'S1D1P3', 'S1D2P1', 'S1D2P4', 'S2D1P1', 'S2D1P2', 'S2D1P3', 'S2D2P1', 'S2D2P2', 'S2D2P3'],
+        homeserver: ['S1D1P1', 'S1D1P2', 'S1D1P3', 'S1D2P2', 'S1D2P3'],
+        macbook: [undefined],
+      })
+      expect(new Set(sessionsOf(first!).map(s => s.id)).size).toBe(17)
+      expect(placed(first!)).toBe(16)
+    })
+
+    test('the containers report after their machine, and go on when it has said goodbye', () => {
+      const [first, second] = rounds({ wall }, 2)
+      const said = (reports: Report[]) => reports.filter(r => r.machine?.name === 'homeserver')
+        .map(r => [r.machine!.os, !!r.machine!.container, !!r.reporter.bye])
+      expect(said(first!)[0]).toEqual(['Debian 13', false, true])
+      for (const reports of [said(first!).slice(1), said(second!)]) {
+        expect(reports).toHaveLength(5)
+        for (const one of reports) expect(one).toEqual(['Ubuntu 24.04', true, false])
+      }
+    })
+
+    test('the folder of a second clone begins with the name of the repository', () => {
+      const clones = sessionsOf(rounds({ wall }, 1)[0]!).filter(s => s.details!.folder!.startsWith('/workspace/'))
+      expect(clones.length).toBeGreaterThan(8)
+      for (const s of clones) expect(s.details!.folder).toMatch(new RegExp(`/${s.repo}-\\d$`))
+    })
+
+    test('every report of an hour is allowed, and the sessions stay', () => {
+      for (const reports of rounds({ wall }, HOUR)) {
+        expect(reports.every(isAllowed)).toBe(true)
+        expect(sessionsOf(reports).length).toBeGreaterThanOrEqual(14)
+      }
+    })
+  })
+
+  test('every machine says how large its disk is', () => {
+    for (const wall of ['mockup', 'screens'] as const)
+      for (const r of rounds({ wall }, 2).flat()) expect(r.machine!.diskBytes).toBeGreaterThan(100e9)
+  })
+
+  test('a usage limit names no time, and the limit that is full says when it ends', () => {
+    const all = sessionsOf(rounds({}, HOUR).flat())
+    const stopped = all.filter(s => s.reason?.startsWith('Usage limit'))
+    expect(stopped.length).toBeGreaterThan(0)
+    for (const s of all) {
+      const full = s.details!.limits!.filter(l => l.percent === 100 && l.resetsAt! > s.since)
+      expect(full).toHaveLength(stopped.includes(s) ? 1 : 0)
+    }
+    expect(new Set(stopped.map(s => s.reason))).toEqual(new Set(['Usage limit']))
+  })
+
   test('the same seed makes the same changes', () => {
     const told = (seed: number) => rounds({ seed }, 100).map(reports => reports.map(r => ({ ...r, reporter: r.reporter.seq })))
     expect(told(3)).toEqual(told(3))

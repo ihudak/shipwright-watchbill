@@ -197,9 +197,9 @@ describe('grid and list', () => {
     await show(view)
     // What stands in each desktop's cell, and whether it has a frame. Screen 1 has the desktops 1 to 3,
     // screen 2 the desktops 1 and 2.
-    const cells = [...region('spare').querySelectorAll(view === 'grid' ? ':scope > :not(.host)' : '.desks > *')]
-    expect(cells.map(c => /free/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')).toEqual(expected)
-    for (const cell of cells) if (!cell.textContent) expect(cell.outerHTML).toBe('<div></div>')
+    const cells = [...region('spare').querySelectorAll('.place')]
+    expect(cells.map(c => /free$/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')).toEqual(expected)
+    for (const cell of cells) if (!cell.textContent) expect(cell.childElementCount + cell.attributes.length).toBe(2) // class and style
   })
 
   test('under desktop headings, a machine without places says so too', async () => {
@@ -230,16 +230,27 @@ describe('grid and list', () => {
   })
 
   test('with more than one screen, each has its heading', async () => {
+    const heads = () => [...screen.getByRole('main').querySelectorAll('.ch')].map(e => e.textContent)
     await show()
-    screen.getByText('Desktop 1')
+    expect(heads()).toEqual(['Desktop 1', 'Desktop 2', 'Desktop 3'])
     expect(screen.queryByText(/screen/i)).toBeNull()
     cleanup()
     server.wall.sessions[2]!.place = { screen: 2, desktop: 1, order: '' }
     server.asked = []
     await show()
-    expect(screen.getAllByText(/^Screen/).map(e => e.textContent)).toEqual(['Screen 1', 'Screen 2'])
+    expect(heads()).toEqual(['Screen 1', 'Screen 2', 'Desktop 1', 'Desktop 1'])
     const other = within(region('workstation')).getByRole('group', { name: 'Screen 2, desktop 1' })
     expect(tiles(other)).toEqual(['w-three'])
+  })
+
+  // Where the desktops do not fit beside each other, the heads over the columns go, and these come.
+  test('each desktop has a label of its own too, for the eye alone', async () => {
+    server.wall.sessions[2]!.place = { screen: 2, desktop: 1, order: '' }
+    await show()
+    const labels = [...region('workstation').querySelectorAll('.dl')]
+    expect(labels.map(l => [l.textContent, l.getAttribute('aria-hidden')]))
+      .toEqual([['Screen 1, desktop 1', 'true'], ['Screen 2, desktop 1', 'true']])
+    expect(screen.getByRole('main').querySelector('.heads')!.getAttribute('aria-hidden')).toBe('true')
   })
 
   test('a tile says the time, the part, the Epic, the command and the summary', async () => {
@@ -1118,7 +1129,7 @@ describe('the repository and the folder', () => {
   // A second clone is called orchard-app-4: its name holds the repository's, and both would be cut.
   test.each<[string, string, string, [string[], string, string | undefined]]>([
     ['begins with it', 'orchard-app', '/workspace/orchard-app-4', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
-    ['begins with it, and a slash', 'orchard-app', '/workspace/orchard-app-4/', [[], '/workspace/orchard-app-4/', 'orchard-app-4']],
+    ['begins with it, and a slash', 'orchard-app', '/workspace/orchard-app-4/', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
     ['holds it elsewhere', 'orchard-app', '/srv/my-orchard-app', [['orchard-app'], '/srv/my-orchard-app', undefined]],
     ['is shorter', 'orchard-app', '/srv/orchard', [['orchard-app'], '/srv/orchard', undefined]],
     ['has it in a folder above', 'orchard-app', '/srv/orchard-app/web', [['orchard-app'], '/srv/orchard-app/web', undefined]],
@@ -1127,8 +1138,8 @@ describe('the repository and the folder', () => {
     for (const view of ['grid', 'paper', 'project', 'team'] as const) {
       server.asked = []
       await show(view)
-      expect([chips('ORCH-7'), folders('ORCH-7')]).toEqual([chip, [[path, path, strong]]])
-      expect(card('ORCH-7').title.split('\n')).toContain(path)
+      expect([chips('ORCH-7'), folders('ORCH-7')]).toEqual([chip, [[path, folder, strong]]])
+      expect(card('ORCH-7').title.split('\n')).toContain(folder)
       cleanup()
     }
   })

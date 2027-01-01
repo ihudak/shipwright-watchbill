@@ -232,6 +232,8 @@ The mockups in [`mockups/`](mockups/) were approved. They fix layout, content, a
 
 Each person's choice is remembered. A click on a session opens a panel with everything the server has of it. The views change by themselves as reports arrive. A state is never shown by color alone. Light and dark both work. With more than one screen, the columns are grouped by screen.
 
+**In a narrower window** the wall keeps its order, since the order says where to go: nothing is cut, and nothing scrolls sideways. In the paper drawing the machines go below each other first, then the desktops of a screen, and the sessions of a desktop last, on a phone. In the grid the screens of a machine go below each other, then the desktops of a screen, and the list goes below the grid where not even one screen fits beside it. What decides is how many sessions have to fit, and never what they say or do: nothing that a session does moves a card.
+
 ### Project state (second stage)
 
 After a Shipwright command ends, the reporter runs the Epic report that Shipwright has (`epic-report.py collect --for team`) for that PRD, at most every ten minutes for each **(call)**, and sends the result with the commit of the specs it was made from. The server shows when and from whom it came. It works out nothing about an Epic itself.
