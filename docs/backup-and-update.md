@@ -1,0 +1,104 @@
+# Backup, restore, update
+
+All that the server knows is in one SQLite database, `/data/watchbill.db`, in the volume of the
+compose file. Run these commands in the folder of the compose file. They work with `compose.yaml` and,
+with `COMPOSE_FILE` in `.env` as [install.md](install.md#on-the-internet-with-https) says, with
+`compose.https.yaml`.
+
+## Back up
+
+Do not copy the file of a running server: the copy can be damaged, and the newest changes can be
+missing. Let SQLite write a whole copy with `VACUUM INTO`, while the server runs:
+
+```
+docker compose exec watchbill node -e "new (require('node:sqlite').DatabaseSync)('/data/watchbill.db').exec(\"VACUUM INTO '/data/backup.db'\")"
+```
+
+Fetch the copy:
+
+```
+docker compose cp watchbill:/data/backup.db ./watchbill-backup.db
+```
+
+Remove it from the server, since SQLite does not write over a file that is there:
+
+```
+docker compose exec watchbill rm /data/backup.db
+```
+
+The copy holds hashes of passwords and keys, e-mail addresses and what your sessions work on. Keep it
+where nobody else can read it:
+
+```
+chmod 600 watchbill-backup.db
+```
+
+Your `.env` is not in it. Keep it too.
+
+## Restore
+
+This puts a backup back, in place of what the server holds now. On a new machine, first do the steps
+in [install.md](install.md#build-and-start).
+
+```
+docker compose stop watchbill
+```
+
+```
+docker compose run --rm -T --no-deps watchbill sh -c 'rm -f /data/watchbill.db-wal /data/watchbill.db-shm && cat > /data/watchbill.db' < watchbill-backup.db
+```
+
+```
+docker compose start watchbill
+```
+
+## Update
+
+Back up first. A new version changes the database when it starts, and an older version refuses a
+database that a newer one has changed. To go back, check out the older version and restore the backup.
+
+Until the first release, fetch the new code and build it. `--pull` also fetches the newest Node.js
+image that it is built on:
+
+```
+git pull
+```
+
+```
+docker compose build --pull
+```
+
+```
+docker compose up -d
+```
+
+After the first release, fetch the new image:
+
+```
+git pull
+```
+
+```
+docker compose pull
+```
+
+```
+docker compose up -d
+```
+
+## Reset the admin's password
+
+Where the admin cannot sign in, this prints a link that sets a new password. It works once, within one
+day. The server has to run.
+
+```
+docker compose exec watchbill node server/cli.ts reset-admin-password
+```
+
+It is for the admin who was made first. For another admin, give the address:
+
+```
+docker compose exec watchbill node server/cli.ts reset-admin-password --email ana@example.com
+```
+
+For anybody else, an admin makes the link on the page People, with **Reset link**.
