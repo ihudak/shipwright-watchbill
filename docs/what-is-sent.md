@@ -198,7 +198,10 @@ one small file that says where the plugin is.
   session waits or stopped, nor a title that Claude made up. Where the summary is empty, they see none.
 - The server's admins see your sessions of the projects that you are in, as a team gets them, also
   where they are not in the project themselves.
-- A session without a project, or in a project without `project.yml`, is shown to you alone.
+- A session without a project, or in a project without `project.yml`, is shown to you alone. But once one of
+  your machines has reported the project's name, a session that another one still reports under the old
+  address stands in the named project, where its members see it as a team gets it, until an admin forgets
+  the project.
 - The server stores the present state only, and keeps no history.
 - The server sends nothing anywhere on its own. It calls Google or Microsoft only where you set up
   signing in with them. A picture in a profile is loaded by the browser from its own address.

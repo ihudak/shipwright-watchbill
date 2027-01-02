@@ -347,14 +347,19 @@ describe('a project without an identity', () => {
     }
   })
 
-  test('also where one machine has a clone of each kind, in whatever order they are reported', () => {
-    for (const projects of [[address(), ref({ key: K, was: X })], [ref({ key: K, was: X }), address()]]) {
-      const { db, ana } = setUp()
-      const answer = applyReport(db, ana, report(1, [s('a', P), s('b', X)], projects), t0)
-      expect(answer.projects).toEqual(projects.map(p => ({ id: p.id, status: 'member' })))
-      expect([projectOf(db, ana, 'a'), projectOf(db, ana, 'b'), known(db, ana)]).toEqual([P, P, []])
-    }
-  })
+  test.each([['member', K, 0], ['pending', OTHER, 0], ['removed', K, 1]])(
+    'also where one machine has a clone of each kind, in whatever order they are reported, for who is %s', (status, key, removed) => {
+      const project = ref({ key, was: X })
+      for (const projects of [[address(), project], [project, address()]]) {
+        const { db, ana, marko, join } = setUp()
+        join(ana, { key: K })
+        join(marko, { key })
+        setFacts(db, marko, { removed })
+        const answer = applyReport(db, marko, report(1, [s('a', P), s('b', X)], projects), t0)
+        expect(answer.projects).toEqual(projects.map(p => ({ id: p.id, status })))
+        expect([projectOf(db, marko, 'a'), projectOf(db, marko, 'b'), known(db, marko)]).toEqual([P, P, []])
+      }
+    })
 
   test('for the person alone who said so', () => {
     const { db, ana, marko, join } = setUp()

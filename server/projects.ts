@@ -15,6 +15,11 @@ const MOST_RENAMED = 300 // of one person
 export const standsAs = (db: Db, person: string, id: string): string => !isPrivate(id) ? id
   : db.prepare('SELECT project FROM renamed_project WHERE person = ? AND id = ?').get(person, id)?.project as string ?? id
 
+// The person's status in a project that they have reported, by the id under which it stands. A private
+// one is theirs alone.
+export const statusIn = (db: Db, person: string, id: string): ProjectStatus =>
+  isPrivate(id) ? 'member' : rowOf(db, id, person)!.status
+
 // The person's status in the project that they report or ask about, which they join if they may. It
 // opens no transaction: the caller has one.
 export function resolveProject(
@@ -24,7 +29,7 @@ export function resolveProject(
   if (isPrivate(ref.id)) {
     // A machine that has not fetched the identity knows nothing better than what is known here.
     const known = standsAs(db, person, ref.id)
-    if (known !== ref.id) return rowOf(db, known, person)!.status
+    if (known !== ref.id) return statusIn(db, person, known)
     db.prepare(`INSERT INTO private_project (person, id, name, servers) VALUES (?, ?, ?, ?)
       ON CONFLICT DO UPDATE SET name = excluded.name, servers = coalesce(excluded.servers, servers)`)
       .run(person, ref.id, ref.name, servers)
@@ -54,7 +59,7 @@ export function resolveProject(
     db.prepare('UPDATE session SET project = ? WHERE person = ? AND project = ?').run(ref.id, person, ref.was)
     rename(db, person, ref.was, ref.id)
   }
-  return rowOf(db, ref.id, person)!.status
+  return statusIn(db, person, ref.id)
 }
 
 // The last word counts: a project can get another identity.

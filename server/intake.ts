@@ -3,7 +3,7 @@ import type { Report, ReportAnswer } from '../contract/report.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { textOrNull, UNSHOWN } from './people.ts'
-import { dropPrivate, resolveProject, standsAs } from './projects.ts'
+import { dropPrivate, resolveProject, standsAs, statusIn } from './projects.ts'
 import { KNOWS_MACHINE, silentSince } from './wall.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
@@ -160,9 +160,11 @@ export function applyReport(db: Db, person: string, report: Report, now: number)
     const gitName = textOrNull(clear.gitName ?? null)
     if (gitName) db.prepare('UPDATE person SET git_name = ? WHERE id = ? AND git_name IS NULL').run(gitName, person)
 
-    const projects = clear.projects.map(ref => ({ id: ref.id, status: resolveProject(db, person, ref, now) }))
-    // Asked once all are known: one of them can say what an address in the same list has become.
-    const standing = new Map(projects.map(({ id }) => [id, standsAs(db, person, id)]))
+    for (const ref of clear.projects) resolveProject(db, person, ref, now)
+    // Asked once all are known: one of them can say what an address in the same list has become. The
+    // answer is about the ids that the reporter knows.
+    const standing = new Map(clear.projects.map(({ id }) => [id, standsAs(db, person, id)]))
+    const projects = clear.projects.map(({ id }) => ({ id, status: statusIn(db, person, standing.get(id)!) }))
     const sessions = clear.sessions.map(s => s.project === undefined ? s
       : { ...s, project: standing.get(s.project) ?? s.project })
     store(db, person, { ...clear, sessions }, (before?.machine_json ?? null) as string | null, now)
