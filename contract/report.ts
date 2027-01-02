@@ -105,10 +105,17 @@ const Place = Type.Object({
   order: Text,
 }, closed)
 
+// What a limit means for the work is in window and model, and what a budget is in the two amounts: name and
+// note are texts for a person, out of which nobody reads anything.
 const Limit = Type.Object({
   name: Name,
+  // What it is of. Without it, nobody concludes anything from the limit.
+  window: Type.Optional(Type.Union([Type.Literal('5h'), Type.Literal('7d'), Type.Literal('month')])),
+  model: Type.Optional(Name), // where it holds for this model alone
   percent: Percent,
-  resetsAt: Type.Optional(Time),
+  resetsAt: Type.Optional(Time), // it may have passed: then the limit has started again
+  spentUsd: Type.Optional(Amount),
+  limitUsd: Type.Optional(Amount),
   note: Type.Optional(Text),
 }, closed)
 
@@ -134,7 +141,7 @@ const Details = Type.Object({
   account: Type.Optional(Name),
   accountId: Type.Optional(AccountId), // a hash of the ids of the account and its organization
   organization: Type.Optional(Name), // of the account
-  plan: Type.Optional(Name),
+  plan: Type.Optional(Name), // a text for a person
   limits: Type.Optional(Type.Array(Limit, { maxItems: 20 })),
   limitsAt: Type.Optional(Time), // when the limits were read
   claudeVersion: Type.Optional(Name),

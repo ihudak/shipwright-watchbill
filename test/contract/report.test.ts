@@ -79,6 +79,23 @@ test('of the account there is a hash, its organization, and when its limits were
   }
 })
 
+test('a limit says what it is of, whose model it is for, and amounts, each of them optional', () => {
+  const given = { ...everything, sessions: [{ ...s, details: {} }] } as typeof everything
+  const allowed = (limit: object) => reportFault({
+    ...given, projects: work.projects, sessions: [{ ...s, details: { limits: [{ name: 'x', percent: 1, ...limit }] } }],
+  })
+  for (const more of [{}, { window: '5h' }, { window: '7d', model: 'Opus' }, { window: 'month', spentUsd: 42.42, limitUsd: 500 }, { spentUsd: 1 }])
+    expect(allowed(more), JSON.stringify(more)).toBeUndefined()
+  const field = (name: string) => `sessions[0].details.limits[0].${name}`
+  for (const window of ['', '5 h', '1h', 5])
+    expect(allowed({ window })).toEqual({ field: field('window'), error: `${field('window')} has to be 5h, 7d or month` })
+  // The examples show each of them.
+  const all = everything.sessions.flatMap(one => one.details?.limits ?? [])
+  expect(new Set(all.map(l => l.window))).toEqual(new Set(['5h', '7d', 'month', undefined]))
+  expect(all.filter(l => l.model)).toHaveLength(1)
+  expect(all.find(l => l.window === 'month')).toMatchObject({ spentUsd: expect.any(Number), limitUsd: expect.any(Number) })
+})
+
 test('a report of scope everything may carry all of them', () => {
   const report = {
     ...work,
@@ -220,6 +237,8 @@ const refused: Record<string, [string, unknown][]> = {
     ['gitName', 'x'.repeat(301)],
     ['sessions.0.details.organization', ''],
     ['sessions.0.details.organization', 'x'.repeat(301)],
+    ['sessions.0.details.limits.0.model', ''],
+    ['sessions.0.details.limits.0.model', 'x'.repeat(301)],
   ],
   'an account that is no hash of 16 hex digits in small letters': [
     '', 'ana@example.com', '0f3a77c11d2e4a5', '0f3a77c11d2e4a5b8', '0F3A77C11D2E4A5B', '0f3a77c1-1d2e-4a', 'x'.repeat(16),
@@ -243,6 +262,7 @@ const refused: Record<string, [string, unknown][]> = {
     'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
     'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
     'sessions.0.details.costUsd', 'sessions.0.details.runningMs',
+    'sessions.0.details.limits.0.spentUsd', 'sessions.0.details.limits.0.limitUsd',
   ].map((path): [string, unknown] => [path, -1]),
   'a number that is not a whole number in its range': [
     ['reporter.seq', 1.5],
@@ -284,7 +304,10 @@ const wholeNumbers = [
   'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
   'sessions.0.details.runningMs',
 ]
-const otherNumbers = ['machine.container.cpus', 'sessions.0.details.costUsd']
+const otherNumbers = [
+  'machine.container.cpus', 'sessions.0.details.costUsd',
+  'sessions.0.details.limits.0.spentUsd', 'sessions.0.details.limits.0.limitUsd',
+]
 
 test('a number that is too large to be exact, or to be true, is refused', () => {
   for (const [paths, most] of [[wholeNumbers, Number.MAX_SAFE_INTEGER], [otherNumbers, 1e12]] as const)

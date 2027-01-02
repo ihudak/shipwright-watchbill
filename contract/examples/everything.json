@@ -109,13 +109,33 @@
         "limits": [
           {
             "name": "5 h",
+            "window": "5h",
             "percent": 42,
             "resetsAt": "2026-12-31T12:00:00Z"
           },
           {
             "name": "7 d",
+            "window": "7d",
             "percent": 63,
             "note": "resets in 3 days"
+          },
+          {
+            "name": "7 d Opus",
+            "window": "7d",
+            "model": "Opus",
+            "percent": 12.5,
+            "resetsAt": "2027-01-03T12:00:00Z"
+          },
+          {
+            "name": "extra usage",
+            "window": "month",
+            "percent": 8.5,
+            "spentUsd": 42.5,
+            "limitUsd": 500
+          },
+          {
+            "name": "another one",
+            "percent": 3
           }
         ],
         "limitsAt": "2026-12-31T09:58:00Z",
@@ -185,7 +205,7 @@
       "details": {
         "folder": "/home/ana/dev/notes",
         "title": "Sort the notes of the week",
-        "limits": [{ "name": "5 h", "percent": 100, "resetsAt": "2026-12-31T20:00:00Z" }]
+        "limits": [{ "name": "5 h", "window": "5h", "percent": 100, "resetsAt": "2026-12-31T20:00:00Z" }]
       }
     }
   ],

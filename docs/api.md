@@ -111,13 +111,14 @@ least once a minute: after two minutes without one, the server shows the session
 - `sessions[].reason`: why the session waits for its person or has stopped, such as
   `Wants permission to run a command`. Only its person sees it. Send it in no other field.
 
-  For a usage limit send `Usage limit` alone, and the limit in `details.limits` with 100 percent and
-  `resetsAt`. The pages make `Usage limit until 21:00` of it, in the time zone of the person who looks,
-  which a reporter in a container does not know.
+  For a usage limit send `Usage limit` alone, and the limit in `details.limits` with 100 percent, its
+  `window` and `resetsAt`. The pages make `Usage limit until 21:00` of it, in the time zone of the person
+  who looks, which a reporter in a container does not know. See [Usage limits](#usage-limits).
 - `sessions[].details.accountId`: which Claude account the session uses: 16 hex digits in small letters,
   a hash of the ids of the account and its organization. It is the same for all sessions of one account,
   on every machine. Never make it of an e-mail address, which could be guessed.
   `details.organization` is the name of that organization.
+- `sessions[].details.plan`: the plan in words, such as `Max`: a text for a person.
 - `sessions[].details.limitsAt`: when `details.limits` were read, which can be longer ago than the report.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
 - `reporter.bye`: `true` in the last report of a reporter that ends. Its sessions are then taken off
@@ -154,6 +155,32 @@ Every percentage is a number from 0 to 100, and not from 0 to 1: `machine.load.c
 Text is cut before it is stored: to 200 characters, and addresses and servers to 300. Line breaks and
 tabs become spaces, and other control characters are removed, as are the marks that turn the
 direction of text (U+202A to U+202E, U+2066 to U+2069).
+
+### Usage limits
+
+`sessions[].details.limits` has an entry for each limit of the session's account:
+
+- `name` and `note`: texts for a person. The pages show them, and read nothing out of them.
+- `window`: what the limit is of: `5h` for five hours, `7d` for seven days, `month` for a month. Without it
+  the pages show the name and the percentage, and conclude nothing.
+- `model`: the name of the model, such as `Opus`, where the limit is that of one model alone.
+- `percent`: how much of it is used. Of a budget too.
+- `spentUsd` and `limitUsd`: of a budget, what is spent and how much it is, in US dollars.
+- `resetsAt`: when it starts again. Leave it out where you do not know it. Where it has passed and you know
+  nothing newer, go on sending the limit as it was: the pages then say since when it is free again.
+
+What the pages conclude:
+
+- All work on an account stops where a limit with the `window` `5h` or `7d` and without a `model` is full.
+  For an account that has neither of these, it stops where one with the `window` `month` is full, without a
+  `model`. Any other limit can be full, and the work goes on. So where you know the money that a plan has
+  beside its five hours and seven days, but not these, send it without `window`, or the account looks used up.
+- A seat with a budget is known by that: it has a `month`, and neither `5h` nor `7d`. The `plan` says nothing
+  to the pages.
+- Sessions that tell the same end of their seven days (`7d` without a `model`, up to a minute apart) belong
+  to one account, also where only some of them have an `accountId`.
+- An `account` without `accountId`, `plan` and `limits` is another way of paying, such as an API key or a cloud
+  provider, and its name is what it is called by.
 
 ### The answer
 
