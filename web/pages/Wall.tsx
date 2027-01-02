@@ -1,6 +1,6 @@
 // The wall in the view that its person chose, and the panel of one session over it.
 import { type ComponentType, useEffect, useState } from 'react'
-import type { View } from '../../server/people.ts'
+import type { List, View } from '../../server/people.ts'
 import { useWall } from '../api.ts'
 import { serverTime } from '../model/time.ts'
 import { Link } from '../router.tsx'
@@ -10,14 +10,18 @@ import { GridAndList } from '../views/GridAndList.tsx'
 import { NeedsMe } from '../views/NeedsMe.tsx'
 import { Paper } from '../views/Paper.tsx'
 import { SessionPanel } from '../views/SessionPanel.tsx'
-import { keyOf, type ViewProps } from '../views/SessionTile.tsx'
+import { hasFoot, keyOf, type ViewProps } from '../views/SessionTile.tsx'
+import { Subscriptions } from '../views/Subscriptions.tsx'
 import { Team } from '../views/Team.tsx'
 
 const VIEWS: Record<View, ComponentType<ViewProps>> = {
   grid: GridAndList, paper: Paper, 'needs-me': NeedsMe, project: ByProject, team: Team,
 }
 
-export function WallPage({ view }: { view: View }) {
+// The views of the wall itself, which is one's own.
+const OWN: View[] = ['grid', 'paper', 'needs-me']
+
+export function WallPage({ view, ...lists }: { view: View; list: List; choose: (list: List) => void }) {
   const { wall, ahead, offline, reload } = useWall()
   const now = useNow(ahead)
   const [opened, setOpened] = useState<string>()
@@ -28,12 +32,16 @@ export function WallPage({ view }: { view: View }) {
   // Its session has left the wall: the panel must not open by itself when it comes back.
   if (opened !== undefined && !session) setOpened(undefined)
   const own = wall.sessions.some(s => s.mine)
+  const props: ViewProps = { wall, now, open: s => setOpened(keyOf(s)), ...lists }
   return (
     <>
       {!own && <Connect again={wall.machines.length > 0} />}
       {(own || wall.machines.length > 0 || view === 'team') && (
-        <div className={offline ? 'past' : undefined}>
-          <Chosen wall={wall} now={now} open={s => setOpened(keyOf(s))} />
+        // Each card has room for a foot as soon as one of them has something to say there.
+        <div className={[offline && 'past', wall.sessions.some(hasFoot) && 'footed'].filter(Boolean).join(' ')}>
+          {OWN.includes(view)
+            ? <Subscriptions wall={wall} now={now}>{dims => <Chosen {...props} dims={dims} />}</Subscriptions>
+            : <Chosen {...props} />}
         </div>
       )}
       {session && (

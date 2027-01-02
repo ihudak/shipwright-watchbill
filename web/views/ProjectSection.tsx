@@ -1,4 +1,4 @@
-// A project with its sessions: in the head, beside what the view says there, the repositories in which
+// A project with its sessions: in the head, between what the view says there, the repositories in which
 // they work. A pressed one dims the cards of the others, and moves none. Nothing of it is stored.
 import { type ReactNode, useState } from 'react'
 import type { WallSession } from '../../server/wall.ts'
@@ -10,11 +10,12 @@ type Props = {
   name: string
   sessions: WallSession[]
   head: ReactNode
+  tail?: ReactNode // behind the repositories
   notes?: ReactNode // between the head and the cards
   card: (s: WallSession, dim: boolean) => ReactNode
 }
 
-export function ProjectSection({ name, sessions, head, notes, card }: Props) {
+export function ProjectSection({ name, sessions, head, tail, notes, card }: Props) {
   const [picked, setPicked] = useState<string>()
   const counts = new Map<string, number>()
   for (const repo of sessions.map(repoOf))
@@ -38,6 +39,7 @@ export function ProjectSection({ name, sessions, head, notes, card }: Props) {
             ))}
           </span>
         )}
+        {tail}
       </div>
       {notes}
       <div className="grid">{sessions.map(s => card(s, picked !== undefined && repoOf(s) !== picked))}</div>

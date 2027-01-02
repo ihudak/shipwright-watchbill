@@ -1,0 +1,75 @@
+// What stands beside the wall: where to go next, or whose context is the fullest. Its person chooses.
+import { type FocusEvent, useEffect, useRef, useState } from 'react'
+import type { List } from '../../server/people.ts'
+import type { WallSession } from '../../server/wall.ts'
+import { byContext } from '../model/context.ts'
+import { goHereNext } from '../model/next.ts'
+import { ContextTile, keyOf, NextTile, type ViewProps } from './SessionTile.tsx'
+import { many } from './words.ts'
+
+const LISTS: [List, string][] = [['next', 'Go here next'], ['context', 'Context']]
+
+// wide: as the larger part of a view.
+export function SideList({ wide = false, ...p }: ViewProps & { wide?: boolean }) {
+  // A team's server is not told how full the context is: there is one list, and no choice.
+  const told = p.wall.sessions.some(s => s.mine && s.details)
+  const list = told ? p.list : 'next'
+  return (
+    <div className={wide ? 'side wide' : 'side'}>
+      {told && (
+        <div className="seg" role="group" aria-label="List">
+          {LISTS.map(([name, words]) => (
+            <button key={name} type="button" aria-pressed={name === list} onClick={() => p.choose(name)}>{words}</button>
+          ))}
+        </div>
+      )}
+      <section aria-label={LISTS.find(([name]) => name === list)![1]}>
+        <h2 className={told || wide ? 'unseen' : undefined}>{LISTS.find(([name]) => name === list)![1]}</h2>
+        {list === 'next' ? <GoHereNext {...p} wide={wide} /> : <FullestContext {...p} />}
+      </section>
+    </div>
+  )
+}
+
+function GoHereNext({ wide, ...p }: ViewProps & { wide: boolean }) {
+  const next = goHereNext(p.wall.sessions)
+  return (
+    <>
+      <div className="q">{next.map(s => <NextTile key={keyOf(s)} s={s} wide={wide} {...p} />)}</div>
+      {!next.length && <p className="note">No session waits for you.</p>}
+    </>
+  )
+}
+
+function FullestContext(p: ViewProps) {
+  const { ranked, silent } = byContext(p.wall.sessions)
+  const { order, ...watch } = useStill(ranked)
+  return (
+    <>
+      <div className="q" {...watch}>{order.map(s => <ContextTile key={keyOf(s)} s={s} {...p} />)}</div>
+      {silent > 0 && (
+        <p className="note">
+          {many(silent, 'session')} {silent === 1 ? 'tells no context: it needs' : 'tell no context: they need'} Shipwright's status line
+        </p>
+      )}
+    </>
+  )
+}
+
+// The order of a list that follows numbers. While the pointer or the focus is in it, it stays, so that
+// nothing moves away from under a hand: what goes leaves, and what comes stands last.
+function useStill(ranked: WallSession[]) {
+  const [pointer, setPointer] = useState(false)
+  const [focus, setFocus] = useState(false)
+  const last = useRef<string[]>([])
+  const byKey = new Map(ranked.map(s => [keyOf(s), s]))
+  const kept = pointer || focus ? last.current.flatMap(key => byKey.get(key) ?? []) : []
+  const order = [...kept, ...ranked.filter(s => !kept.includes(s))]
+  useEffect(() => { last.current = order.map(keyOf) })
+  return {
+    order,
+    onPointerEnter: () => setPointer(true), onPointerLeave: () => setPointer(false),
+    onFocus: () => setFocus(true),
+    onBlur: (e: FocusEvent) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false) },
+  }
+}

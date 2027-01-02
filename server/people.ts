@@ -8,6 +8,9 @@ import { hashPassword, hashToken, newToken } from './secrets.ts'
 
 export const VIEWS = ['grid', 'paper', 'needs-me', 'project', 'team'] as const
 export type View = typeof VIEWS[number]
+// The list beside the wall: where to go next, or whose context is the fullest.
+export const LISTS = ['next', 'context'] as const
+export type List = typeof LISTS[number]
 
 export type Person = {
   id: string
@@ -17,6 +20,7 @@ export type Person = {
   gitName: string | null
   admin: boolean
   view: View
+  list: List
 }
 
 export const PASSWORD = { minLength: 12, maxLength: 200 }
@@ -45,10 +49,10 @@ export function nameFrom(input: string | null): string {
 }
 
 export function personById(db: Db, id: string): Person | null {
-  const row = db.prepare('SELECT id, email, name, picture, git_name, admin, view FROM person WHERE id = ?').get(id)
+  const row = db.prepare('SELECT id, email, name, picture, git_name, admin, view, list FROM person WHERE id = ?').get(id)
   if (!row) return null
-  const { git_name, admin, view, ...rest } = row
-  return { ...rest, gitName: git_name, admin: admin === 1, view: view ?? 'grid' } as Person
+  const { git_name, admin, view, list, ...rest } = row
+  return { ...rest, gitName: git_name, admin: admin === 1, view: view ?? 'grid', list: list ?? 'next' } as Person
 }
 
 // The id and the stored password of whoever has this address. password is null for one who has none.
@@ -66,11 +70,11 @@ export function insertPerson(
   return id
 }
 
-export type Changes = { name?: string | null; picture?: string | null; gitName?: string | null; view?: View }
+export type Changes = { name?: string | null; picture?: string | null; gitName?: string | null; view?: View; list?: List }
 
 // Changes what is given and leaves the rest.
 export function updatePerson(db: Db, id: string, changes: Changes): void {
-  const column = { name: 'name', picture: 'picture', gitName: 'git_name', view: 'view' } as const
+  const column = { name: 'name', picture: 'picture', gitName: 'git_name', view: 'view', list: 'list' } as const
   for (const key of Object.keys(column) as (keyof Changes)[]) {
     const value = changes[key]
     if (value !== undefined) db.prepare(`UPDATE person SET ${column[key]} = ? WHERE id = ?`).run(value, id)

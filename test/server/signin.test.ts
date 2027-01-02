@@ -56,7 +56,7 @@ describe('setup', () => {
     const { app, cookie } = await setUp()
     expect((await me(app, cookie)).json()).toEqual({
       id: expect.any(String), email: 'ana@example.com', name: 'Ana', picture: null, gitName: null,
-      admin: true, view: 'grid', team: false, ways: ['password'],
+      admin: true, view: 'grid', list: 'next', team: false, ways: ['password'],
     })
   })
 
@@ -252,6 +252,7 @@ describe('me', () => {
     expect((await put({ gitName: ' ', picture: null })).json())
       .toMatchObject({ name: 'Ana B', gitName: null, picture: null, view: 'needs-me' })
     for (const view of ['grid', 'paper', 'project', 'team']) expect((await put({ view })).statusCode).toBe(200)
+    for (const list of ['context', 'next']) expect((await put({ list })).json()).toMatchObject({ view: 'team', list })
   })
 
   test('a name cannot be taken away', async () => {
@@ -304,6 +305,7 @@ describe('me', () => {
       [{ name: 7 }, 'name'],
       [{ gitName: 'x'.repeat(201) }, 'gitName'],
       [{ view: 'other' }, 'view'],
+      [{ list: 'other' }, 'list'],
       [{ admin: false }, 'admin'],
     ] as const) {
       const res = await put({ view: 'paper', ...payload })

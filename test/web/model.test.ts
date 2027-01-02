@@ -6,14 +6,14 @@ import { goHereNext } from '../../web/model/next.ts'
 import { breaksOf, inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
 import { freeOf, size } from '../../web/model/size.ts'
-import { ago, agoInWords, clockAhead, lasting, serverTime, until, when } from '../../web/model/time.ts'
+import { ago, agoInWords, again, clockAhead, lasting, serverTime, until, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
 const now = iso(0)
 
 const machine = (id: string): WallMachine => ({
-  id, name: id, os: 'linux', cores: 8, memoryBytes: 16e9,
+  id, name: id, os: 'linux', arch: 'x86_64', cores: 8, memoryBytes: 16e9,
   verdict: { level: 'ok', text: 'Fine' }, signal: 'live', lastSeen: now,
 })
 const m = machine('workstation')
@@ -147,6 +147,21 @@ describe('until when', () => {
   ])('in %s, %s is %s', (zone, at, said) => {
     vi.stubEnv('TZ', zone)
     expect(until(at, now)).toBe(said)
+  })
+})
+
+describe('when something starts again', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  test.each<[string, string, string]>([
+    ['UTC', '2026-12-31T14:20:00Z', '14:20'],
+    ['Europe/Berlin', '2026-12-31T23:30:00Z', 'Fri 00:30'], // tomorrow there
+    ['UTC', '2027-01-06T09:00:00Z', 'Wed 09:00'],
+    ['UTC', '2027-01-07T12:00:00Z', '7 Jan'], // a week ahead, the day of the week would be today's
+    ['UTC', '2027-02-01T00:00:00Z', '1 Feb'],
+    ['UTC', '2026-12-30T22:00:00Z', 'Wed 22:00'], // and where it has passed
+  ])('in %s, %s is %s', (zone, at, said) => {
+    vi.stubEnv('TZ', zone)
+    expect(again(at, now)).toBe(said)
   })
 })
 

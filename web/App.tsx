@@ -1,6 +1,6 @@
 // The frame around the pages, and which page stands in it.
 import { useEffect } from 'react'
-import type { View } from '../server/people.ts'
+import type { List, View } from '../server/people.ts'
 import type { ShownState } from '../server/wall.ts'
 import { askStart, call, type Me, useAnswer, useLive, useMe } from './api.ts'
 import { Invitation } from './pages/Invitation.tsx'
@@ -92,7 +92,13 @@ function Framed({ path }: { path: string }) {
 }
 
 function Page({ path, me, set }: { path: string; me: Me; set: (me: Me) => void }) {
-  if (path === '/') return <WallPage view={me.view} />
+  if (path === '/') {
+    const choose = (list: List) => {
+      set({ ...me, list })
+      call('PUT', '/me', { list }).catch(() => {}) // as with the view
+    }
+    return <WallPage view={me.view} list={me.list} choose={choose} />
+  }
   if (path === '/people' && me.admin) return <People me={me} set={set} />
   if (path === '/keys') return <Keys />
   if (path === '/projects') return <Projects me={me} />

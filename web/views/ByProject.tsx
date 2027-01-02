@@ -14,11 +14,15 @@ export function ByProject(p: ViewProps) {
       head={(
         <>
           <span className="slot">{many(sessions.length, 'session')}</span>
+          {servers && <span className="chip">reports to: {listed(servers.map(hostOf))}</span>}
+        </>
+      )}
+      tail={(
+        <span className="counts">
           <Count sessions={sessions} state="needs-you" words={n => many(n, 'needs you', 'need you')} />
           <Count sessions={sessions} state="stopped" words={n => `${n} stopped`} />
           <Count sessions={sessions} state="done" words={n => `${n} done`} />
-          {servers && <span className="chip">reports to: {listed(servers.map(hostOf))}</span>}
-        </>
+        </span>
       )}
       card={(s, dim) => <PlacedTile key={keyOf(s)} s={s} dim={dim} {...p} />} />
   ))

@@ -39,8 +39,10 @@ test('a database from before the repository keeps its data whole, and gets room 
   old.close()
 
   const db = openDb(file)
-  expect(pragma(db, 'user_version')).toBe(2)
-  expect(everyRow(db)).toEqual({ ...before, session: [expect.objectContaining({ ...before.session![0], repo: null })] })
+  expect(pragma(db, 'user_version')).toBe(UPGRADES.length)
+  expect(everyRow(db)).toEqual({
+    ...before, person: [{ ...before.person![0], list: null }], session: [{ ...before.session![0], repo: null }],
+  })
   expect(db.prepare('PRAGMA integrity_check').get()).toEqual(expect.objectContaining({ integrity_check: 'ok' }))
   db.close()
 })

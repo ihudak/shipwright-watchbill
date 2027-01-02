@@ -57,3 +57,14 @@ export function until(at: string, now: string): string {
   return then.toLocaleString('en-GB', then.toDateString() === today.toDateString()
     ? clock : { ...clock, day: 'numeric', month: 'short' })
 }
+
+export const dayOf = (at: string): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short' })
+
+// When something starts again, or did: "14:20" today, "Thu 09:00" within a week, else "1 Feb".
+export function again(at: string, now: string): string {
+  const [then, today] = [new Date(at), new Date(now)]
+  const time = then.toLocaleString('en-GB', clock)
+  if (then.toDateString() === today.toDateString()) return time
+  if (Math.abs(byTime(at, now)) >= 7 * DAY) return dayOf(at)
+  return `${then.toLocaleString('en-GB', { weekday: 'short' })} ${time}`
+}

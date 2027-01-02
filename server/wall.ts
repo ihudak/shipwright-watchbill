@@ -13,12 +13,16 @@ import { shortenSignIns } from './signin.ts'
 // The pages import these types, and nothing else of this file.
 export type ShownState = State | 'no-signal'
 
+// With the limits of its own, where it has some.
+type Container = { name: string; version?: string; mode?: string; cpus?: number; memoryBytes?: number }
+
 type Sizes = { cores: number; memoryBytes: number; diskBytes?: number }
 
 export type WallMachine = {
   id: string
   name: string
   os: string
+  arch: string
   cores: number
   memoryBytes: number
   load?: Load
@@ -34,7 +38,8 @@ export type WallSession = {
   person: { id: string; name: string; picture?: string }
   mine: boolean
   state: ShownState
-  reason?: string // only when mine, as are machine, container, place and details
+  kind?: 'interactive' | 'background' // only when mine, as are reason, machine, container, place and details
+  reason?: string
   since: string
   startedAt: string
   lastSeen: string
@@ -44,7 +49,7 @@ export type WallSession = {
   epic?: Epic
   command?: Command
   machine?: string // the id of one in the wall's machines
-  container?: { name: string; cpus?: number; memoryBytes?: number } // with the limits of its own
+  container?: Container
   place?: Place
   details?: Details
   canDismiss: boolean
@@ -104,17 +109,16 @@ type SessionRow = {
   last_seen: number; bye: number | null
 }
 type ReporterRow = { machine: string; machine_json: string; last_seen: number; bye: number | null }
-type Body = { summary: string; epic?: Epic; command?: Command; place?: Place; details?: Details }
+type Body = {
+  kind: 'interactive' | 'background'; summary: string
+  epic?: Epic; command?: Command; place?: Place; details?: Details
+}
 type MachineBody = Sizes & {
-  name: string; os: string; load?: Load; loadAt?: number
-  container?: { name: string; cpus?: number; memoryBytes?: number }
+  name: string; os: string; arch: string; load?: Load; loadAt?: number; container?: Container
 }
 
 const sizesOf = ({ cores, memoryBytes, diskBytes }: Sizes): Sizes =>
   ({ cores, memoryBytes, ...(diskBytes !== undefined && { diskBytes }) })
-
-const limitsOf = ({ name, cpus, memoryBytes }: NonNullable<MachineBody['container']>) =>
-  ({ name, ...(cpus !== undefined && { cpus }), ...(memoryBytes !== undefined && { memoryBytes }) })
 
 // The same for a person and a name in any case, and says nothing of either.
 const machineId = (person: string, name: string) =>
@@ -146,7 +150,7 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
   }
   const signal = live.length ? 'live' : all.some(r => r.bye === null) ? 'silent' : 'no-sessions'
   return {
-    id, name: values.name, os: values.os, cores: values.cores, memoryBytes: values.memoryBytes,
+    id, name: values.name, os: values.os, arch: values.arch, cores: values.cores, memoryBytes: values.memoryBytes,
     ...(load && { load, loadAt: iso(from!.body.loadAt!), loadOf: sizesOf(from!.body) }),
     // A machine that is not live promises nothing, and the load of a reporter that is gone says nothing
     // of a live one. The memory is that of the reporter whose load it is.
@@ -187,6 +191,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
       id: row.id,
       person: { id: row.person, name: row.name, ...(row.picture !== null && { picture: row.picture }) },
       mine,
+      ...(mine && { kind: body.kind }),
       state,
       ...(mine && state !== 'no-signal' && row.reason !== null && { reason: row.reason }),
       since: iso(state === 'no-signal' ? row.last_seen : row.since),
@@ -203,7 +208,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
         },
       }),
       ...(cardId && { machine: cardId }),
-      ...(machine?.container && { container: limitsOf(machine.container) }),
+      ...(machine?.container && { container: machine.container }),
       ...(mine && body.place && { place: body.place }),
       ...(mine && body.details && { details: body.details }),
       canDismiss: mine && (silent || crashed),

@@ -1,29 +1,18 @@
-// The default view: the machines as rows and their desktops as columns, and beside it where to go next.
+// The default view: the machines as rows and their desktops as columns, and a list beside it.
 import { Fragment, type ReactNode } from 'react'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
-import { goHereNext } from '../model/next.ts'
 import { layOut, withoutMachine } from '../model/place.ts'
 import { Desktops, roomFor, roomForAll } from './Desktops.tsx'
 import { Loads, NO_MACHINE, UnknownHost, Verdict } from './MachineLoad.tsx'
-import { GridTile, keyOf, NextTile, type ViewProps } from './SessionTile.tsx'
+import { GridTile, keyOf, type ViewProps } from './SessionTile.tsx'
+import { SideList } from './SideList.tsx'
 
 export function GridAndList(p: ViewProps) {
   return (
     <div className="combo">
       <Grid {...p} />
-      <GoHereNext {...p} />
+      <SideList {...p} />
     </div>
-  )
-}
-
-export function GoHereNext({ wide = false, ...p }: ViewProps & { wide?: boolean }) {
-  const next = goHereNext(p.wall.sessions)
-  return (
-    <section className={wide ? 'side wide' : 'side'} aria-label="Go here next">
-      <h2 className={wide ? 'unseen' : undefined}>Go here next</h2>
-      <div className="q">{next.map(s => <NextTile key={keyOf(s)} s={s} wide={wide} {...p} />)}</div>
-      {!next.length && <p className="note">No session waits for you.</p>}
-    </section>
   )
 }
 

@@ -15,9 +15,9 @@ export function Team(p: ViewProps) {
     <>
       <p className="note">
         What everybody in the team sees: who, which Epic, which command, which repository, the summary, and the state. Why
-        a session waits or stopped, titles that Claude made up, limits, costs, accounts, machine load, and your other
-        projects are shown to you alone, and others never see the path of your folder. Your own cards show where you work
-        now.
+        a session waits or stopped, titles that Claude made up, limits, costs, accounts, how full the context is, machine
+        load, and your other projects are shown to you alone, and others never see the path of your folder. Your own cards
+        show where you work now.
       </p>
       {!projects.length && <p>No session of a project runs now.</p>}
       {projects.map(({ id, name, sessions }) => (

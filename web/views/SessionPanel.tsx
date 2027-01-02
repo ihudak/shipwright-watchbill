@@ -4,6 +4,8 @@ import { level } from '../../contract/load.ts'
 import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
+import { labelOf } from '../model/accounts.ts'
+import { contextStep, short } from '../model/context.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
 import { size } from '../model/size.ts'
@@ -73,12 +75,12 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
   return (
     <>
       <Section name="Where" rows={[
-        ['Machine', machine && `${machine.name}, ${machine.os}`],
+        ['Machine', machine && joined(machine.name, machine.os, machine.arch)],
         ['Place', place && joined(`screen ${place.screen}`, `desktop ${place.desktop}`,
           part !== undefined && `part ${part}`)],
         // With the limits of its own, where it has some.
-        ['Container', s.container && joined(s.container.name, s.container.cpus && many(s.container.cpus, 'core'),
-          s.container.memoryBytes && size(s.container.memoryBytes))],
+        ['Container', s.container && joined(s.container.name, s.container.version, s.container.mode,
+          s.container.cpus && many(s.container.cpus, 'core'), s.container.memoryBytes && size(s.container.memoryBytes))],
         ['Folder', d.folder],
         ['Added folders', d.addedFolders?.length && d.addedFolders.map((folder, i) => <div key={i}>{folder}</div>)],
       ]} />
@@ -98,7 +100,7 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Not committed', lines(d.uncommittedAdded, d.uncommittedRemoved)],
       ]} />
       <Section name="Claude" rows={[
-        ['Account', joined(d.account, d.plan)],
+        ['Account', joined(d.account, d.organization, d.plan)],
         ['Model', joined(d.model, d.effort && `effort ${d.effort}`,
           d.thinking !== undefined && `thinking ${d.thinking ? 'on' : 'off'}`)],
         ['Agent', d.agent],
@@ -109,19 +111,21 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Tokens', joined(...([['in', d.tokensIn], ['out', d.tokensOut], ['window', d.contextWindow]] as const)
           .map(([name, n]) => n !== undefined && `${name} ${short(n)}`))],
       ]} />
-      {(d.contextPercent !== undefined || limits.length > 0) && (
+      {(d.contextPercent !== undefined || limits.length > 0 || d.limitsAt) && (
         <section>
           <h3>Context and limits</h3>
-          {d.contextPercent !== undefined && <Fullness name="Context" percent={d.contextPercent} />}
+          {d.contextPercent !== undefined && <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`} />}
           {limits.map((limit, i) => (
-            <Fullness key={i} name={limit.name} percent={limit.percent} more={moreOf(limit, now)} />
+            <Fullness key={i} name={labelOf(limit.name)} percent={limit.percent} more={moreOf(limit, now)} />
           ))}
+          {d.limitsAt && <span className="slot">Limits as of {when(d.limitsAt, now)}</span>}
         </section>
       )}
       <Section name="Session" rows={[
         ['Name', d.name],
         ["Claude's title", d.title],
         ['ID', s.mine && s.id],
+        ['Runs', s.kind === 'background' && 'in the background'],
         ['Started', when(s.startedAt, now)],
         ['Last heard of', when(s.lastSeen, now)],
       ]} />
@@ -146,13 +150,11 @@ const joined = (...parts: (string | 0 | false | undefined)[]): string => parts.f
 const lines = (added?: number, removed?: number): string =>
   [added !== undefined && `+${added}`, removed !== undefined && `-${removed}`].filter(Boolean).join(' ')
 
-const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
-const short = (n: number): string => compact.format(n).replace('K', 'k') // 610k, 1M
-
-// Red and yellow begin where they do for a machine's memory.
-const Fullness = ({ name, percent, more }: { name: string; percent: number; more?: string }) => (
+// Red and yellow begin where they do for a machine's memory, but for the context, which has steps of its own.
+type FullnessProps = { name: string; percent: number; color?: string; more?: string }
+const Fullness = ({ name, percent, color = level('memory', percent), more }: FullnessProps) => (
   <div className="fullness">
-    <Bar name={name} percent={percent} color={level('memory', percent)} />
+    <Bar name={name} percent={percent} color={color} />
     {more && <span className="slot">{more}</span>}
   </div>
 )

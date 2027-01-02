@@ -16,7 +16,7 @@ const marko = { id: 'marko', name: 'Marko' } // the viewer
 const ana = { id: 'ana', name: 'Ana' }
 
 const machine = (name: string, more: Partial<WallMachine> = {}): WallMachine => ({
-  id: `m-${name}`, name, os: 'Linux', cores: 24, memoryBytes: 64 * 2 ** 30,
+  id: `m-${name}`, name, os: 'Linux', arch: 'x86_64', cores: 24, memoryBytes: 64 * 2 ** 30,
   load: { cpu: 58, memory: 71, disk: 62, seenFrom: 'host' }, loadAt: NOW, loadOf: { cores: 24, memoryBytes: 64 * 2 ** 30 },
   verdict: { level: 'good', text: 'Room for 2 more' }, signal: 'live', lastSeen: NOW, ...more,
 })
@@ -92,7 +92,7 @@ beforeEach(() => {
     wall: wall(), status: 200, down: false, asked: [],
     me: {
       id: 'marko', email: 'marko@example.com', name: 'Marko', picture: null, gitName: null, admin: false,
-      view: 'grid', team: true, ways: ['password'],
+      view: 'grid', list: 'next', team: true, ways: ['password'],
     },
   })
   Stream.all = []
@@ -373,9 +373,9 @@ describe('what a session is about', () => {
   test('team: what the others see too, and nothing in place of an empty summary', async () => {
     nameless()
     await show('team')
-    expect(textOf(tile(/ORCH-5/))).toMatch(/^A Ana ▸ Working 5m ORCH-5 · fix$/)
-    expect(textOf(tile(/ORCH-1/))).toMatch(/· fix ~\/a$/) // one's own folder, and no text of one's own alone
-    expect(textOf(tile(/ORCH-4/))).toMatch(/· fix$/)
+    expect(textOf(tile(/ORCH-5/))).toMatch(/^A Ana ▸ Working 5m ORCH-5 fix$/)
+    expect(textOf(tile(/ORCH-1/))).toMatch(/ORCH-1 ~\/a fix$/) // one's own folder, and no text of one's own alone
+    expect(textOf(tile(/ORCH-4/))).toMatch(/ORCH-4 fix$/)
     expect(screen.getByRole('main').outerHTML).not.toMatch(/Made up|Usage limit|Another title/)
     expect(textOf(screen.getByRole('main'))).toContain('which command, which repository, the summary, and the state')
   })
@@ -404,11 +404,11 @@ describe('paper drawing', () => {
     const desktop = within(card).getByRole('group', { name: 'Screen 1, desktop 1' })
     expect(tiles(desktop)).toEqual(['w-one', 'w-two'])
     expect(textOf(tile(/w-one/, desktop))).toContain('Needs you 12m S1D1P2 LAMP-4-05 design Asks')
-    expect(textOf(tile(/w-one/, desktop))).toContain('Lantern · Personal · ctx 61%')
+    expect(textOf(tile(/w-one/, desktop))).toMatch(/Lantern · Personal 61%$/)
     // Each line can be cut, so all of it stands in the title too.
     expect(tile(/w-one/, desktop).title.split('\n')).toEqual([
       'Needs you, 12 min, S1D1P2', 'LAMP-4-05 · design', 'Asks which of two interfaces to keep', 'summary of w-one',
-      'Lantern · Personal · ctx 61%',
+      'Lantern · Personal', 'context 61%',
     ])
     expect(tiles(within(region('macbook')).getByRole('group', { name: 'Not placed' }))).toEqual(['b-loose'])
     expect(within(region('mini')).queryAllByRole('group')).toEqual([])
@@ -531,21 +531,23 @@ describe('the panel', () => {
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
     contextPercent: 61, contextWindow: 1_000_000, tokensIn: 610_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
-    accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(1),
+    accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(14),
     plan: 'Enterprise', limits: [
-      { name: '5 h', percent: 42, resetsAt: before(-116.5) }, { name: '7 d', percent: 93, note: 'shared by all' },
+      { name: '5h', percent: 42, resetsAt: before(-116.5) }, { name: '7d-opus', percent: 93, note: 'shared by all' },
     ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', title: 'Login fails at night',
     runningMs: 9_000_000,
   }
-  // What the panel says of each field, and of no other. Three are not shown yet.
-  const says: Record<Exclude<keyof Details, 'accountId' | 'organization' | 'limitsAt'>, string[]> = {
+  // What the panel says of each field, and of no other. The id of the account is there to tell two apart,
+  // and says nothing to a person.
+  const says: Record<Exclude<keyof Details, 'accountId'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
     contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
-    limits: ['5 h 42% resets in 1 h 56 min', '7 d 93% shared by all'],
+    limits: ['5 hours 42% resets in 1 h 56 min', '7 days, Opus 93% shared by all'],
+    organization: ['Orchard Ltd'], limitsAt: ['as of 14 min ago'],
     claudeVersion: ['Claude Code 2.1.358'], shipwrightVersion: ['Shipwright 1.212.1'], name: ['Name S1D1P10 later on'],
     title: ["Claude's title Login fails at night"],
     runningMs: ['Running 2 h 30 min'],
@@ -568,12 +570,12 @@ describe('the panel', () => {
 
   test('it shows what the wall has beside the details', async () => {
     Object.assign(server.wall.sessions[1]!,
-      { container: { name: 'lantern-48213', cpus: 4, memoryBytes: 8 * 2 ** 30 }, epic: { key: 'LAMP-4-05', title: 'Export of reading lists' } })
+      { kind: 'background', container: { name: 'lantern-48213', version: '0.11.0', mode: 'restricted', cpus: 4, memoryBytes: 8 * 2 ** 30 }, epic: { key: 'LAMP-4-05', title: 'Export of reading lists' } })
     await show()
     await user.click(tile(/w-one/))
     for (const text of [
-      'Needs you, 12 min', 'Asks which of two interfaces to keep', 'Machine workstation, Linux',
-      'Place screen 1, desktop 1, part 2', 'Container lantern-48213, 4 cores, 8 GB', 'Project Lantern',
+      'Needs you, 12 min', 'Asks which of two interfaces to keep', 'Machine workstation, Linux, x86_64',
+      'Place screen 1, desktop 1, part 2', 'Container lantern-48213, 0.11.0, restricted, 4 cores, 8 GB', 'Project Lantern', 'Runs in the background',
       'Epic LAMP-4-05, Export of reading lists', 'Command /design, started 50 min ago',
       'ID w-one', 'Started 1 h ago', 'Last heard of just now',
     ]) expect(textOf(dialog())).toContain(text)
@@ -589,7 +591,7 @@ describe('the panel', () => {
     await show()
     await user.click(tile(/w-two/))
     expect(textOf(dialog())).toContain('Command /fix, ended 8 min ago')
-    expect(textOf(dialog())).toContain('5 h 100% was reset since')
+    expect(textOf(dialog())).toContain('5 hours 100% was reset since')
     expect(textOf(dialog())).toContain('thinking off')
   })
 
@@ -1165,7 +1167,7 @@ describe('the repository and the folder', () => {
     await show('team')
     expect(textOf(card('ORCH-4'))).toMatch(/^A Ana ▸ Working 5m ORCH-4 bookstore-web design summary of theirs$/)
     expect(folders('ORCH-4')).toEqual([])
-    expect(textOf(card('ORCH-2'))).toMatch(/ORCH-2 bookstore-api fix ~\/dev\/specs summary of out$/)
+    expect(textOf(card('ORCH-2'))).toMatch(/ORCH-2 bookstore-api ~\/dev\/specs fix summary of out$/)
     expect(textOf(screen.getByRole('main'))).toContain('which command, which repository, the summary')
     expect(textOf(screen.getByRole('main'))).toContain('never see the path of your folder')
   })
@@ -1318,5 +1320,264 @@ describe('the repositories in the head of a project', () => {
     expect([pressed(), dimmed()]).toEqual([[], []])
     expect(server.asked.filter(line => line.startsWith('PUT')).join()).not.toContain('bookstore')
     expect(localStorage.length + sessionStorage.length).toBe(0)
+  })
+})
+
+describe('what a card says of a reason and of the text', () => {
+  const it = (more: Partial<WallSession>) => Object.assign(server.wall, { sessions: [session('it', 'mini', { summary: 'reading lists', ...more })] })
+  const lines = () => [...screen.getByRole('main').querySelectorAll('.card .t > span')].map(e => e.textContent)
+  const one = () => screen.getByRole('main').querySelector('.card')!
+
+  test.each<View>(['grid', 'paper', 'project'])('%s: a line for each where there are two, so that the name a person gave it stays', async (view) => {
+    it({ state: 'needs-you', reason: 'Asks which of two interfaces to keep', project: 'orchard' })
+    await show(view)
+    expect(lines()).toEqual(['Asks which of two interfaces to keep', 'reading lists'])
+    expect(one().querySelector('.t')!.classList.contains('two')).toBe(true)
+    cleanup()
+    it({ project: 'orchard' })
+    server.asked = []
+    await show(view)
+    expect(lines()).toEqual(['reading lists'])
+    expect(one().querySelector('.t')!.classList.contains('two')).toBe(false)
+  })
+
+  test('the time of a usage limit stands first where it shares the room, and in full in the title', async () => {
+    it({ state: 'stopped', reason: 'Usage limit until 21:00' })
+    await show()
+    expect(lines()).toEqual(['until 21:00 · usage limit', 'reading lists'])
+    expect((one() as HTMLElement).title.split('\n')).toContain('Usage limit until 21:00')
+    cleanup()
+    it({ state: 'stopped', reason: 'Usage limit until 21:00', summary: '' })
+    server.asked = []
+    await show()
+    expect(lines()).toEqual(['Usage limit until 21:00'])
+  })
+})
+
+describe('the foot of a card', () => {
+  const own = (contextPercent?: number, more: Details = {}) => ({ details: { folder: '/home/marko/dev/notes', ...(contextPercent !== undefined && { contextPercent }), ...more } })
+  const three = (...details: Partial<WallSession>[]) => Object.assign(server.wall, {
+    sessions: [...details.map((d, i) => session(`s${i}`, 'mini', { ...on('orchard', `ORCH-${i}`, 'fix'), ...d })),
+      session('theirs', undefined, { ...on('orchard', 'ORCH-9', 'design'), person: ana, mine: false })],
+  })
+  const foots = () => [...screen.getByRole('main').querySelectorAll('.card')].map(c => c.querySelector('.foot') && textOf(c.querySelector('.foot')!))
+  const footed = () => screen.getByRole('main').querySelector('.footed') !== null
+
+  test.each<View>(['grid', 'paper', 'project', 'team'])('%s: context, model and effort, on one\'s own cards alone', async (view) => {
+    three(own(61.9, { model: 'Opus 5.6', effort: 'high' }), own(), own(7, { model: 'Sonnet 5.6' }))
+    await show(view)
+    expect(foots()).toEqual(['61% Opus 5.6 · high', null, '7% Sonnet 5.6', ...view === 'team' ? [null] : []])
+    expect(footed()).toBe(true) // all of them have the room
+    const bars = [...screen.getByRole('main').querySelectorAll('.foot .fill')]
+    expect(bars.map(b => b.className)).toEqual(['fill ctx-some', 'fill ctx-low'])
+    expect(bars.map(b => b.querySelector('u')!.style.width)).toEqual(['61%', '7%'])
+    expect(tile(/ORCH-0/).title.split('\n').at(-1)).toBe('context 61%, Opus 5.6, effort high')
+  })
+
+  test('without any such value there is no room for it', async () => {
+    three(own(), {})
+    await show()
+    expect([foots(), footed()]).toEqual([[null, null], false])
+  })
+
+  test("a colleague's is not known, and gives no room", async () => {
+    three(own())
+    server.wall.sessions.at(-1)!.details = { contextPercent: 50 } // the server never sends it
+    await show('team')
+    expect([foots(), footed()]).toEqual([[null, null], false])
+  })
+})
+
+describe('the list beside the wall', () => {
+  const full = (id: string, contextPercent: number | undefined, more: Partial<WallSession> = {}) => session(id, 'mini', {
+    ...at(1, 1, `P1 ${id}`),
+    details: { folder: '/home/marko/x', ...(contextPercent !== undefined && { contextPercent, contextWindow: 200_000, model: 'Opus 5.6', effort: 'high' }) },
+    ...more,
+  })
+  const sessions = () => Object.assign(server.wall, {
+    sessions: [
+      full('low', 3), full('busy', 96, on('orchard', 'ORCH-1', 'fix')), full('done', 85, { state: 'done' }),
+      full('asks', 80, { state: 'needs-you', reason: 'Asks' }), full('stopped', 99, { state: 'stopped', reason: 'Usage limit' }),
+      full('none', undefined), full('nothing', undefined),
+    ],
+  })
+  const choice = (name: string) => within(screen.getByRole('group', { name: 'List' })).getByRole('button', { name })
+  const list = () => [...region('Context').querySelectorAll('button.s')].map(b => textOf(b))
+
+  test.each<View>(['grid', 'needs-me'])('%s: a switch of two, which is remembered', async (view) => {
+    sessions()
+    await show(view)
+    region('Go here next')
+    expect(choice('Go here next').getAttribute('aria-pressed')).toBe('true')
+    await user.click(choice('Context'))
+    expect(asked('PUT /me {"list":"context"}')).toBe(1)
+    region('Context')
+    expect(screen.queryByRole('region', { name: 'Go here next' })).toBeNull()
+    cleanup()
+    render(<App />)
+    await screen.findByRole('region', { name: 'Context' })
+    await user.click(choice('Go here next'))
+    region('Go here next')
+  })
+
+  test('the fullest first, with where it is, how much that is, and a question where a person can answer it', async () => {
+    sessions()
+    server.me.list = 'context'
+    await show()
+    expect(list()).toEqual([
+      'mini S1D1P1 × Stopped 5m summary of stopped 99% 198k of 200k Opus 5.6 · high',
+      'mini S1D1P1 ▸ Working 5m ORCH-1 · fix 96% 192k of 200k Opus 5.6 · high',
+      'mini S1D1P1 ✓ Done 5m summary of done 85% 170k of 200k Compact now, or let Claude do it?',
+      'mini S1D1P1 ! Needs you 5m summary of asks 80% 160k of 200k Compact now, or let Claude do it?',
+      'mini S1D1P1 ▸ Working 5m summary of low 3% 6k of 200k Opus 5.6 · high',
+    ])
+    expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line")
+    await user.click(tile(/summary of low/, region('Context')))
+    screen.getByRole('dialog')
+  })
+
+  const order = () => list().map(text => /summary of (\w+)|(ORCH-1)/.exec(text)![0])
+  const turn = async () => {
+    for (const s of server.wall.sessions) if (s.details?.contextPercent !== undefined) s.details = { ...s.details, contextPercent: 100 - s.details.contextPercent }
+    server.wall = { ...server.wall, sessions: [...server.wall.sessions] }
+    await Stream.last.tell('change')
+    await pass(1000)
+  }
+
+  test.each(['pointer', 'focus'])('its order follows the numbers, but never while the %s is in it', async (what) => {
+    sessions()
+    server.me.list = 'context'
+    await show()
+    const first = order()
+    const where = region('Context').querySelector<HTMLElement>('button.s')!
+    if (what === 'pointer') await user.hover(where)
+    else act(() => where.focus())
+    await turn()
+    expect(order()).toEqual(first)
+    expect(list()[0]).toContain('1%') // the numbers go on
+    server.wall = { ...server.wall, sessions: [full('new', 100), ...server.wall.sessions.filter(s => s.id !== 'done')] }
+    await Stream.last.tell('change')
+    await pass(1000)
+    expect(order()).toEqual([...first.filter(name => name !== 'summary of done'), 'summary of new']) // what comes stands last
+    if (what === 'pointer') await user.unhover(where)
+    else act(() => where.blur())
+    expect(order()[0]).toBe('summary of new')
+    expect(order().at(-1)).toBe('summary of stopped')
+  })
+
+  test('where the server is not told the details, there is no choice, whatever was chosen', async () => {
+    for (const s of server.wall.sessions) delete s.details
+    server.me.list = 'context'
+    await show()
+    region('Go here next')
+    expect(screen.queryByRole('group', { name: 'List' })).toBeNull()
+  })
+
+  test('nobody says how full it is', async () => {
+    Object.assign(server.wall, { sessions: [full('none', undefined)] })
+    server.me.list = 'context'
+    await show()
+    expect(textOf(region('Context'))).toContain('1 session tells no context: it needs')
+  })
+})
+
+describe('the subscriptions', () => {
+  const MAX = '5c1e9a0b7d42f386'
+  const limits = (five: number, seven: number) => [
+    { name: '5h', percent: five, resetsAt: before(-140) }, { name: '7d', percent: seven, resetsAt: before(-4000) }]
+  const max: Details = { accountId: MAX, account: 'Marko', plan: 'Max', limits: limits(62, 81), limitsAt: before(1) }
+  const team: Details = { accountId: '00ff9a0b7d42f386', organization: 'Orchard Ltd', plan: 'Team', limits: limits(5, 6), limitsAt: before(25) }
+  const seat: Details = { accountId: '77ff9a0b7d42f386', organization: 'Bookstore Ltd', plan: 'Enterprise' }
+  const sessions = (...details: (Details | undefined)[]) => Object.assign(server.wall, {
+    sessions: details.map((d, i) => session(`s${i}`, i % 2 ? 'mini' : 'macbook', { ...at(1, 1, `P${i}`), ...(d && { details: d }) })),
+  })
+  const strip = () => screen.queryByRole('region', { name: 'Subscriptions' })
+  const cards = () => [...strip()!.querySelectorAll('.sub')].map(c => textOf(c))
+  const pick = (name: RegExp) => within(strip()!).getByRole('button', { name })
+  const dimmed = () => [...new Set([...screen.getByRole('main').querySelectorAll('.dim')].map(b => /summary of (\w+)/.exec(textOf(b))![1]))].sort()
+  beforeEach(() => vi.stubEnv('TZ', 'UTC'))
+  afterEach(() => vi.unstubAllEnvs())
+
+  test.each<View>(['grid', 'paper', 'needs-me'])('%s: a card for each, with its limits in words, above the wall', async (view) => {
+    sessions(max, team, max, { ...seat, limits: [{ name: 'usage', percent: 42.5, note: '$425.00 / $1000.00 monthly' }], limitsAt: before(1) }, undefined)
+    await show(view)
+    expect(cards()).toEqual([
+      'Bookstore Ltd Enterprise + Room left 1 session, 1 works Month $425 of $1000 , starts again 1 Jan',
+      'Marko Max – Filling up 2 sessions, 2 work · nearest to its limit 5 hours 62% , starts again 14:20 7 days 81% , starts again Sun 06:40',
+      'Orchard Ltd Team + Room left 1 session, 1 works · as of 25 min ago 5 hours 5% , starts again 14:20 7 days 6% , starts again Sun 06:40',
+    ])
+    const main = screen.getByRole('main')
+    expect(main.innerHTML.indexOf('class="subs')).toBeLessThan(main.innerHTML.search(/class="(matrix|cards|qwrap)/))
+    expect([...strip()!.querySelectorAll('.limit')].map(e => /good|warn|crit/.exec(e.className)![0])).toEqual(['good', 'good', 'warn', 'good', 'good'])
+  })
+
+  test.each<View>(['project', 'team'])('%s: not there', async (view) => {
+    sessions(max)
+    await show(view)
+    expect(strip()).toBeNull()
+  })
+
+  test('pressed, a card dims the sessions of the others, in each of the three views, and moves none', async () => {
+    sessions(max, team, max, team)
+    server.wall.sessions[1]!.state = 'needs-you'
+    await show()
+    expect(pick(/Marko/).getAttribute('aria-pressed')).toBe('false')
+    await user.click(pick(/Marko/))
+    expect([pick(/Marko/), pick(/Orchard/)].map(b => b.getAttribute('aria-pressed'))).toEqual(['true', 'false'])
+    expect(dimmed()).toEqual(['s1', 's3']) // the style never lets s1 fade, which needs its person
+    await user.click(screen.getByRole('button', { name: 'Paper drawing' }))
+    expect(dimmed()).toEqual(['s1', 's3'])
+    await user.click(screen.getByRole('button', { name: 'Who needs me first' }))
+    expect(dimmed()).toEqual(['s1', 's3'])
+    await user.click(pick(/Orchard/))
+    expect(dimmed()).toEqual(['s0', 's2'])
+    await user.click(pick(/Orchard/))
+    expect(dimmed()).toEqual([])
+    // One whose last session has gone lets go.
+    await user.click(pick(/Orchard/))
+    server.wall = { ...server.wall, sessions: server.wall.sessions.filter(s => s.details !== team) }
+    await Stream.last.tell('change')
+    await pass(1000)
+    expect(dimmed()).toEqual([])
+    expect(server.asked.filter(line => line.startsWith('PUT')).every(line => line.includes('view'))).toBe(true) // nothing of it is stored
+  })
+
+  const DOCS = 'https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/statusline.md'
+  test('without any limit it says once where they come from, and a seat of an Enterprise what it needs', async () => {
+    sessions({ ...max, limits: undefined }, { ...team, limits: undefined }, seat, { folder: '/x' })
+    await show()
+    expect(cards()).toEqual([
+      'Bookstore Ltd Enterprise ? Limits not known 1 session, 1 works The amount of the month comes with WORKFLOWS_STATUSLINE_PLAN_USAGE=1',
+      "Marko Max ? Limits not known 1 session, 1 works Limits come with Shipwright's status line",
+      'Orchard Ltd Team ? Limits not known 1 session, 1 works', 'Account not known 1 session, 1 works',
+    ])
+    expect(within(strip()!).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([DOCS, DOCS])
+  })
+
+  test('one whose name is not known says when it comes', async () => {
+    sessions({ limits: limits(10, 20), limitsAt: before(1) }, max)
+    server.wall.sessions[1]!.details = { ...max, limits: limits(62, 81).map(l => ({ ...l, resetsAt: before(-900) })) }
+    await show()
+    expect(cards()[1]).toContain('Another account + Room left 1 session, 1 works · Its name comes with the next session that you start on it')
+  })
+
+  test('with many limits four bars stand there, the last one being the fullest of the rest', async () => {
+    const week = (name: string, percent: number) => ({ name, percent, resetsAt: before(-4000) })
+    sessions({ ...max, limits: [...limits(1, 2), week('7d-opus', 30), week('7d-sonnet', 91), { name: 'usage', percent: 5, note: '$5.00 / $100.00 monthly' }] })
+    await show()
+    const bars = [...strip()!.querySelectorAll<HTMLElement>('.limit')]
+    expect(bars.map(b => textOf(b))).toEqual([
+      '5 hours 1% , starts again 14:20', '7 days 2% , starts again Sun 06:40', 'Month $5 of $100 , starts again 1 Jan',
+      '7 days, Sonnet 91% , starts again Sun 06:40',
+    ])
+    expect(strip()!.querySelector<HTMLElement>('.limits')!.title.split('\n')).toHaveLength(5)
+  })
+
+  test('on the server of a team, and for a colleague, nothing of it exists', async () => {
+    sessions(undefined, undefined)
+    server.wall.sessions.push(session('theirs', undefined, { person: ana, mine: false, details: max }))
+    await show()
+    expect(strip()).toBeNull()
+    expect(screen.getByRole('main').outerHTML).not.toMatch(/Max|hours|class="subs/)
   })
 })

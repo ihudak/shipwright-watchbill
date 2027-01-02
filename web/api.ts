@@ -89,7 +89,7 @@ export const askMe = () => call<Me>('GET', '/me')
 const around = new Set<() => void>()
 
 // The person who is signed in, for the frame. Their role can change at any time. The view stays the one
-// that is open here, also where another tab has chosen another. Where asking again fails, what is known
+// that is open here, and the list beside it, also where another tab has chosen another. Where asking again fails, what is known
 // stays, and the page says what is wrong.
 export function useMe(): Answer<Me> & { set: (me: Me) => void } {
   const { set, ...answer } = useAnswer(askMe)
@@ -100,7 +100,7 @@ export function useMe(): Answer<Me> & { set: (me: Me) => void } {
     async function again() {
       const n = ++last
       const me = await askMe().catch(() => undefined)
-      if (me && known.current && n === last) set({ ...me, view: known.current.view })
+      if (me && known.current && n === last) set({ ...me, view: known.current.view, list: known.current.list })
     }
     around.add(again)
     return () => {

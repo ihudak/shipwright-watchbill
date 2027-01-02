@@ -387,7 +387,7 @@ describe('what is on the wall', () => {
     }
     send(ana, report('r1', {
       machine: machine('workstation', { container: { name: 'orchard-1', version: '1', mode: 'open', cpus: 4, memoryBytes: 8e9 } }),
-      projects: [{ ...ref, servers: ['https://home.example.com'] }], sessions: [session('a', more)],
+      projects: [{ ...ref, servers: ['https://home.example.com'] }], sessions: [session('a', { ...more, kind: 'background' })],
     }))
     const mine = wall(ana)
     const card = mine.machines[0]!.id
@@ -398,7 +398,8 @@ describe('what is on the wall', () => {
     }
     expect(mine.now).toBe(iso(t0))
     expect(mine.sessions).toStrictEqual([{
-      ...common, mine: true, canDismiss: false, machine: card, container: { name: 'orchard-1', cpus: 4, memoryBytes: 8e9 }, place: more.place,
+      ...common, mine: true, canDismiss: false, machine: card, kind: 'background',
+      container: { name: 'orchard-1', version: '1', mode: 'open', cpus: 4, memoryBytes: 8e9 }, place: more.place,
       details: more.details,
     }])
     expect(mine.projects).toEqual([{ id: P, name: 'Orchard', servers: ['https://home.example.com'] }])
@@ -477,7 +478,7 @@ describe('machines', () => {
     const card = (now: number) => wall(ana, now).machines[0]!
     send(ana, report('r1', { machine: host }), t0)
     send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), t0 + 1000)
-    const head = { name: 'homeserver', os, cores: 16, memoryBytes: 125e9 }
+    const head = { name: 'homeserver', os, arch: 'x86_64', cores: 16, memoryBytes: 125e9 }
     expect(card(t0 + 1000)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes, loadAt: iso(t0) })
     // After two minutes without a word of it, and after its goodbye, the containers speak for the load alone.
     send(ana, report('r2', { machine: inside('one', 30), sessions: [session('a')] }), t0 + 2 * MINUTE)

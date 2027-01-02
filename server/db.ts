@@ -142,6 +142,8 @@ export const UPGRADES = [
   `,
   // The repository in which a session works: a name alone, which everybody who sees the session reads.
   'ALTER TABLE session ADD COLUMN repo TEXT',
+  // Which list stands beside the wall, as view has which wall it is.
+  'ALTER TABLE person ADD COLUMN list TEXT',
 ]
 
 const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)

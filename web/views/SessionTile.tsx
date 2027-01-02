@@ -1,7 +1,9 @@
 // One session, in the sizes the views need. Every one of them is a button that opens the panel.
 import { Fragment, type ReactNode } from 'react'
 import type { Place } from '../../contract/report.ts'
+import type { List } from '../../server/people.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
+import { contextStep, DECIDE_FROM, usedOf } from '../model/context.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT, repoOf } from '../model/project.ts'
 import { ago, agoInWords, byTime, until } from '../model/time.ts'
@@ -9,7 +11,11 @@ import { NO_MACHINE } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { signOf, StateWord, wordOf } from './State.tsx'
 
-export type ViewProps = { wall: Wall; now: string; open: (s: WallSession) => void }
+// dims: whether something is picked that is not this session's. list: which one stands beside the wall.
+export type ViewProps = {
+  wall: Wall; now: string; open: (s: WallSession) => void; dims?: (s: WallSession) => boolean
+  list: List; choose: (list: List) => void
+}
 type TileProps = ViewProps & { s: WallSession; dim?: boolean } // dim: another repository is picked
 
 // Two people can have a session of the same id.
@@ -71,7 +77,7 @@ function linesOf(s: WallSession, now: string): string[] {
 
 const machineOf = (wall: Wall, s: WallSession) => wall.machines.find(m => m.id === s.machine)?.name
 
-function Tile({ s, wall, now, open, dim, kind, lines, children }:
+function Tile({ s, wall, now, open, dims, dim = dims?.(s), kind, lines, children }:
   TileProps & { kind: string; lines: string[]; children: ReactNode }) {
   const state = [wordOf(s.state), agoInWords(s.since, now), s.place && placeName(s.place)].filter(Boolean).join(', ')
   // In full, since a tile can cut it.
@@ -88,20 +94,62 @@ function Tile({ s, wall, now, open, dim, kind, lines, children }:
 }
 
 const When = ({ s, now }: { s: WallSession; now: string }) => <span className="when">{ago(s.since, now)}</span>
-// Two lines at most, all in all.
+// Two lines. Where there are two texts, the reason and what the session is about, each has one of them, so
+// that the name a person gave it is always there; and what is cut of a usage limit is not its time.
 const Text = ({ lines }: { lines: string[] }) => lines.length > 0 && (
-  <span className="t">{lines.map((line, i) => <Fragment key={i}>{i > 0 && <br />}<span>{line}</span></Fragment>)}</span>
+  <span className={lines.length > 1 ? 't two' : 't'}>
+    {lines.map((line, i) => (
+      <Fragment key={i}>
+        {i > 0 && <br />}
+        <span>{i === 0 && lines.length > 1 ? line.replace(/^Usage limit (until .+)$/, '$1 · usage limit') : line}</span>
+      </Fragment>
+    ))}
+  </span>
 )
 
+// How full the context is, by the steps of the status line.
+const Context = ({ percent }: { percent: number }) => (
+  <span className={`fill ctx-${contextStep(percent)}`}>
+    <span className="track"><u style={{ width: `${Math.floor(percent)}%` }} /></span><span>{Math.floor(percent)}%</span>
+  </span>
+)
+
+// The last line of one's own cards. What has no room is not shown: the effort goes first, then the model.
+function Foot({ s }: { s: WallSession }) {
+  if (!hasFoot(s)) return null
+  const { contextPercent, model, effort } = s.details!
+  return (
+    <span className="foot">
+      {contextPercent !== undefined && <Context percent={contextPercent} />}
+      {model && <span>{model}</span>}
+      {effort && <span>{model && '· '}{effort}</span>}
+    </span>
+  )
+}
+
+export const hasFoot = ({ mine, details: d }: WallSession): boolean =>
+  mine && (d?.contextPercent !== undefined || !!d?.model || !!d?.effort)
+
+// The same in words, for the title.
+function footOf(s: WallSession): string[] {
+  if (!hasFoot(s)) return []
+  const { contextPercent, model, effort } = s.details!
+  return [[contextPercent !== undefined && `context ${Math.floor(contextPercent)}%`, model, effort && `effort ${effort}`]
+    .filter(Boolean).join(', ')]
+}
+
 // What a session works on, each on a line of its own that does not wrap: see "A card whose lines are
-// counted" in theme.css.
-function Work({ s, wall }: { s: WallSession; wall: Wall }) {
+// counted" in theme.css. team: the repository stands right after the Epic, since who is on which
+// repository is what a team looks for.
+function Work({ s, wall, team = false }: { s: WallSession; wall: Wall; team?: boolean }) {
   const { chip, path } = whereIn(s)
+  const folder = (chip || path) && <span className="folder">{chip}{path}</span>
   return (
     <>
       <b>{titleOf(wall, s)}</b>
+      {team && folder}
       {s.command && <span className="command">{s.command.name}</span>}
-      {(chip || path) && <span className="folder">{chip}{path}</span>}
+      {!team && folder}
     </>
   )
 }
@@ -112,77 +160,91 @@ export function GridTile(p: TileProps) {
   const part = s.place && partOf(s.place)
   const lines = linesOf(s, now)
   return (
-    <Tile {...p} kind="s card" lines={lines}>
+    <Tile {...p} kind="s card" lines={[...lines, ...footOf(s)]}>
       <span className="top">
         <StateWord state={s.state} bare /><When {...p} />
         {part !== undefined && <span className="slot">P{part}</span>}
       </span>
       <Work {...p} />
       <Text lines={lines} />
+      <Foot s={s} />
     </Tile>
   )
 }
 
-// In the paper drawing: with the place, the project, the account and the context.
+// In the paper drawing: with the place, the project and the plan.
 export function PaperTile(p: TileProps) {
   const { s, wall, now } = p
-  const context = s.details?.contextPercent
   const lines = linesOf(s, now)
   const about = [s.epic && projectOf(wall, s), s.details?.plan].filter(Boolean).join(' · ')
-  const full = context !== undefined && `ctx ${Math.floor(context)}%`
-  const last = [about, full].filter(Boolean).join(' · ')
   return (
-    <Tile {...p} kind="s card" lines={last ? [...lines, last] : lines}>
+    <Tile {...p} kind="s card" lines={[...lines, ...about ? [about] : [], ...footOf(s)]}>
       <span className="top">
         <StateWord state={s.state} /><When {...p} />
         {s.place && <span className="slot">{placeName(s.place)}</span>}
       </span>
       <Work {...p} />
       <Text lines={lines} />
-      {/* What is too long is cut before the context, which changes and is looked for. */}
-      {last && <span className="m">{about && <span>{about}</span>}{full && <span>{about && '· '}{full}</span>}</span>}
+      {about && <span className="m">{about}</span>}
+      <Foot s={s} />
     </Tile>
   )
 }
 
-// With the machine and the place beside the state.
+// By project: with the machine and the place beside the state.
 export function PlacedTile(p: TileProps) {
   const { s, wall, now } = p
   const lines = linesOf(s, now)
-  const { chip, path } = whereIn(s)
   return (
-    <Tile {...p} kind="s" lines={lines}>
+    <Tile {...p} kind="s card" lines={[...lines, ...footOf(s)]}>
       <span className="top">
         <StateWord state={s.state} /><When {...p} />
-        <span className="slot">{[machineOf(wall, s), s.place && placeName(s.place)].filter(Boolean).join(' ')}</span>
+        <span className="slot"><span>{machineOf(wall, s)}</span> {s.place && <span>{placeName(s.place)}</span>}</span>
       </span>
-      <span className="work"><b>{workOf(wall, s)}</b>{chip}{path}</span>
+      <Work {...p} />
       <Text lines={lines} />
+      <Foot s={s} />
     </Tile>
   )
 }
 
 // With the person. Its text is what the whole team sees, of one's own sessions too: the summary alone. The
 // repository of one's own is where one works now, which can be another than the team is told, and one's own
-// folder stands on it too.
+// folder and foot stand on it too.
 export function TeamTile(p: TileProps) {
-  const { s, wall } = p
+  const { s } = p
   const lines = s.summary.trim() ? [s.summary] : []
-  const { chip, path, inFolder } = whereIn(s)
-  const repo = inFolder ? path : chip // stands right after the Epic: who is on which repository
   return (
-    <Tile {...p} kind="s" lines={lines}>
+    <Tile {...p} kind="s card person" lines={[...lines, ...footOf(s)]}>
       <span className="top">
         <Person s={s} />
         <span className="end"><StateWord state={s.state} /><When {...p} /></span>
       </span>
-      <span className="work">
-        {repo
-          ? <><b>{titleOf(wall, s)}</b>{repo}{s.command && <b>{s.command.name}</b>}</>
-          : <b>{workOf(wall, s)}</b>}
-        {!inFolder && path}
-      </span>
+      <Work {...p} team />
       <Text lines={lines} />
+      <Foot s={s} />
+    </Tile>
+  )
+}
+
+// In the list by context. Each entry has the same lines, so that none moves another.
+export function ContextTile(p: TileProps) {
+  const { s, wall } = p
+  const { contextPercent = 0, model, effort } = s.details ?? {}
+  const about = s.epic ? workOf(wall, s) : aboutOf(s) ?? workOf(wall, s)
+  // One that works cannot be asked now, and one that has stopped does not answer.
+  const decide = contextPercent >= DECIDE_FROM && (s.state === 'done' || s.state === 'needs-you')
+  return (
+    <Tile {...p} kind="s next ctx" lines={[about, ...footOf(s)]}>
+      <span className="where">
+        <b>{machineOf(wall, s) ?? NO_MACHINE}</b> {s.place && <small>{placeName(s.place)}</small>}
+        <span className="end"><StateWord state={s.state} /><When {...p} /></span>
+      </span>
+      <span className="cut">{about}</span>
+      <span className="foot"><Context percent={contextPercent} /><span>{usedOf(s.details!)}</span></span>
+      <span className="cut decide">
+        {decide ? <strong>Compact now, or let Claude do it?</strong> : [model, effort].filter(Boolean).join(' · ')}
+      </span>
     </Tile>
   )
 }
