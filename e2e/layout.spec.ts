@@ -291,6 +291,53 @@ for (const [what, does, said] of [
     }
   })
 
+test('the long name of a model gives way, and how full it is and the time do not', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    await report((i, now) => ({ ...loud(i, now), details: { limitsAt: new Date(now).toISOString(), limits: [
+      { name: '5h', window: '5h', percent: 1 },
+      { name: '7d', window: '7d', model: 'Opus with a name that is longer than any card', percent: 88, resetsAt: new Date(now + 10_000 * 60_000).toISOString() },
+    ] } }))
+    await show('grid')
+    for (const font of FONTS) for (const width of [860, 1300, 1706]) {
+      await inFont(page, font)
+      await page.setViewportSize({ width, height: 950 })
+      const lines = (await readLimits(page)).filter(l => l.said.includes('Opus'))
+      expect(lines.length).toBeGreaterThan(0)
+      for (const { said, cut } of lines) {
+        expect(said, `${width}, ${font}`).toMatch(/Opus .*88%, .*\d\d:\d\d$/)
+        expect(cut.filter(word => /\d/.test(word)), `${width}, ${font}`).toEqual([])
+      }
+    }
+  } finally {
+    await close()
+  }
+})
+
+// A browser scrolls to what it finds, also inside a box whose rest does not show.
+test('a search in the page moves no line of a limit', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    for (const does of [loud, freed]) {
+      await report(does)
+      await show('grid')
+      for (const width of [390, 860, 1300, 1706]) {
+        await page.setViewportSize({ width, height: 950 })
+        const before = await readLimits(page)
+        for (const words of ['starts again', 'free again', 'Sonnet', '97%', 'of €5,000'])
+          await page.evaluate((text) => {
+            getSelection()!.removeAllRanges()
+            // Each place where it stands, and from the last one on again.
+            for (let i = 0; i < 60; i++) (window as unknown as { find: (...of: unknown[]) => boolean }).find(text, false, false, true)
+          }, words)
+        expect(await readLimits(page), `${width}`).toEqual(before)
+      }
+    }
+  } finally {
+    await close()
+  }
+})
+
 // What becomes known of an account, and what is no longer so, moves nothing below the subscriptions.
 test('the wall stands while accounts come, go, get a name, and pass an end', async ({ browser }) => {
   const { page, show, report, close } = await open(browser, 'screens')

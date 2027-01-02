@@ -142,7 +142,7 @@ const Bar = ({ limit: { percent, said } }: { limit: Limit }) => (
     <span className="words">
       {said.map(({ lead, strong, tail }, i) => (
         <span key={i} className="fit" aria-hidden={i > 0 || undefined}>
-          <span><span>{lead}{strong && <b>{lead && ' '}{strong}</b>}</span><span>{tail}</span></span>
+          <span><span>{lead}</span>{strong && <b>{lead && ' '}{strong}</b>}<span>{tail}</span></span>
         </span>
       )).reverse()}
     </span>

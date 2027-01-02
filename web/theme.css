@@ -306,14 +306,15 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 /* A limit says what it has room for, in any font. Its sentences stand over each other, the shortest below and the
    whole one on top, each with the ground of the card, so that it covers those below it. One that does not fit goes
    to a second line, since something without a width holds the first, and the second does not show. The shortest
-   stays where it is, and is the only one that can be cut: before its end, where the time stands. */
-.limit .words { display: grid; grid-template-columns: minmax(0, 1fr); height: 1rem; line-height: 1rem; overflow: hidden; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums }
-.limit .fit { grid-area: 1 / 1; min-width: 0; height: 1rem; display: flex; flex-wrap: wrap; overflow: hidden }
+   stays where it is, and is the only one that can be cut: in its name, or in an amount, which has none, and never
+   in the percentage or the time. Clipped and not hidden: a browser would scroll to what a search finds there. */
+.limit .words { display: grid; grid-template-columns: minmax(0, 1fr); height: 1rem; line-height: 1rem; overflow: clip; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums }
+.limit .fit { grid-area: 1 / 1; min-width: 0; height: 1rem; display: flex; flex-wrap: wrap; overflow: clip }
 .limit .fit:not(:first-child)::before { content: ""; height: 1rem }
 .limit .fit > span { flex: 1 0 auto; background: var(--card) }
 .limit .fit:first-child > span { flex: 1 1 0; min-width: 0; display: flex; white-space: pre }
-.limit .fit:first-child > span > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis }
-.limit .fit:first-child > span > :last-child { flex: none }
+.limit .fit:first-child > span > * { flex: none }
+.limit .fit:first-child > span > :is(:first-child, :empty + b) { flex: 0 1 auto; min-width: 0; overflow: clip; text-overflow: ellipsis }
 .limit .fit[aria-hidden] { user-select: none }
 .limit b { color: var(--ink) }
 /* The budget of a seat stands alone. */
