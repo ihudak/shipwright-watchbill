@@ -116,6 +116,22 @@ test('a page that cannot go on loads anew by the same rules, whatever the versio
   expect(loads()).toBe(1)
 })
 
+test('the page that comes then is told that nobody asked for it, once', async () => {
+  const hidden = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+  await load()
+  expect(fresh.isLeftAlone()).toBe(false)
+  await update()
+  expect(loads()).toBe(1)
+  await load()
+  expect(fresh.isLeftAlone()).toBe(true)
+  hidden.mockReturnValue('visible')
+  document.dispatchEvent(new Event('visibilitychange'))
+  hidden.mockReturnValue('hidden')
+  expect(fresh.isLeftAlone()).toBe(false) // somebody has looked
+  await load()
+  expect(fresh.isLeftAlone()).toBe(false)
+})
+
 test('at most once in 10 minutes, whatever the server says', async () => {
   await update()
   expect(loads()).toBe(1)

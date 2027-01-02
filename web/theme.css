@@ -271,6 +271,8 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .subhead .slot { min-width: 0; flex-shrink: 1000 }
 .subhead button.slot { border: 0; background: none; flex-shrink: 1; text-decoration: underline dotted; text-underline-offset: .2em }
 .subhead button.slot:hover { color: var(--ink) }
+/* Where somebody has said which size they want, it takes the place of the warning. */
+.subhead button.wanted { order: 1; margin-left: auto; color: var(--ink); font-size: .8rem }
 .subhead .warns { flex: none; margin-left: auto; font-size: .8rem; line-height: 1.3rem; border-radius: 4px }
 /* In the views without cards for the subscriptions. */
 .subhead:not(.subs > *) { margin: -.35rem 0 .35rem }
@@ -507,7 +509,7 @@ legend { margin-bottom: .4rem }
 @media (width < 700px) {
   /* What is said of the sessions needs the whole line at the head. The names of the cards say what they are. */
   .subs .subhead h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
-  .subhead .what, .subhead button.slot ~ .slot { display: none } /* there is no room for both */
+  .subhead .what, .subhead:has(.warns) .n, .subhead button.slot ~ .slot { display: none } /* there is no room for all */
   /* A line for each subscription. One that is pressed opens, and has a line for each of its limits. */
   .sub.open { --lines: 8.6rem }
   .sub.open .limits { grid-template-columns: minmax(0, 1fr); height: 6.15rem }

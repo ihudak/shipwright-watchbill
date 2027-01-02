@@ -1,7 +1,7 @@
 // The warning that Claude compacts a session too early: on its card, above the wall, and in its panel.
 import { type ReactNode, useEffect } from 'react'
 import type { WallSession } from '../../server/wall.ts'
-import { type Early, inWordsOf, short } from '../model/context.ts'
+import { type Early, inWordsOf, isEnough, short } from '../model/context.ts'
 import { Copy } from '../pages/Form.tsx'
 import { Link } from '../router.tsx'
 import { many } from './words.ts'
@@ -26,10 +26,12 @@ export const EarlyCount = ({ n, lead }: { n: number; lead: () => void }) => n > 
     <WarningSign /> {earlyInWords(n)}
   </button>
 )
-// And of how many nobody knows it, which is no warning. On a phone the style takes some of its words away.
-export const UnsizedCount = ({ n, lead }: { n: number; lead: () => void }) => n > 0 && (
-  <button type="button" className="slot cut" onClick={lead} title="Nobody knows near which size Claude compacts these. Show them in the list by context">
-    {many(n, 'session')}: size <span className="what">of compaction</span> not known
+// And of how many nobody knows it, which is no warning. wanted: somebody has said which size they want, so it
+// stands where the warning would. On a phone the style takes some of its words away.
+export const UnsizedCount = ({ n, wanted, lead }: { n: number; wanted: boolean; lead: () => void }) => n > 0 && (
+  <button type="button" className={wanted ? 'slot cut wanted' : 'slot cut'} onClick={lead}
+    title="Nobody knows near which size Claude compacts these. Show them in the list by context">
+    <span className="n">{many(n, 'session')}:</span> <span className="what">size of</span> compaction not known
   </button>
 )
 
@@ -56,15 +58,20 @@ export const Advice = ({ s, early: { want, why, ...early }, wish }: { s: WallSes
     <Box name="Claude compacts early">
       <p><strong><WarningSign /> {inWordsOf({ want, why, ...early })}</strong></p>
       <p>In that session:</p>
-      <Copy text={`/autocompact ${want}`} what="the command" />
-      {s.state === 'working' && <p>Claude may take this only at the end of its turn. Press Esc first to have it at once.</p>}
-      {set ? (
-        // What is in force does not come from the settings then, so another line in them would change nothing.
+      {s.state === 'working' && (
         <p>
-          Its settings already say {short(set)}. It was started with another size (--autocompact, --settings), or your
-          organization sets one.
+          Press Esc first to have it at once, then tell it to go on. Else Claude may take it only at the end of its
+          turn.
         </p>
-      ) : (
+      )}
+      <Copy text={`/autocompact ${want}`} what="the command" />
+      {set && (
+        <p>
+          Its settings already say {short(set)}. It was started before that, or with another size (--autocompact,
+          --settings), or your organization sets one.
+        </p>
+      )}
+      {!(set && isEnough(set, want)) && (
         <>
           <p>For all that start later, in {folderOf(s)}:</p>
           <Copy text={`"autoCompactWindow": ${want}`} what="the line" />
@@ -81,17 +88,19 @@ export const Advice = ({ s, early: { want, why, ...early }, wish }: { s: WallSes
 // Where nobody knows the size.
 export const UnsizedAdvice = () => (
   <Box name="Size of compaction" quiet>
-    <p>Nobody knows here near which size Claude compacts. Shipwright's status line says it. This puts it in:</p>
+    <p>Nobody knows here near which size Claude compacts. In that session, /autocompact without a size shows it at once.</p>
+    <p>Shipwright's status line says it here. This command of Shipwright's plugin workflows-core puts it in:</p>
     <Copy text="/workflows-core:statusline" what="the command" />
     <p>It takes Claude Code 2.1.336 or a newer one.</p>
   </Box>
 )
 
-// Nobody here knows whether that is switched off already, so it is no warning.
+// Nobody here knows whether that is switched off already, so it is no warning. But it comes within the hour.
 export const RestAdvice = ({ s }: { s: WallSession }) => (
   <Box name="Compaction at rest" quiet>
     <p>Claude also compacts a conversation that rests for about an hour.</p>
+    <p>For this session: <code>/config</code>, the row <b>Idle compaction</b>. It applies right away.</p>
+    <p>For all that start later, in {folderOf(s)}:</p>
     <Copy text={'"idleCompaction": false'} what="the setting" />
-    <p>in {folderOf(s)} switches that off.</p>
   </Box>
 )

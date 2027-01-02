@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Person } from '../server/people.ts'
 import type { Wall } from '../server/wall.ts'
-import { heardVersion } from './fresh.ts'
+import { heardVersion, isLeftAlone } from './fresh.ts'
 import { clockAhead } from './model/time.ts'
 import { go } from './router.tsx'
 
@@ -24,14 +24,15 @@ export class ApiError extends Error {
 }
 
 // path: without /api/v1. Who is not signed in lands on the page for that. unseen: a page asks by itself while
-// nobody looks at it. That does not prolong the sign-in, and where it has ended, the page stays as it is.
+// nobody looks at it. That does not prolong the sign-in, and where it has ended, the page stays as it is. What a
+// page asks that has loaded itself anew prolongs nothing either, but it has nothing to keep yet.
 export async function call<T>(method: string, path: string, body?: object, unseen = false): Promise<T> {
   let res: Response
   let answer: unknown
   try {
     res = await fetch(`/api/v1${path}`, {
       method, signal: AbortSignal.timeout(PATIENCE),
-      headers: { ...(body && { 'content-type': 'application/json' }), ...(unseen && { 'x-watchbill-unseen': '1' }) },
+      headers: { ...(body && { 'content-type': 'application/json' }), ...((unseen || isLeftAlone()) && { 'x-watchbill-unseen': '1' }) },
       ...(body && { body: JSON.stringify(body) }),
     })
     answer = await res.json()

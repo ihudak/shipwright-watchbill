@@ -98,12 +98,18 @@ test('an answer that sets the sign-in cookie is for this browser alone, and is n
   let now = Date.parse('2026-12-31T10:00:00Z')
   const { app } = await startApp({ pages: built(), now: () => now })
   let n = 0
-  for (const url of ['/api/v1/me', '/', '/a/page', '/assets/gone.js', '/assets/index-B1x2y3z4.js']) {
+  for (const url of ['/api/v1/me', '/api/v1/nothing', '/api/v1/start']) {
     const { cookie } = signedIn(app, `Person${n++}`)
     now += 2 * 24 * 60 * 60 * 1000 // a sign-in in use is renewed
     const res = await app.inject({ url, headers: { cookie } })
     expect(res.headers['set-cookie'], url).toContain('watchbill=')
     expect(res.headers['cache-control'], url).toBe('private, no-store')
+  }
+  // What the page then asks renews it, and no load of its files: a page in the background also loads itself.
+  for (const url of ['/', '/a/page', '/assets/gone.js', '/assets/index-B1x2y3z4.js']) {
+    const { cookie } = signedIn(app, `Person${n++}`)
+    now += 2 * 24 * 60 * 60 * 1000
+    expect((await app.inject({ url, headers: { cookie } })).headers['set-cookie'], url).toBeUndefined()
   }
 })
 

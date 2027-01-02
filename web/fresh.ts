@@ -8,6 +8,7 @@ const IN_USE = 5 * MINUTE // after the last key, click, or move of the pointer
 const ONCE_IN = 10 * MINUTE // whatever a server says, or a page that fails each time
 const AGAIN = 15_000
 const LOADED = 'watchbill-loaded-anew' // when this tab did it last
+const BY_ITSELF = 'watchbill-by-itself' // told to the page that comes then, and to no other
 
 let first: string | undefined // the version that the server had when the page was loaded
 let broken = false
@@ -15,6 +16,11 @@ let waiting: ReturnType<typeof setInterval> | undefined
 let asking = false
 let touched = -Infinity
 let pointer: string | undefined // where it is on the screen
+
+let alone = tookMark() && document.visibilityState === 'hidden'
+document.addEventListener('visibilitychange', () => { if (document.visibilityState !== 'hidden') alone = false })
+// Whether this page has loaded itself, and nobody has looked at it since.
+export const isLeftAlone = (): boolean => alone
 
 const touch = () => { touched = Date.now() }
 for (const type of ['keydown', 'click', 'wheel', 'touchstart'])
@@ -89,10 +95,21 @@ function isTime(): boolean {
   }
 }
 
+function tookMark(): boolean {
+  try {
+    const there = sessionStorage.getItem(BY_ITSELF) !== null
+    sessionStorage.removeItem(BY_ITSELF)
+    return there
+  } catch {
+    return false
+  }
+}
+
 // Where the tab cannot keep it, nothing would hold it back the next time.
 function note(): boolean {
   try {
     sessionStorage.setItem(LOADED, String(Date.now()))
+    sessionStorage.setItem(BY_ITSELF, '1')
     return true
   } catch {
     return false

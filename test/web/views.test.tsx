@@ -734,6 +734,34 @@ describe('after an update of the server', () => {
     expect(reload).toHaveBeenCalledTimes(2)
   })
 
+  test('what a hidden page asks that has loaded itself anew says that nobody looks, until somebody does', async () => {
+    const begin = async () => {
+      vi.resetModules()
+      const { App } = await import('../../web/App.tsx')
+      render(<App />)
+      await pass(1000)
+    }
+    vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden')
+    sessionStorage.setItem('watchbill-by-itself', '1')
+    await begin()
+    expect([asked('GET /me'), server.unseen]).toEqual([1, ['/me']])
+    await shown('visible')
+    await pass(1000)
+    expect(server.unseen).toEqual(['/me'])
+    expect(walls()).toBe(1)
+    cleanup()
+    // The next load is somebody's, also in a tab in the background.
+    await shown('hidden')
+    await begin()
+    expect(server.unseen).toEqual(['/me'])
+    cleanup()
+    // And where the sign-in has ended there is nothing to keep: it waits at the sign-in.
+    server.status = 401
+    sessionStorage.setItem('watchbill-by-itself', '1')
+    await begin()
+    expect(location.pathname).toBe('/signin')
+  })
+
   test('it loads anew by itself, by what any answer says of the version', async () => {
     vi.resetModules() // the page before could not go on, and knows that
     const [{ page }, { App }] = [await import('../../web/fresh.ts'), await import('../../web/App.tsx')]
@@ -1512,7 +1540,7 @@ describe('the list beside the wall', () => {
     ])
     expect(tile(/summary of done/, region('Context')).title.split('\n').slice(-4))
       .toEqual(['summary of done', 'Compact now, or let Claude do it?', 'context 85%, Opus 5.6, effort high', 'Claude compacts near 400k'])
-    expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line")
+    expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line.")
     await user.click(tile(/summary of low/, region('Context')))
     screen.getByRole('dialog')
   })
@@ -1738,7 +1766,7 @@ describe('where Claude compacts too early', () => {
     three()
     await show()
     await user.click(tile(/summary of early/))
-    expect(textOf(advice()!)).toContain('Copy the command Claude may take this only at the end of its turn. Press Esc first to have it at once. For all')
+    expect(textOf(advice()!)).toContain('In that session: Press Esc first to have it at once, then tell it to go on. Else Claude may take it only at the end of its turn. /autocompact 1000000 Copy the command For all')
   })
 
   test('where the settings have the size already, it names no line for them', async () => {
@@ -1746,8 +1774,17 @@ describe('where Claude compacts too early', () => {
     await show()
     await user.click(tile(/summary of early/))
     expect(textOf(advice()!)).toContain('Claude compacts near 400k, and 1M is set')
-    expect(textOf(advice()!)).toContain('Its settings already say 1M. It was started with another size (--autocompact, --settings), or your organization sets one.')
+    expect(textOf(advice()!)).toContain('Its settings already say 1M. It was started before that, or with another size (--autocompact, --settings), or your organization sets one.')
     expect(textOf(advice()!)).not.toMatch(/autoCompactWindow|modelSettings/)
+  })
+
+  test('but where that is less than its person wants, it names both', async () => {
+    three(at(400_000, { compactSet: 500_000 }))
+    server.me.compactBelow = 1_000_000
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(advice()!)).toContain('Its settings already say 500k. It was started before that,')
+    expect(textOf(advice()!)).toContain('"autoCompactWindow": 1000000')
   })
 
   test('where the size is the one in the profile, it leads there', async () => {
@@ -1772,13 +1809,17 @@ describe('where Claude compacts too early', () => {
     expect(textOf(panel())).toContain('Claude compacts near 1M')
   })
 
-  test('the panel says that a conversation that rests is compacted too, and how to switch that off', async () => {
-    three({ ...at(1_000_000, { tokensIn: 250_000 }), state: 'done' })
+  test('the panel says first that a conversation that rests is compacted too, and how to switch that off', async () => {
+    three({ ...at(400_000, { tokensIn: 250_000 }), state: 'done' })
     await show()
     await user.click(tile(/summary of early/))
-    expect(textOf(advice('Compaction at rest')!)).toBe('Claude also compacts a conversation that rests for about an hour. "idleCompaction": false Copy the setting in settings.json of its Claude folder switches that off.')
+    expect(textOf(advice('Compaction at rest')!)).toBe('Claude also compacts a conversation that rests for about an hour. For this session: /config , the row Idle compaction . It applies right away.'
+      + ' For all that start later, in settings.json of its Claude folder: "idleCompaction": false Copy the setting')
     await user.click(within(panel()).getByRole('button', { name: 'Copy the setting' }))
     expect(await navigator.clipboard.readText()).toBe('"idleCompaction": false')
+    // That one comes within the hour, and the early size later.
+    expect(within(panel()).getAllByRole('group').map(g => g.getAttribute('aria-label'))).toEqual(['Compaction at rest', 'Claude compacts early'])
+    expect(textOf(panel()).indexOf('rests for about')).toBeLessThan(textOf(panel()).indexOf('Where Machine'))
     await user.keyboard('{Escape}')
     await user.click(tile(/summary of good/))
     expect(advice('Compaction at rest')).toBeNull()
@@ -1851,7 +1892,7 @@ describe('where Claude compacts too early', () => {
   const unsized = (startedAt = before(60)) => Object.assign(server.wall, {
     sessions: [
       session('good', 'mini', at(1_000_000)), session('bare', 'mini', { ...on('orchard', 'ORCH-2', 'fix'), startedAt, details: { folder: '/x' } }),
-      session('old', 'mini', { ...on('orchard', 'ORCH-3', 'fix'), startedAt, details: { contextPercent: 5, model: 'Opus 5.6' } }),
+      session('old', 'mini', { ...on('orchard', 'ORCH-3', 'fix'), startedAt, details: { contextPercent: 5, tokensIn: 50_000, model: 'Opus 5.6' } }),
     ],
   })
   const unknown = () => within(screen.getByRole('main')).queryByRole('button', { name: /size of compaction not known$/ })
@@ -1880,10 +1921,32 @@ describe('where Claude compacts too early', () => {
     unsized()
     await show()
     await user.click(tile(/summary of bare/))
-    expect(textOf(advice('Size of compaction')!)).toBe("Nobody knows here near which size Claude compacts. Shipwright's status line says it. This puts it in: /workflows-core:statusline Copy the command It takes Claude Code 2.1.336 or a newer one.")
+    expect(textOf(advice('Size of compaction')!)).toBe("Nobody knows here near which size Claude compacts. In that session, /autocompact without a size shows it at once. Shipwright's status line says it here. This command of Shipwright's plugin workflows-core puts it in: /workflows-core:statusline Copy the command It takes Claude Code 2.1.336 or a newer one.")
     await user.keyboard('{Escape}')
     await user.click(tile(/summary of good/))
     expect(advice('Size of compaction')).toBeNull()
+  })
+
+  test('one that was just compacted says it with its next answer', async () => {
+    unsized()
+    server.wall.sessions[2]!.details = { model: 'Opus 5.6', contextWindow: 1_000_000, tokensIn: 0 }
+    server.me.list = 'context'
+    await show()
+    expect(textOf(unknown()!)).toBe('1 session: size of compaction not known')
+    expect(textOf(tile(/summary of old/).querySelector('.foot')!)).toBe('Opus 5.6')
+    expect(textOf(region('Context'))).toContain("1 session tells no context: it needs Shipwright's status line. 1 session tells it with its next answer.")
+    await user.click(tile(/summary of old/))
+    expect(advice('Size of compaction')).toBeNull()
+    expect(textOf(panel())).toContain('Context and limits It says its size with its next answer.')
+  })
+
+  test('where the profile has a size, it has the place of the warning, but not beside one', async () => {
+    unsized()
+    server.me.compactBelow = 1_000_000
+    await show()
+    expect(unknown()!.classList.contains('wanted')).toBe(true)
+    await change([...server.wall.sessions, session('early', 'mini', at(400_000))])
+    expect([unknown()!.classList.contains('wanted'), warning() !== null]).toEqual([false, true])
   })
 
   test('nothing of it where no session says a size, or before the first answer', async () => {

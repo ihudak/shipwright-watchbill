@@ -55,14 +55,17 @@ function GoHereNext({ wide, ...p }: ViewProps & { wide: boolean }) {
 }
 
 function FullestContext(p: ViewProps) {
-  const { ranked, silent } = byContext(p.wall.sessions, p.early, p.unsized)
+  const { ranked, silent, later } = byContext(p.wall.sessions, p.early, p.unsized)
   const { order, ...watch } = useStill(ranked, p.sought !== undefined)
   return (
     <>
       <div className="q" {...watch}>{order.map(s => <ContextTile key={keyOf(s)} s={s} {...p} />)}</div>
-      {silent > 0 && (
+      {silent + later > 0 && (
         <p className="note">
-          {many(silent, 'session')} {silent === 1 ? 'tells no context: it needs' : 'tell no context: they need'} Shipwright's status line
+          {[
+            silent > 0 && `${many(silent, 'session')} ${silent === 1 ? 'tells no context: it needs' : 'tell no context: they need'} Shipwright's status line.`,
+            later > 0 && `${many(later, 'session')} ${later === 1 ? 'tells it with its' : 'tell it with their'} next answer.`,
+          ].filter(Boolean).join(' ')}
         </p>
       )}
     </>

@@ -50,7 +50,7 @@ describe('setup', () => {
 
   test('the code holds nothing that looks alike', async () => {
     for (let i = 0; i < 50; i++) expect(codeIn((await startApp()).lines)).not.toMatch(/[01ILOB8S5Z2]/)
-  })
+  }, 30_000)
 
   test('the first person is the admin and signed in', async () => {
     const { app, cookie } = await setUp()

@@ -2,7 +2,7 @@
 import { type ComponentType, useCallback, useEffect, useState } from 'react'
 import type { List, View } from '../../server/people.ts'
 import { useWall } from '../api.ts'
-import { earlyOf, unsizedOf } from '../model/context.ts'
+import { earlyOf, sizesOf } from '../model/context.ts'
 import { serverTime } from '../model/time.ts'
 import { Link } from '../router.tsx'
 import { Away } from '../views/Away.tsx'
@@ -46,7 +46,7 @@ export function WallPage({ view, list, team, wish, keep }: PageProps) {
   if (opened !== undefined && !session) setOpened(undefined)
   const own = wall.sessions.some(s => s.mine)
   const told = wall.sessions.some(s => s.mine && s.details)
-  const unsized = unsizedOf(wall.sessions, now)
+  const { unsized, later } = sizesOf(wall.sessions, now)
   const props: ViewProps = {
     wall, now, early, unsized, list, ...(sought && { sought }), found, open: s => setOpened(keyOf(s)), choose: list => keep({ list }),
   }
@@ -56,7 +56,7 @@ export function WallPage({ view, list, team, wish, keep }: PageProps) {
     setSought(to)
   }
   const warning = <EarlyCount n={early.size} lead={lead('early')} />
-  const quiet = <UnsizedCount n={unsized.size} lead={lead('unsized')} />
+  const quiet = <UnsizedCount n={unsized.size} wanted={wish !== null && !early.size} lead={lead('unsized')} />
   return (
     <>
       {!own && <Connect again={wall.machines.length > 0} team={team} />}
@@ -71,7 +71,7 @@ export function WallPage({ view, list, team, wish, keep }: PageProps) {
       )}
       {session && (
         <SessionPanel key={opened} wall={wall} now={now} s={session} early={early.get(session)}
-          unsized={unsized.has(session)} wish={wish} reload={reload} close={() => setOpened(undefined)} />
+          unsized={unsized.has(session)} later={later.has(session)} wish={wish} reload={reload} close={() => setOpened(undefined)} />
       )}
       {offline && <Away since={wall.now} now={now} />}
     </>

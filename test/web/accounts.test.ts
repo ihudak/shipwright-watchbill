@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { type Account, accountsOf, found, goesOnAt, inWords } from '../../web/model/accounts.ts'
-import { byContext, compacting, contextStep, earlyOf, inWordsOf, nearlyFull, rests, sizeFrom, sizeText, unsizedOf, usedOf } from '../../web/model/context.ts'
+import { byContext, compacting, contextStep, earlyOf, inWordsOf, nearlyFull, rests, sizeFrom, sizesOf, sizeText, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString() // from now
@@ -318,7 +318,7 @@ describe('the context', () => {
   })
 
   test('one that crashed has none any more', () => {
-    expect(byContext([full(90, { state: 'stopped', canDismiss: true })])).toEqual({ ranked: [], silent: 0 })
+    expect(byContext([full(90, { state: 'stopped', canDismiss: true })])).toEqual({ ranked: [], silent: 0, later: 0 })
     expect(byContext([full(90, { state: 'no-signal', canDismiss: true })]).ranked).toHaveLength(1)
   })
 
@@ -409,8 +409,8 @@ describe('where Claude compacts too early', () => {
     const [a, b, c, d, e] = [at(M, { contextPercent: 97 }), at(400 * K, { contextPercent: 3 }), at(400 * K, { contextPercent: 50 }),
       at(M, { contextPercent: 1 }, { state: 'no-signal' }), at(400 * K, { contextPercent: undefined })]
     const all = [a, b, c, d, e]
-    expect(byContext(all, earlyOf(all, M))).toEqual({ ranked: [c, b, e, a, d], silent: 1 }) // e tells no context all the same
-    expect(byContext(all)).toEqual({ ranked: [a, c, b, d], silent: 1 })
+    expect(byContext(all, earlyOf(all, M))).toEqual({ ranked: [c, b, e, a, d], silent: 0, later: 1 }) // e tells no context all the same
+    expect(byContext(all)).toEqual({ ranked: [a, c, b, d], silent: 0, later: 1 })
   })
 
   test.each<[string, number | null | undefined]>([
@@ -433,7 +433,7 @@ describe('where Claude compacts too early', () => {
 describe('where nobody says at which size Claude compacts', () => {
   const sized = (over: Partial<WallSession> = {}) => session({ compactAt: 1_000_000 }, over)
   const none = (over: Partial<WallSession> = {}, details: Details = { folder: '/x' }) => session(details, over)
-  const said = (...sessions: WallSession[]) => sessions.map(s => unsizedOf(sessions, now).has(s))
+  const said = (...sessions: WallSession[]) => sessions.map(s => sizesOf(sessions, now).unsized.has(s))
 
   test('it is said of a session where another of theirs says one', () => {
     expect(said(sized(), none(), none({}, { contextPercent: 9, autoCompact: true }))).toEqual([false, true, true])
@@ -447,16 +447,29 @@ describe('where nobody says at which size Claude compacts', () => {
     expect(said(sized(), none({ state: 'stopped', canDismiss: true }), none({ state: 'no-signal' }), session(undefined))).toEqual([false, false, false, false])
   })
 
+  test('nor of one whose status line is there and has no answer to say it by: a new one, or one that was just compacted', () => {
+    const line = { model: 'Opus 5.6', contextWindow: 1_000_000 }
+    const all = [sized(), none({}, { ...line, tokensIn: 0 }), none({}, { model: 'Opus 5.6' }), none({}, { contextWindow: 1_000_000 }),
+      none({ startedAt: iso(-1) }, line), none({}, { ...line, tokensIn: 5 }), none({}, { tokensIn: 0 }), none({ kind: 'background' }, line)]
+    const { unsized, later } = sizesOf(all, now)
+    expect(all.map(s => [unsized.has(s), later.has(s)])).toEqual([
+      [false, false], [false, true], [false, true], [false, true], [false, true], [true, false], [true, false], [false, false],
+    ])
+    expect(sizesOf(all.slice(1), now).later.size).toBe(0) // where no session says one, this one may never do
+    // So the list by context asks nobody for a status line that is there.
+    expect(byContext(all, new Map(), unsized)).toMatchObject({ silent: 3, later: 4 })
+  })
+
   test('nor of one in the background, which has no status line to say it', () => {
     const all = [sized({}), none({ kind: 'background' }), none({ kind: 'interactive' })]
     expect(said(...all)).toEqual([false, false, true])
-    expect(byContext(all, new Map(), unsizedOf(all, now)).silent).toBe(2) // it is not asked how full it is either
+    expect(byContext(all, new Map(), sizesOf(all, now).unsized).silent).toBe(2) // it is not asked how full it is either
   })
 
   test('in the list by context it stands by its fullness, and behind those that tell one where it tells none', () => {
     const all = [sized({ state: 'no-signal' }), none(), none({}, { contextPercent: 40 }), session({ compactAt: 1_000_000, contextPercent: 3 })]
     all[0]!.details!.contextPercent = 90
-    expect(byContext(all, new Map(), unsizedOf(all, now))).toEqual({ ranked: [all[2], all[3], all[1], all[0]], silent: 1 })
+    expect(byContext(all, new Map(), sizesOf(all, now).unsized)).toEqual({ ranked: [all[2], all[3], all[1], all[0]], silent: 1, later: 0 })
   })
 })
 
@@ -464,6 +477,8 @@ test('a conversation that rests is compacted too, from 200,000 tokens on', () =>
   const at = (tokensIn: number | undefined, over: Partial<WallSession> = {}, more: Details = {}) =>
     rests(session({ ...(tokensIn !== undefined && { tokensIn }), ...more }, { state: 'done', ...over }))
   expect([at(200_000), at(900_000, { state: 'needs-you' }), at(199_999), at(undefined)]).toEqual([true, true, false, false])
+  expect(at(300_000, { state: 'stopped', reason: 'Usage limit' })).toBe(true) // it waits for its limit to end
+  expect(at(300_000, { state: 'stopped', reason: 'Usage limit', canDismiss: true })).toBe(false) // it crashed
   // Not while it works, and not where Claude does not compact by itself, or nobody sits before it.
   expect([at(300_000, { state: 'working' }), at(300_000, { state: 'stopped' }), at(300_000, { mine: false }),
     at(300_000, {}, { autoCompact: false }), at(300_000, { kind: 'background' })]).toEqual([false, false, false, false, false])

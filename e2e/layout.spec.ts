@@ -38,7 +38,7 @@ async function open(browser: Browser, name: WallName) {
   await report()
   const wall: Wall = await (await page.request.get(`${served.url}/api/v1/wall`)).json()
   return {
-    page, wall, report, close: async () => { await page.close(); await served.stop() },
+    page, wall, report, ask, close: async () => { await page.close(); await served.stop() },
     show: async (view: 'grid' | 'paper' | 'needs-me' | 'project' | 'team') => {
       await ask('put', '/me', { view })
       await page.goto(served.url)
@@ -304,7 +304,7 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
 })
 
 test('the warning that Claude compacts too early moves nothing when it comes or goes, and is never cut', async ({ browser }) => {
-  const { page, show, report, close } = await open(browser, 'screens')
+  const { page, show, report, ask, close } = await open(browser, 'screens')
   // unsized: of every sixth session nothing is known but its folder, and of another its size is not.
   const compacts = (early: (i: number) => boolean, unsized = false): Look => (i, now) => ({
     ...quietInProject(i, now), details: {
@@ -317,10 +317,10 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
     for (const view of ['grid', 'paper', 'needs-me', 'project', 'team'] as const) {
       await report(compacts(() => false))
       await show(view)
-      const stand = async (some: boolean) => {
+      const stand = async (some: boolean, unknown = some) => {
         const warning = page.getByRole('button', { name: /compacts? early$/ })
         await expect(warning).toHaveCount(some ? 1 : 0)
-        await expect(page.getByRole('button', { name: /size of compaction not known$/ })).toHaveCount(some ? 1 : 0)
+        await expect(page.getByRole('button', { name: /size of compaction not known$/ })).toHaveCount(unknown ? 1 : 0)
         const at: Record<string, unknown> = {}
         for (const font of FONTS) {
           await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
@@ -343,14 +343,14 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
             expect(marks.filter(whole => !whole), where).toEqual([])
             expect(marks.length > 0, where).toBe(some && view !== 'needs-me')
             // And what is not known is said in full, or not at all.
-            const unknown = await page.locator('.card.unsized .foot').evaluateAll(feet => feet.map((foot) => {
+            const known = await page.locator('.card.unsized .foot').evaluateAll(feet => feet.map((foot) => {
               const [own, words] = [foot.getBoundingClientRect(), foot.lastElementChild!.getBoundingClientRect()]
               return words.top >= own.bottom ? 'not' : words.right <= own.right + 0.5 && words.left >= own.left - 0.5 ? 'full' : 'cut'
             }))
-            expect(unknown, where).not.toContain('cut')
+            expect(known, where).not.toContain('cut')
             const head = await page.locator('.subhead button.slot').evaluateAll(all => all.map(e => e.scrollWidth > e.clientWidth))
-            if (font === 'system-ui') expect(head, where).toEqual(some ? [false] : []) // in a wide font the title has it
-            if (some && view !== 'needs-me' && width === 2560) expect(unknown, where).toContain('full')
+            if (font === 'system-ui') expect(head, where).toEqual(unknown ? [false] : []) // in a wide font the title has it
+            if (unknown && view !== 'needs-me' && width === 2560) expect(known, where).toContain('full')
           }
         }
         return at
@@ -360,6 +360,15 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
       expect(await stand(true), view).toEqual(before)
       await report(compacts(() => false))
       expect(await stand(false), view).toEqual(before)
+      // Where somebody has said which size they want, what is not known has the place of the warning.
+      await ask('put', '/me', { compactBelow: 1_000_000 })
+      await show(view)
+      await report(compacts(() => false, true))
+      expect(await stand(false, true), view).toEqual(before)
+      await page.setViewportSize({ width: 1706, height: 950 })
+      const [line, unknown] = await Promise.all([page.locator('.subhead'), page.locator('.subhead .wanted')].map(e => e.boundingBox()))
+      expect(unknown!.x + unknown!.width, view).toBeCloseTo(line!.x + line!.width, 0)
+      await ask('put', '/me', { compactBelow: null })
     }
   } finally {
     await close()

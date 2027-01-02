@@ -16,14 +16,19 @@ export function contextStep(percent: number): 'low' | 'some' | 'much' | 'full' {
 const isOld = (s: WallSession): boolean => s.state === 'no-signal'
 // Claude Code draws a status line in a terminal alone in which somebody can sit, and that says all of this.
 const hasLine = (s: WallSession): boolean => s.kind !== 'background'
+// Its status line is there, and has no answer yet to say anything of the context by: a new session, or one that
+// was just compacted, which can rest like that for hours.
+const saysLater = (s: WallSession): boolean =>
+  hasLine(s) && (!!s.details?.model || !!s.details?.contextWindow) && !s.details.tokensIn
 const hasCrashed = (s: WallSession): boolean => s.state === 'stopped' && s.canDismiss
 
 // The fullest first, but before them those that Claude compacts too early, and those without a signal last:
 // what they said is old. Those of which something is said of the size belong to it too, also where they do not
-// say how full they are. silent: how many do not, and could. One that crashed has no context any more.
+// say how full they are. silent: how many do not, for want of a status line, and later: how many say it with
+// their next answer. One that crashed has no context any more.
 export function byContext(
   sessions: WallSession[], early: Warnings = new Map(), unsized: ReadonlySet<WallSession> = new Set(),
-): { ranked: WallSession[]; silent: number } {
+): { ranked: WallSession[]; silent: number; later: number } {
   const own = sessions.filter(s => s.mine && !hasCrashed(s))
   const tells = (s: WallSession) => s.details?.contextPercent !== undefined
   const ranked = own.filter(s => tells(s) || early.has(s) || unsized.has(s))
@@ -31,7 +36,8 @@ export function byContext(
   return {
     ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || Number(early.has(b)) - Number(early.has(a))
       || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
-    silent: own.filter(s => hasLine(s) && !tells(s)).length,
+    silent: own.filter(s => hasLine(s) && !tells(s) && !saysLater(s)).length,
+    later: own.filter(s => !tells(s) && saysLater(s)).length,
   }
 }
 
@@ -66,7 +72,8 @@ const WHY: Record<Early['why'], (size: string) => string> = {
 }
 export const inWordsOf = ({ at, want, why }: Early): string => `Claude compacts near ${short(at)}, and ${WHY[why](short(want))}`
 
-const ENOUGH = 0.9 // a tenth less is as good as the same, since the size is measured
+// A tenth less is as good as the same, since the size is measured.
+export const isEnough = (size: number, want: number): boolean => size >= want * 0.9
 const STEP = 10_000
 
 // The sessions that forget earlier than their person wants, so that somebody sees it before the first
@@ -85,7 +92,7 @@ export function earlyOf(sessions: WallSession[], wish?: number | null): Warnings
     // No model can have more than all of its context.
     const below = (size: number | undefined, why: Early['why']): Early | undefined => {
       const want = Math.min(size ?? 0, window || Infinity)
-      return at < want * ENOUGH ? { at, want, why } : undefined
+      return isEnough(at, want) ? undefined : { at, want, why }
     }
     const others = Math.round((most.get(window ?? 0) ?? 0) / STEP) * STEP // one that a person would set
     const early = wish ? below(wish, 'wish') : below(compactSet, 'set') ?? below(others, 'others')
@@ -95,24 +102,30 @@ export function earlyOf(sessions: WallSession[], wish?: number | null): Warnings
 
 const ANSWERED = 2 * 60_000 // a session this old has had its first answer
 
-// The sessions of which nobody says at which size Claude compacts them. The status line says it, and stands in
-// the same settings as the size: so where somebody forgot the one, the other is missing too. Only where
-// another session of this person says it, or nobody would know of it anyway.
-export function unsizedOf(sessions: WallSession[], now: string): ReadonlySet<WallSession> {
+// unsized: the sessions of which nobody says at which size Claude compacts them. The status line says it, and
+// stands in the same settings as the size: so where somebody forgot the one, the other is missing too.
+// later: those that say it with their next answer. Both only where another session of this person says it, or
+// nobody would know of it anyway.
+export function sizesOf(sessions: WallSession[], now: string): { unsized: ReadonlySet<WallSession>; later: ReadonlySet<WallSession> } {
   const own = sessions.filter(s => s.mine && s.details)
   const says = (s: WallSession) => compacting(s.details!) !== undefined
-  return new Set(own.some(says) ? own.filter(s => hasLine(s) && !says(s) && !isOld(s) && !hasCrashed(s)
-    && byTime(now, s.startedAt) >= ANSWERED) : [])
+  const open = own.some(says) ? own.filter(s => hasLine(s) && !says(s) && !isOld(s) && !hasCrashed(s)) : []
+  return {
+    unsized: new Set(open.filter(s => !saysLater(s) && byTime(now, s.startedAt) >= ANSWERED)),
+    later: new Set(open.filter(saysLater)),
+  }
 }
 export const UNSIZED = 'Size of compaction not known'
 
 const RESTS_FROM = 200_000
 
 // Whether Claude compacts it after an hour in which nobody writes, whatever size is set. By the documentation
-// that is so in sessions in which somebody sits, and not where Claude does not compact by itself.
-export const rests = ({ mine, state, kind, details: d }: WallSession): boolean =>
-  mine && (state === 'done' || state === 'needs-you') && kind !== 'background' && d?.autoCompact !== false
-  && (d?.tokensIn ?? 0) >= RESTS_FROM
+// that is so in sessions in which somebody sits, and not where Claude does not compact by itself. One that
+// waits for its usage limit to end rests too.
+export function rests({ mine, state, reason, canDismiss, kind, details: d }: WallSession): boolean {
+  const waits = state === 'done' || state === 'needs-you' || (state === 'stopped' && reason === 'Usage limit' && !canDismiss)
+  return mine && waits && kind !== 'background' && d?.autoCompact !== false && (d?.tokensIn ?? 0) >= RESTS_FROM
+}
 
 const [LEAST, MOST] = [100_000, 100_000_000] // Claude takes none that is smaller
 export const SIZE_RULE = 'Write a number of tokens from 100k to 100M, such as 1M, 400k or 1000000'

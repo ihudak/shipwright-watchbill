@@ -85,14 +85,15 @@ export function setSignInCookie(reply: FastifyReply, token: string): void {
 }
 
 // Sets req.person from the cookie. A sign-in in use is renewed, at most once a day. What a page asks by itself
-// while nobody looks at it is no use: a tab that somebody forgot would keep them signed in for ever.
+// while nobody looks at it is no use: a tab that somebody forgot would keep them signed in for ever. Nor is a
+// load of the page and its files, since such a tab also loads itself anew: what the page then asks is.
 export async function readSignIn(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const found = signInOf(req)
   if (!found) return
   const { db, now } = req.server
   const { token, hash, person, expires } = found
   req.person = person
-  if (req.headers['x-watchbill-unseen'] !== undefined) return
+  if (!req.url.startsWith('/api/') || req.headers['x-watchbill-unseen'] !== undefined) return
   const at = now()
   if (expires > at + LASTS - DAY) return
   db.prepare('UPDATE signin SET expires = ? WHERE token = ?').run(at + LASTS, hash)
