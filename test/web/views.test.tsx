@@ -536,7 +536,7 @@ describe('the panel', () => {
   const full: Required<Details> = {
     folder: '/home/marko/dev/orchard', repo: 'orchard-tools', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
-    contextPercent: 61, contextWindow: 1_000_000, compactAt: 400_000, autoCompact: false, tokensIn: 244_000, tokensOut: 11_000, costUsd: 4.2,
+    contextPercent: 61, contextWindow: 1_000_000, compactAt: 400_000, compactSet: 1_000_000, autoCompact: false, tokensIn: 244_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
     accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(14),
     plan: 'Enterprise', limits: [
@@ -548,7 +548,7 @@ describe('the panel', () => {
   }
   // What the panel says of each field, and of no other. The id of the account is there to tell two apart,
   // and says nothing to a person.
-  const says: Record<Exclude<keyof Details, 'accountId'>, string[]> = {
+  const says: Record<Exclude<keyof Details, 'accountId' | 'compactSet'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],

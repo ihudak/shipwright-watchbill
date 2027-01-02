@@ -163,6 +163,9 @@ direction of text (U+202A to U+202E, U+2066 to U+2069).
 - `sessions[].details.contextWindow`: the size of the model's context.
 - `sessions[].details.compactAt`: near this many tokens Claude summarizes the conversation by itself, which it
   calls compacting. It is often less than `contextWindow`: 400,000 of 1,000,000. An estimate does.
+- `sessions[].details.compactSet`: the size that the person has set for that, where another one is in force. Leave
+  it out where theirs is in force, or none is set. The pages take it as a warning: the session forgets earlier
+  than its person wants.
 - `sessions[].details.autoCompact`: `false` where that is switched off, and else `true`. Leave it out where you
   do not know it, and `compactAt` too.
 - `sessions[].details.contextPercent`: how full the context is, as Claude Code says it. That is a percentage of
@@ -170,6 +173,10 @@ direction of text (U+202A to U+202E, U+2066 to U+2069).
 
 The pages show `tokensIn` of `compactAt`, or of `contextWindow` where `autoCompact` is `false`. Where you send
 neither, they show the tokens alone. They never work out tokens from the percentage.
+
+They warn of a session whose `compactAt` is less than its person wants: less than the size in their profile,
+or, where they gave none there, where it has a `compactSet`, or another of their sessions with the same
+`contextWindow` has a larger `compactAt`. A tenth less is no warning, since an estimate does.
 
 ### Usage limits
 

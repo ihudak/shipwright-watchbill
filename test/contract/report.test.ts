@@ -83,12 +83,13 @@ test('where Claude compacts, and whether it does, each of them optional', () => 
   const details = (more: object) => reportFault({
     ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions: [{ ...s, details: { contextPercent: 61, ...more } }],
   })
-  for (const more of [{}, { compactAt: 400_000 }, { autoCompact: false }, { compactAt: 400_000, autoCompact: true }])
+  for (const more of [{}, { compactAt: 400_000 }, { autoCompact: false }, { compactAt: 400_000, autoCompact: true }, { compactAt: 400_000, compactSet: 1_000_000 }])
     expect(details(more), JSON.stringify(more)).toBeUndefined()
   expect(details({ autoCompact: 'off' })).toMatchObject({ field: 'sessions[0].details.autoCompact' })
   // The examples show a session of each kind, whose percentage is one of the right size.
   const all = everything.sessions.flatMap(one => one.details?.contextPercent === undefined ? [] : one.details)
   expect(all.map(d => d.autoCompact)).toEqual([true, false])
+  expect(all.map(d => d.compactSet)).toEqual([1_000_000, undefined])
   for (const d of all)
     expect(d.tokensIn! / (d.autoCompact ? d.compactAt! : d.contextWindow!) * 100).toBeCloseTo(d.contextPercent!)
 })
@@ -277,7 +278,7 @@ const refused: Record<string, [string, unknown][]> = {
     'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes', 'machine.container.cpus',
     'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
     'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
-    'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.tokensIn',
+    'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.compactSet', 'sessions.0.details.tokensIn',
   'sessions.0.details.tokensOut',
     'sessions.0.details.costUsd', 'sessions.0.details.runningMs',
     'sessions.0.details.limits.0.spent', 'sessions.0.details.limits.0.budget',
@@ -319,7 +320,7 @@ const wholeNumbers = [
   'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes',
   'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
   'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
-  'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.tokensIn',
+  'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.compactSet', 'sessions.0.details.tokensIn',
   'sessions.0.details.tokensOut', 'sessions.0.details.runningMs',
 ]
 const otherNumbers = [

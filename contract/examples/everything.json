@@ -96,6 +96,7 @@
         "contextPercent": 61,
         "contextWindow": 1000000,
         "compactAt": 400000,
+        "compactSet": 1000000,
         "autoCompact": true,
         "tokensIn": 244000,
         "tokensOut": 11000,

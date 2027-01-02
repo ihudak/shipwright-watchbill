@@ -99,6 +99,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.contextPercent` | How full the context is | Yes | No |
 | `sessions[].details.contextWindow` | The size of the model's context | Yes | No |
 | `sessions[].details.compactAt` | The size near which Claude summarizes the conversation by itself | Yes | No |
+| `sessions[].details.compactSet` | The size that you have set for that, where another one is in force | Yes | No |
 | `sessions[].details.autoCompact` | Whether Claude does that here | Yes | No |
 | `sessions[].details.tokensIn` | How many tokens stand in the context now | Yes | No |
 | `sessions[].details.tokensOut` | Tokens out | Yes | No |

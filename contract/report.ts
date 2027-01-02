@@ -137,6 +137,7 @@ const Details = Type.Object({
   contextPercent: Type.Optional(Percent),
   contextWindow: Type.Optional(Count), // the model's
   compactAt: Type.Optional(Count), // near this many tokens Claude summarizes the conversation by itself
+  compactSet: Type.Optional(Count), // the size that the person has set for it, where another one is in force
   autoCompact: Type.Optional(Type.Boolean()), // false where that is switched off
   tokensIn: Type.Optional(Count), // what stands in the context now
   tokensOut: Type.Optional(Count),
