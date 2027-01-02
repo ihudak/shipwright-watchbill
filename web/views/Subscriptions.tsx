@@ -135,14 +135,42 @@ function barsOf(limits: Limit[]): Limit[] {
   return [...limits.slice(0, PLACES - 1), rest.reduce((a, b) => (b.percent ?? 0) > (a.percent ?? 0) ? b : a)]
 }
 
-// Where there is little room, "starts again" goes word by word, and "monthly" before something else: the time
-// stays, and that it is used up.
-const Bar = ({ limit: { percent, lead, strong, tail } }: { limit: Limit }) => (
-  <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
-    <span className="words">
-      {lead}{strong && <b>{lead && ' '}{strong}</b>}
-      <span>{tail.split(/(starts |again | monthly(?=,))/).map((part, i) => i % 2 ? <span key={i} className={part.trim()}>{part}</span> : part)}</span>
-    </span>
-    <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
-  </div>
-)
+// The line of a limit in its parts. lead: which one it is, and keep: how full. more: words that go where there
+// is no room, the first of them first. last: the time, or what stands in its place, which is never cut.
+function partsOf({ lead, strong, tail }: Limit) {
+  const more: string[] = []
+  let last = tail.replace(/^,? /, '')
+  const take = (part: RegExp) => {
+    const found = part.exec(last)?.[0]
+    if (found === undefined) return
+    more.push(found.trim())
+    last = last.slice(found.length)
+  }
+  // "used up until Sun 03:43": the bar is red, and the time says the rest.
+  const until = strong === 'used up' && last.startsWith('until ')
+  if (until) more.push(strong)
+  for (const part of [/^monthly(, |$)/, /^used up (?=until)/, /^until /, /^starts /, /^again /, /^[A-Z][a-z]{2} (?=\d+ [A-Z])/]) take(part)
+  return { lead: lead.split(', '), keep: until ? '' : strong, comma: last !== '' && tail !== '' && !until ? ',' : '', more, last }
+}
+
+function Bar({ limit }: { limit: Limit }) {
+  const { percent } = limit
+  const { lead, keep, comma, more, last } = partsOf(limit)
+  const space = keep && ' ' // the style sets its own, and who copies the line gets these
+  return (
+    <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
+      <span className="words">
+        {lead[1] === undefined ? <span className="lead">{lead[0] && lead[0] + space}</span> : (
+          <span className="lead two"><span className="less">{lead[0]}, </span><span>{lead.slice(1).join(', ') + space}</span></span>
+        )}
+        <span className={keep.includes(' of ') ? 'keep amount' : 'keep'}>{keep && <b>{keep}</b>}{comma}{' '}</span>
+        <span className="rest">
+          {more.map((word, i) => <span key={word} style={{ order: more.length - i }}>{word === 'used up' ? <b>{word}</b> : word} </span>)}
+          {last.startsWith('free again ')
+            ? <span>free <span className="less">again</span> {last.slice('free again '.length)}</span> : last && <span>{last}</span>}
+        </span>
+      </span>
+      <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
+    </div>
+  )
+}

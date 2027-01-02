@@ -76,7 +76,7 @@ const look = (page: Page) => page.evaluate(() => {
 
   // Whatever holds something on the wall, and every text that is never shortened.
   const whole = '.sub, .limit, .mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .card > *, .top > *'
-  const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2'
+  const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2, .limit .words, .counts > *'
   const cut = all(main, `${whole}, ${texts}`).filter(seen).flatMap((e) => {
     const own = e.getBoundingClientRect()
     const name = `${e.className || e.tagName} ${e.textContent!.slice(0, 30)}`
@@ -227,6 +227,38 @@ for (const name of Object.keys(WALLS) as WallName[])
       await close()
     }
   })
+
+test('the time at which a limit starts again is whole at every width and in every font', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    await report(loud) // four limits, full ones too
+    await show('grid')
+    await page.locator('.sub button').first().click() // on a phone it is open then
+    for (const font of FONTS) {
+      await inFont(page, font)
+      for (let width = 340; width <= 2600; width += 45) {
+        await page.setViewportSize({ width, height: 950 })
+        const limits = await page.locator('.limit .words').evaluateAll(all => all.filter(words =>
+          words.getBoundingClientRect().width > 0 && /\d:\d\d$/.test(words.textContent!)).map((words) => {
+          // Where the last characters of its time are, and how far one can see.
+          const range = document.createRange()
+          const text = document.createTreeWalker(words, NodeFilter.SHOW_TEXT)
+          let last = text.nextNode()!
+          for (let node: Node | null = last; node; node = text.nextNode()) last = node
+          range.setStart(last, Math.max(0, last.nodeValue!.length - 5))
+          range.setEnd(last, last.nodeValue!.length)
+          const [end, room] = [range.getBoundingClientRect(), words.getBoundingClientRect()]
+          const whole = end.right <= room.right + 0.5 && end.left >= room.left && end.top < room.bottom - 2
+          return { said: words.textContent!, whole }
+        }))
+        expect(limits.length).toBeGreaterThan(3)
+        expect(limits.filter(l => !l.whole).map(l => l.said), `${width}, ${font}`).toEqual([])
+      }
+    }
+  } finally {
+    await close()
+  }
+})
 
 // What becomes known of an account, and what is no longer so, moves nothing below the subscriptions.
 test('the wall stands while accounts come, go, get a name, and pass an end', async ({ browser }) => {
@@ -579,11 +611,11 @@ test('no text moves a card by project and by team either', async ({ browser }) =
         const at: Record<string, Box[]> = {}
         for (const font of FONTS) {
           await inFont(page, font)
-          for (const width of WIDTHS) {
+          for (const width of [320, ...WIDTHS]) {
             await page.setViewportSize({ width, height: 950 })
             const { every, lost, sideways, cut } = await look(page)
             expect([lost, sideways], `${view}, ${width}, ${font}`).toEqual([[], []])
-            expect(cut.filter(text => text.startsWith('s card')), `${view}, ${width}`).toEqual([])
+            expect(cut.filter(text => /^(s card|st )/.test(text)), `${view}, ${width}, ${font}`).toEqual([])
             at[`${width}, ${font}`] = every
           }
         }

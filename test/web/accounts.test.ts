@@ -455,7 +455,10 @@ describe('where nobody says at which size Claude compacts', () => {
     expect(all.map(s => [unsized.has(s), later.has(s)])).toEqual([
       [false, false], [false, true], [false, true], [false, true], [false, true], [true, false], [true, false], [false, false],
     ])
-    expect(sizesOf(all.slice(1), now).later.size).toBe(0) // where no session says one, this one may never do
+    // Also where none of them says one now: those that were just compacted will.
+    const { unsized: others, later: next } = sizesOf(all.slice(1), now)
+    expect([others.size, next.size]).toEqual([2, 4])
+    expect(sizesOf([all[5]!, all[6]!, all[7]!], now)).toEqual({ unsized: new Set(), later: new Set() })
     // So the list by context asks nobody for a status line that is there.
     expect(byContext(all, new Map(), unsized)).toMatchObject({ silent: 3, later: 4 })
   })

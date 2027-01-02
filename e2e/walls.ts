@@ -26,7 +26,8 @@ const limitsOf = (i: number, now: number, percent: number): Details => ({
   limits: i % 3 === 2
     ? [{ name: 'usage', window: 'month', percent, spent: percent * 100, budget: 10_000 }]
     : ([['5h'], ['7d'], ['7d', 'Opus'], ['7d', 'Sonnet']] as const).map(([window, model], n) => ({
-      name: window, window, ...(model && { model }), percent: Math.max(0, percent - n), resetsAt: at(now, n ? -5000 : -200),
+      name: window, window, ...(model && { model }), percent: Math.max(0, percent - n), // Today, in some days, and in seven: "Sat 9 Jan, 02:13" is the longest that it can say.
+      resetsAt: at(now, [-200, -5000, -10_000, -10_000][n]!),
     })),
 })
 
@@ -57,10 +58,12 @@ export const loud: Look = (i, now) => ({
   },
 })
 
-// The same, where each keeps to its repository: a new one gets a button in the head of a project.
+// The same, where each keeps to its repository: a new one gets a button in the head of a project. Some are done,
+// so that the head counts all three.
 export const loudInPlace: Look = (i, now) => {
   const { details: { repo: _, ...details } = {}, ...does } = loud(i, now)
-  return { ...does, details }
+  const { reason: _why, ...done } = does
+  return i % 3 === 2 ? { ...done, state: 'done', details } : { ...does, details }
 }
 
 // Every third session on the first account, on the second, and on one that changes: what is told of it. Of a

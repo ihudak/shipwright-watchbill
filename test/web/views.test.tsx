@@ -1468,7 +1468,7 @@ describe('the foot of a card', () => {
   const footed = () => screen.getByRole('main').querySelector('.footed') !== null
 
   test.each<View>(['grid', 'paper', 'project', 'team'])('%s: context, model and effort, on one\'s own cards alone', async (view) => {
-    three(own(61.9, { model: 'Opus 5.6', effort: 'high' }), own(), own(7, { model: 'Sonnet 5.6' }))
+    three(own(61.9, { model: 'Opus 5.6', effort: 'high', tokensIn: 610_000 }), own(), own(7, { model: 'Sonnet 5.6', tokensIn: 70_000 }))
     await show(view)
     expect(foots()).toEqual(['61% Opus 5.6 · high', null, '7% Sonnet 5.6', ...view === 'team' ? [null] : []])
     expect(footed()).toBe(true) // all of them have the room
@@ -1880,8 +1880,13 @@ describe('where Claude compacts too early', () => {
     server.status = 401
     await pass(600_000)
     expect(location.pathname).toBe('/')
-    expect(document.title).toBe(`${SIGN} 1 · Watchbill`)
+    expect(document.title).toBe('Signed out · Watchbill')
     region('mini')
+    server.status = 200 // they signed in again in another tab
+    await pass(300_000)
+    expect(document.title).toBe(`${SIGN} 1 · Watchbill`)
+    server.status = 401
+    await pass(300_000)
     server.unseen = []
     await shown('visible')
     await waitFor(() => expect(location.pathname).toBe('/signin'))
