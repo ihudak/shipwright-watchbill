@@ -449,6 +449,14 @@ legend { margin-bottom: .4rem }
 .option { display: grid; gap: .35rem; justify-items: start; border-top: 1px solid var(--line); padding-top: .7rem }
 .option p { font-size: .82rem; color: var(--ink2) }
 
+/* How to connect a machine */
+.steps { margin-top: .5rem; padding-left: 1.4rem; display: grid; gap: .5rem; font-size: .9rem; grid-template-columns: minmax(0, 1fr) }
+.steps code { overflow-wrap: anywhere }
+.steps .copy { margin: .35rem 0 }
+
+/* A page that cannot go on */
+.box [role=alert] + .send { margin-top: .8rem }
+
 /* What stands there when something is missing */
 .connect p { margin-top: .5rem; font-size: .9rem }
 .connect code { display: inline-block; font-size: .95rem; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: .4rem .7rem; user-select: all; overflow-wrap: anywhere }

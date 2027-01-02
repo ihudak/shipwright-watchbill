@@ -13,6 +13,7 @@ import { SignIn } from './pages/SignIn.tsx'
 import { WallPage } from './pages/Wall.tsx'
 import { go, Link, usePath } from './router.tsx'
 import { Away } from './views/Away.tsx'
+import { Boundary } from './views/Boundary.tsx'
 import { StateMeaning } from './views/State.tsx'
 
 const VIEWS: [View, string][] = [
@@ -26,7 +27,7 @@ const isAlone = (path: string) => /^\/(setup|signin|invitation\/[^/]+)$/.test(pa
 
 export function App() {
   const path = usePath()
-  return isAlone(path) ? <Alone path={path} /> : <Framed path={path} />
+  return <Boundary>{isAlone(path) ? <Alone path={path} /> : <Framed path={path} />}</Boundary>
 }
 
 // An empty server opens Setup whatever the path: nobody can be signed in there, so every other page
@@ -97,10 +98,10 @@ function Page({ path, me, set }: { path: string; me: Me; set: (me: Me) => void }
       set({ ...me, list })
       call('PUT', '/me', { list }).catch(() => {}) // as with the view
     }
-    return <WallPage view={me.view} list={me.list} choose={choose} />
+    return <WallPage view={me.view} team={me.team} list={me.list} choose={choose} />
   }
   if (path === '/people' && me.admin) return <People me={me} set={set} />
-  if (path === '/keys') return <Keys />
+  if (path === '/keys') return <Keys team={me.team} />
   if (path === '/projects') return <Projects me={me} />
   if (path === '/profile') return <Profile me={me} set={set} />
   return <NoPage />

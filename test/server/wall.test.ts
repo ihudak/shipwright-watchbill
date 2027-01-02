@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
@@ -708,5 +709,31 @@ describe('the repository of a session', () => {
     const ana = addPerson(db)
     expect(send(db, ana, 1, { repo: 'book\u0007store\napi' }).repo).toBe('bookstore api')
     expect(() => send(db, ana, 2, { repo: ' \t ' })).toThrow('sessions[0].repo is empty')
+  })
+})
+
+describe('the answer of the wall', () => {
+  test('it is compressed for who takes that, and the same', async () => {
+    const { app } = await startApp()
+    const { id, cookie } = signedIn(app, 'Ana')
+    applyReport(app.db, id, report(randomUUID(), { sessions: Array.from({ length: 50 }, (_, i) => session(`s${i}`)) }), app.now())
+    const get = (encoding?: string) => app.inject({ url: '/api/v1/wall', headers: { cookie, ...(encoding !== undefined && { 'accept-encoding': encoding }) } })
+    const plain = await get()
+    expect(plain.headers['content-encoding']).toBeUndefined()
+    const { sessions } = plain.json() as Wall
+    expect(sessions).toHaveLength(50)
+    for (const encoding of ['gzip', 'br, GZIP;q=0.5', 'deflate, gzip, br, zstd', '*']) {
+      const res = await get(encoding)
+      expect([res.statusCode, res.headers['content-encoding'], res.headers.vary, res.headers['content-type']], encoding)
+        .toEqual([200, 'gzip', 'accept-encoding', plain.headers['content-type']])
+      expect(Number(res.headers['content-length'])).toBe(res.rawPayload.length)
+      expect(res.rawPayload.length).toBeLessThan(plain.rawPayload.length / 4)
+      expect((JSON.parse(gunzipSync(res.rawPayload).toString()) as Wall).sessions).toEqual(sessions)
+    }
+    for (const encoding of ['', 'br', 'identity', 'gzip;q=0', 'gzip; q=0.0, br', '*;q=0', 'xgzip']) {
+      const res = await get(encoding)
+      expect([res.headers['content-encoding'], res.headers.vary], encoding).toEqual([undefined, 'accept-encoding'])
+      expect((res.json() as Wall).sessions).toEqual(sessions)
+    }
   })
 })

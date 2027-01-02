@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Person } from '../server/people.ts'
 import type { Wall } from '../server/wall.ts'
+import { heardVersion } from './fresh.ts'
 import { clockAhead } from './model/time.ts'
 import { go } from './router.tsx'
 
@@ -32,6 +33,7 @@ export async function call<T>(method: string, path: string, body?: object): Prom
       ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
     })
     answer = await res.json()
+    heardVersion(res.headers.get('x-watchbill-version'))
   } catch {
     // Also what a proxy says in place of the server, which is no JSON.
     throw new ApiError(0, 'The server does not answer')

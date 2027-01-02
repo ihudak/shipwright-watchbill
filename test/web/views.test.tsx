@@ -7,6 +7,7 @@ import type { View } from '../../server/people.ts'
 import type { Wall, WallMachine, WallSession } from '../../server/wall.ts'
 import type { Me } from '../../web/api.ts'
 import { App } from '../../web/App.tsx'
+import { page } from '../../web/fresh.ts'
 import { Stream, textOf } from './helpers.ts'
 
 const NOW = '2026-12-31T12:00:00.000Z'
@@ -70,6 +71,7 @@ const wall = (): Wall => ({
 // Stands in for the server. down: it does not answer.
 const server = {
   wall: wall(), me: {} as Me, status: 200, down: false, asked: [] as string[],
+  version: undefined as string | undefined,
   answer(method: string, path: string, body: unknown): [number, unknown] {
     if (path === '/me' && method === 'PUT') this.me = { ...this.me, ...body as Partial<Me> }
     if (path === '/me') return [200, this.me]
@@ -89,7 +91,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   Object.assign(server, {
-    wall: wall(), status: 200, down: false, asked: [],
+    wall: wall(), status: 200, down: false, asked: [], version: undefined,
     me: {
       id: 'marko', email: 'marko@example.com', name: 'Marko', picture: null, gitName: null, admin: false,
       view: 'grid', list: 'next', team: true, ways: ['password'],
@@ -103,7 +105,7 @@ beforeEach(() => {
     if (server.down) throw new TypeError('Failed to fetch')
     if (server.status !== 200) return Response.json({ error: 'No' }, { status: server.status })
     const [status, answer] = server.answer(method, path, body && JSON.parse(body))
-    return Response.json(answer, { status })
+    return Response.json(answer, { status, headers: server.version ? { 'x-watchbill-version': server.version } : {} })
   })
   history.replaceState(null, '', '/')
 })
@@ -702,6 +704,36 @@ test('a project without a name is shown by its id', async () => {
   region('orchard-id')
 })
 
+describe('after an update of the server', () => {
+  test('a page that cannot show what it gets says so, with a button that loads it anew', async () => {
+    const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    await show()
+    server.wall = { ...server.wall, sessions: [{ ...server.wall.sessions[0]!, state: undefined as never, person: undefined as never }] }
+    await Stream.last.tell('change')
+    await pass(1000)
+    expect(textOf(screen.getByRole('main'))).toContain('This page cannot go on. Where the server was updated, loading the page anew helps.')
+    await user.click(screen.getByRole('button', { name: 'Load the page anew' }))
+    expect(reload).toHaveBeenCalledTimes(1)
+  })
+
+  test('it loads anew by itself, by what any answer says of the version', async () => {
+    const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
+    server.version = 'one'
+    await show()
+    document.documentElement.dispatchEvent(new Event('pointerleave')) // that of the tests before
+    await pass(120_000)
+    expect(reload).not.toHaveBeenCalled()
+    server.version = 'two'
+    await Stream.last.tell('change')
+    await pass(1000)
+    expect(reload).toHaveBeenCalled()
+    server.version = 'one'
+    await Stream.last.tell('change')
+    await pass(1000)
+  })
+})
+
 describe('the frame', () => {
   test('the chosen view is saved, and opens next time', async () => {
     await show()
@@ -815,8 +847,23 @@ describe('without sessions', () => {
     await show()
     const main = screen.getByRole('main')
     expect(textOf(main)).toContain(`watchbill connect ${location.origin}`)
-    expect(textOf(main)).toContain('Run this in a terminal, not in Claude')
+    const steps = within(main).getAllByRole('listitem').map(textOf)
+    expect(steps).toEqual([
+      'In Claude Code, type /workflows-core:watchbill . It sets up the command watchbill .',
+      `In a terminal, not in Claude, run watchbill connect ${location.origin} . It asks for a key, which you make under Keys .`,
+    ])
     expect(within(main).getByRole('link', { name: 'Keys' }).getAttribute('href')).toBe('/keys')
+    const guide = within(main).getByRole('link', { name: 'The guide' })
+    expect(guide.getAttribute('href')).toBe('https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md')
+    expect(textOf(main)).toContain('A team sees sessions only on projects that name this server.')
+  })
+
+  test('a server for one person says nothing of a team', async () => {
+    Object.assign(server.wall, { machines: [], sessions: [], projects: [] })
+    server.me.team = false
+    await show()
+    expect(textOf(screen.getByRole('main'))).toContain('watchbill connect')
+    expect(textOf(screen.getByRole('main'))).not.toContain('A team')
   })
 
   test("colleagues' sessions do not hide it, and stay in the view of the team", async () => {

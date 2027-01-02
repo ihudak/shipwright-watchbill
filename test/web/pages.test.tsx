@@ -670,7 +670,15 @@ describe('keys', () => {
     await user.type(await field('Name'), 'workstation{Enter}')
     const key = (await screen.findByText(/^wbk_[\w-]{43}$/)).textContent
     expect(page()).toContain(`watchbill connect ${location.origin}`)
-    expect(page()).toContain('Run this in a terminal, not in Claude')
+    const made = screen.getByRole('group', { name: 'The key workstation' })
+    expect(within(made).getAllByRole('listitem').map(textOf)).toEqual([
+      'In Claude Code, type /workflows-core:watchbill . It sets up the command watchbill .',
+      expect.stringMatching(/^In a terminal, not in Claude, run this: watchbill connect .* It asks for the key. This is workstation , and it is shown only now: wbk_/),
+    ])
+    const guide = within(made).getByRole('link', { name: 'The guide' })
+    expect([guide.getAttribute('href'), guide.getAttribute('target')])
+      .toEqual(['https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md', '_blank']) // the key stays
+    expect(textOf(made)).toContain('A team sees sessions only on projects that name this server.')
     expect(page()).toContain('shown only now')
     await press('Copy the command')
     expect(await navigator.clipboard.readText()).toBe(`watchbill connect ${location.origin}`)

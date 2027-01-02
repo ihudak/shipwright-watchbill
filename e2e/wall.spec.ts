@@ -74,6 +74,7 @@ function contrast(text: string, behind: string): number {
 const wallOf = async (page: Page): Promise<Wall> => (await page.request.get(`${url}/api/v1/wall`)).json()
 
 test('from an empty server to a wall that two people look at', async ({ browser }) => {
+  test.setTimeout(150_000)
   const errors: string[] = []
   const owner = await watch(await browser.newContext({ viewport: { width: 1600, height: 1000 } }), errors)
   const tiles = owner.locator('main button.s, main button.cell')
@@ -285,6 +286,36 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await owner.reload()
     await expect(list.getByRole('button').first()).toContainText('97%')
     await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Go here next' }).click()
+  })
+
+  await test.step('a page loads anew when the server has become another, once, and not under a hand', async () => {
+    let loads = 0
+    const count = () => { loads++ }
+    owner.on('load', count)
+    await owner.route(/\/api\/v1\/(?!events)/, async (route) => {
+      const response = await route.fetch()
+      await route.fulfill({ response, headers: { ...response.headers(), 'x-watchbill-version': 'another' } })
+    })
+    await grid.first().focus()
+    await owner.evaluate(() => dispatchEvent(new Event('online'))) // it asks again
+    await owner.waitForTimeout(6000)
+    expect(loads).toBe(0)
+    await owner.evaluate(() => (document.activeElement as HTMLElement).blur())
+    await owner.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerleave')))
+    await expect.poll(() => loads, { timeout: 8000 }).toBe(1)
+    await expect(grid.first()).toBeVisible()
+    await owner.waitForTimeout(6000)
+    expect(loads).toBe(1)
+    await owner.unroute(/\/api\/v1\/(?!events)/)
+    await owner.reload() // it knows the server's own version again
+    owner.off('load', count)
+  })
+
+  await test.step('the wall comes compressed', async () => {
+    const answer = owner.waitForResponse(`${url}/api/v1/wall`)
+    await owner.reload()
+    expect((await answer).headers()['content-encoding']).toBe('gzip')
+    await expect(grid.first()).toBeVisible()
   })
 
   await test.step('a panel opens and closes with the keyboard', async () => {

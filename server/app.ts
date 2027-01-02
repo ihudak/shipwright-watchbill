@@ -7,10 +7,12 @@ import type { Config } from './config.ts'
 import type { Db } from './db.ts'
 import { HttpError } from './errors.ts'
 import { createEvents, type Events } from './events.ts'
-import { existsSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, readFileSync } from 'node:fs'
 import { isIP } from 'node:net'
 import { join, sep } from 'node:path'
 import type { StandIns } from './oidc.ts'
+import about from '../package.json' with { type: 'json' }
 import { epicCheckRoutes } from './routes/epiccheck.ts'
 import { keyRoutes } from './routes/keys.ts'
 import { oidcRoutes } from './routes/oidc.ts'
@@ -85,6 +87,13 @@ function answer(log: (line: string) => void) {
 // The path of a request, or that of its route: a route also answers to its path written another way.
 const underApi = (path = '') => /^\/api(?![^/?])/.test(path)
 
+// What an open page goes by to see that the server was updated, so that it is older than its server. The
+// index names the built files, and each of these has a hash of what it holds in its name.
+function versionOf(dist: string): string {
+  const index = join(dist, 'index.html')
+  return createHash('sha256').update(about.version).update(existsSync(index) ? readFileSync(index) : '').digest('hex').slice(0, 12)
+}
+
 // Serves the built pages from this folder. The paths of the pages are known to the page itself, so
 // index.html answers every path that is neither a file nor under /api.
 function servePages(app: FastifyInstance, dist: string): void {
@@ -153,8 +162,10 @@ export function buildApp(o: BuildOptions): FastifyInstance {
   app.setErrorHandler(handle)
 
   const origin = config.PUBLIC_URL
+  const version = versionOf(pages)
   app.addHook('onRequest', async (req, reply) => {
     reply.header('content-security-policy', CSP)
+    if (underApi(req.url)) reply.header('x-watchbill-version', version)
     // Any answer can carry the sign-in cookie, so no cache that others share may store one. What has a
     // better rule sets it afterwards.
     reply.header('cache-control',

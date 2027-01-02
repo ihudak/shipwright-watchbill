@@ -106,3 +106,18 @@ test('an answer that sets the sign-in cookie is for this browser alone, and is n
     expect(res.headers['cache-control'], url).toBe('private, no-store')
   }
 })
+
+test('each answer under /api says which version the server is, which is another where the pages are', async () => {
+  const dist = built()
+  const version = async (pages: string, url = '/api/v1/start') => {
+    const { app } = await startApp({ pages })
+    return (await app.inject(url)).headers['x-watchbill-version']
+  }
+  const one = await version(dist)
+  expect(one).toMatch(/^[0-9a-f]{12}$/)
+  expect([await version(dist), await version(dist, '/api/v1/wall'), await version(dist, '/api/v1/nothing')]).toEqual([one, one, one])
+  expect(await version(dist, '/')).toBeUndefined()
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Watchbill</title><script src="/assets/index-other.js"></script>')
+  expect(await version(dist)).not.toBe(one)
+  expect(await version(missing)).toMatch(/^[0-9a-f]{12}$/)
+})
