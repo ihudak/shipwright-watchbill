@@ -184,6 +184,7 @@ describe('who is told of a change', () => {
     expect(await told(() => as(walt, 'PUT', '/api/v1/me', { name: 'Walt B' }))).toEqual(['walt', 'admin'])
     expect(await told(() => as(eve, 'PUT', '/api/v1/me', { name: 'Eve B' }))).toEqual(['eve', 'admin'])
     expect(await told(() => as(eve, 'PUT', '/api/v1/me', { view: 'team' }))).toEqual([])
+    expect(await told(() => as(eve, 'PUT', '/api/v1/me', { compactBelow: 1_000_000 }))).toEqual([])
   })
 
   test('of a role of a person', async () => {

@@ -332,11 +332,14 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     return [hours, limit(7 * 24 * 60, 3 * 24 * 60, seven, '7d')]
   }
 
-  // Most sessions are compacted at 400,000 tokens. Some are not by themselves, and of some nobody knows it, as
-  // where Claude Code is an older one: the percentage is then one of the whole window.
-  function contextOf({ i, context }: Slot): NonNullable<ReportedSession['details']> {
+  // Most sessions are compacted near 1,000,000 tokens, and those on one machine near 400,000, since somebody
+  // forgot to set it there. Some are not by themselves, and of some nobody knows it, as where Claude Code is an
+  // older one: the percentage is then one of the whole window.
+  function contextOf({ i, context, machine }: Slot): NonNullable<ReportedSession['details']> {
     const window = 1_000_000
-    const more = i % 7 === 0 ? { autoCompact: false } : i % 7 === 5 ? {} : { compactAt: 400_000, autoCompact: true }
+    const forgotten = machines[machine]!.name === 'homeserver'
+    const more = forgotten ? { compactAt: 400_000, autoCompact: true }
+      : i % 7 === 0 ? { autoCompact: false } : i % 7 === 5 ? {} : { compactAt: window, autoCompact: true }
     return { contextPercent: context, contextWindow: window, tokensIn: context * (more.compactAt ?? window) / 100, ...more }
   }
 

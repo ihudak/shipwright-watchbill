@@ -94,7 +94,7 @@ beforeEach(() => {
     wall: wall(), status: 200, down: false, asked: [], version: undefined,
     me: {
       id: 'marko', email: 'marko@example.com', name: 'Marko', picture: null, gitName: null, admin: false,
-      view: 'grid', list: 'next', team: true, ways: ['password'],
+      view: 'grid', list: 'next', compactBelow: null, team: true, ways: ['password'],
     },
   })
   Stream.all = []
@@ -547,12 +547,12 @@ describe('the panel', () => {
     runningMs: 9_000_000,
   }
   // What the panel says of each field, and of no other. The id of the account is there to tell two apart,
-  // and says nothing to a person.
+  // and says nothing to a person. The size that is set for compacting is said where another one is in force.
   const says: Record<Exclude<keyof Details, 'accountId' | 'compactSet'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
-    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], compactAt: ['Claude compacts at 400k'],
+    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], compactAt: ['Claude compacts near 400k'],
     autoCompact: ['Claude does not compact by itself here'], tokensIn: ['in 244k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
@@ -597,7 +597,7 @@ describe('the panel', () => {
     server.wall.sessions[0]!.details = { contextPercent: 61, contextWindow: 1_000_000, tokensIn: 244_000, compactAt: 400_000, autoCompact: true }
     await show()
     await user.click(tile(/w-two/))
-    expect(textOf(dialog())).toContain('Context and limits Context 61% 244k of 400k, Claude compacts at 400k')
+    expect(textOf(dialog())).toContain('Context and limits Context 61% 244k of 400k, Claude compacts near 400k')
   })
 
   test('a command that has ended, and a limit that was reset since', async () => {
@@ -1498,15 +1498,15 @@ describe('the list beside the wall', () => {
     server.me.list = 'context'
     await show()
     expect(list()).toEqual([
-      'mini S1D1P1 × Stopped 5m summary of stopped 99% 396k of 400k Claude compacts at 400k Opus 5.6 · high',
-      'mini S1D1P1 ▸ Working 5m ORCH-1 · fix 96% 384k of 400k Claude compacts at 400k Opus 5.6 · high',
+      'mini S1D1P1 × Stopped 5m summary of stopped 99% 396k of 400k Claude compacts near 400k Opus 5.6 · high',
+      'mini S1D1P1 ▸ Working 5m ORCH-1 · fix 96% 384k of 400k Claude compacts near 400k Opus 5.6 · high',
       // The style shows two lines of what comes last.
-      'mini S1D1P1 ✓ Done 5m summary of done 85% 340k of 400k Compact now, or let Claude do it? Claude compacts at 400k Opus 5.6 · high',
-      'mini S1D1P1 ! Needs you 5m summary of asks 80% 320k of 400k Compact now, or let Claude do it? Claude compacts at 400k Opus 5.6 · high',
-      'mini S1D1P1 ▸ Working 5m summary of low 3% 12k of 400k Claude compacts at 400k Opus 5.6 · high',
+      'mini S1D1P1 ✓ Done 5m summary of done 85% 340k of 400k Compact now, or let Claude do it? Claude compacts near 400k Opus 5.6 · high',
+      'mini S1D1P1 ! Needs you 5m summary of asks 80% 320k of 400k Compact now, or let Claude do it? Claude compacts near 400k Opus 5.6 · high',
+      'mini S1D1P1 ▸ Working 5m summary of low 3% 12k of 400k Claude compacts near 400k Opus 5.6 · high',
     ])
     expect(tile(/summary of done/, region('Context')).title.split('\n').slice(-4))
-      .toEqual(['summary of done', 'Compact now, or let Claude do it?', 'Claude compacts at 400k', 'context 85%, Opus 5.6, effort high'])
+      .toEqual(['summary of done', 'Compact now, or let Claude do it?', 'context 85%, Opus 5.6, effort high', 'Claude compacts near 400k'])
     expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line")
     await user.click(tile(/summary of low/, region('Context')))
     screen.getByRole('dialog')
@@ -1618,6 +1618,130 @@ describe('the list beside the wall', () => {
     server.me.list = 'context'
     await show()
     expect(textOf(region('Context'))).toContain('1 session tells no context: it needs')
+  })
+})
+
+describe('where Claude compacts too early', () => {
+  const at = (compactAt: number, more: Details = {}): Partial<WallSession> => ({
+    ...on('orchard', 'ORCH-1', 'fix'),
+    details: { contextPercent: 10, contextWindow: 1_000_000, tokensIn: 40_000, compactAt, model: 'Opus 5.6', effort: 'high', ...more },
+  })
+  // One that was forgotten, one as it should be, and the fullest of them all.
+  const three = (early: Partial<WallSession> = at(400_000)) => Object.assign(server.wall, {
+    sessions: [
+      session('good', 'mini', at(1_000_000)), session('early', 'mini', { ...early, epic: { key: 'ORCH-2' } }),
+      session('full', 'mini', { ...at(1_000_000, { contextPercent: 97 }), epic: { key: 'ORCH-3' } }),
+    ],
+  })
+  const warning = (words: string | RegExp = /compacts? early$/) => within(screen.getByRole('main')).queryByRole('button', { name: words })
+  const WHY = 'Claude compacts near 400k, and others of yours near 1M'
+  const change = async (sessions: WallSession[]) => {
+    server.wall = { ...server.wall, sessions }
+    await Stream.last.tell('change')
+    await pass(1000)
+  }
+  // What a screen reader is told of it, and what is seen: the style takes the shorter where there is no room.
+  const SIGN = '\u26A0\uFE0E'
+  const SEEN = `Warning: ${WHY} ${SIGN} compacts near 400k`
+
+  test.each<View>(['grid', 'paper', 'project', 'team'])('%s: the card says so in place of the model, and the others say it in the title alone', async (view) => {
+    three()
+    await show(view)
+    const card = (text: RegExp) => tile(text, screen.getByRole('main')) // of a card
+    const foot = (text: RegExp) => textOf(card(text).querySelector('.foot')!)
+    expect([foot(/summary of early/), foot(/summary of good/)]).toEqual([`10% ${SEEN}`, '10% Opus 5.6 · high'])
+    expect(card(/summary of early/).classList.contains('early')).toBe(true)
+    expect(card(/summary of good/).classList.contains('early')).toBe(false)
+    expect(card(/summary of early/).title.split('\n').slice(-2)).toEqual(['context 10%, Opus 5.6, effort high', WHY])
+    expect(card(/summary of good/).title.split('\n').at(-1)).toBe('Claude compacts near 1M')
+  })
+
+  test.each<[View, View]>([['grid', 'grid'], ['paper', 'grid'], ['needs-me', 'needs-me'], ['project', 'grid'], ['team', 'grid']])(
+    '%s: above the wall it says how many, and leads to them in the list by context', async (view, leads) => {
+      three()
+      await show(view)
+      await user.click(warning('1 session compacts early')!)
+      expect([server.me.view, server.me.list]).toEqual([leads, 'context'])
+      const entries = within(region('Context')).getAllByRole('button')
+      expect(entries.map(b => /ORCH-\d/.exec(textOf(b))![0])).toEqual(['ORCH-2', 'ORCH-3', 'ORCH-1'])
+      expect(document.activeElement).toBe(entries[0])
+      expect(textOf(entries[0]!)).toContain(`40k of 400k ${SIGN} ${WHY}`)
+      expect(textOf(entries[0]!)).not.toContain('Compact now')
+      // It leads there once, and takes no focus afterwards.
+      act(() => (document.activeElement as HTMLElement).blur())
+      await change([...server.wall.sessions])
+      expect(document.activeElement).toBe(document.body)
+    })
+
+  test.each<View>(['grid', 'paper', 'needs-me', 'project', 'team'])('%s: its place is there before it comes, and after it has gone', async (view) => {
+    three(at(1_000_000))
+    await show(view)
+    const place = () => screen.getByRole('main').querySelectorAll('.subhead').length
+    expect([warning(), place()]).toEqual([null, 1])
+    await change([session('a', 'mini', at(400_000)), session('b', 'mini', at(400_000)), session('c', 'mini', at(1_000_000))])
+    expect([textOf(warning()!), place()]).toEqual([`${SIGN} 2 sessions compact early`, 1])
+    await change([session('a', 'mini', at(1_000_000))])
+    expect([warning(), place()]).toEqual([null, 1])
+  })
+
+  test('by the size that stands in the profile', async () => {
+    three(at(1_000_000))
+    server.me.compactBelow = 2_000_000 // more than the model has
+    await show()
+    expect(warning()).toBeNull()
+    cleanup()
+    server.asked = []
+    three(at(400_000))
+    server.wall.sessions = [server.wall.sessions[1]!]
+    await show()
+    expect(tile(/summary of early/).title).toContain('Claude compacts near 400k, and you want 1M')
+    cleanup()
+    server.asked = []
+    server.me.compactBelow = 400_000
+    three()
+    await show()
+    expect(warning()).toBeNull()
+  })
+
+  test('the small map marks it, and says it to a screen reader', async () => {
+    three()
+    await show('needs-me')
+    const cells = [...screen.getByRole('main').querySelectorAll('.cell')].filter(c => c.querySelector('.warns'))
+    expect(cells.map(c => /summary of (\w+)/.exec(textOf(c))![1])).toEqual(['early'])
+    expect(textOf(cells[0]!)).toContain(WHY)
+  })
+
+  test('the panel says what to do, and each line can be copied', async () => {
+    three()
+    await show()
+    await user.click(tile(/summary of early/))
+    const dialog = screen.getByRole('dialog')
+    const advice = () => textOf(within(dialog).getByRole('group', { name: 'Claude compacts early' }))
+    expect(advice()).toBe([`${SIGN} ${WHY}`, 'In that session: /autocompact 1000000 Copy the command',
+      'For all that start later, in settings.json of its Claude folder: "autoCompactWindow": 1000000 Copy the line'].join(' '))
+    await user.click(within(dialog).getByRole('button', { name: 'Copy the command' }))
+    expect(await navigator.clipboard.readText()).toBe('/autocompact 1000000')
+    await user.click(within(dialog).getByRole('button', { name: 'Copy the line' }))
+    expect(await navigator.clipboard.readText()).toBe('"autoCompactWindow": 1000000')
+    expect(textOf(dialog)).toContain('Context 10% 40k of 400k, Claude compacts near 400k')
+  })
+
+  test('the panel of one in a container names the folder of its group, and that of another says nothing of it', async () => {
+    three({ ...at(400_000, { compactSet: 1_000_000 }), container: { name: 'orchard-48213' } })
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(screen.getByRole('dialog'))).toContain("in settings.json of the group's Claude folder:")
+    expect(textOf(screen.getByRole('dialog'))).toContain('Claude compacts near 400k, and 1M is set')
+    await user.keyboard('{Escape}')
+    await user.click(tile(/summary of good/))
+    expect(within(screen.getByRole('dialog')).queryByRole('group', { name: 'Claude compacts early' })).toBeNull()
+    expect(textOf(screen.getByRole('dialog'))).toContain('Claude compacts near 1M')
+  })
+
+  test.each<View>(['grid', 'project', 'team'])("%s: where the server is not told the details there is no place for it", async (view) => {
+    for (const s of server.wall.sessions) delete s.details
+    await show(view)
+    expect(screen.getByRole('main').querySelector('.subhead')).toBeNull()
   })
 })
 

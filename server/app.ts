@@ -40,7 +40,7 @@ const PAGES = join(import.meta.dirname, '..', 'dist') // where the build leaves 
 // How a person calls a field, where its name in the request does not do.
 const FIELDS: Record<string, string> = {
   code: 'setup code', email: 'e-mail address', gitName: 'Git name', team: 'choice of a team',
-  greyDays: 'number of days',
+  greyDays: 'number of days', compactBelow: 'size below which Claude should not compact',
 }
 
 // What a route's schema refused, as a sentence about the field.

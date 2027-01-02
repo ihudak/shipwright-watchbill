@@ -187,12 +187,16 @@ describe('the simulator', { timeout: 30_000 }, () => {
   test.each(['mockup', 'screens'] as const)('%s: sessions of which Claude compacts, does not, and of which that is not known', (wall) => {
     const all = rounds({ wall }, HOUR).flatMap(reports => sessionsOf(reports).map(s => s.details!))
     const kind = ({ compactAt, autoCompact }: typeof all[number]) => `${compactAt} ${autoCompact}`
-    expect(new Set(all.map(kind))).toEqual(new Set(['400000 true', 'undefined false', 'undefined undefined']))
+    expect(new Set(all.map(kind))).toEqual(new Set(['1000000 true', '400000 true', 'undefined false', 'undefined undefined']))
     // What is told fits together: the percentage is one of the size that counts.
     for (const d of all) expect(d.tokensIn! / (d.compactAt ?? d.contextWindow!) * 100, kind(d)).toBeCloseTo(d.contextPercent!)
     // And one of each of the first two kinds is nearly full from the start.
     const first = sessionsOf(rounds({ wall }, 1)[0]!).map(s => s.details!).filter(d => d.contextPercent! >= 80)
     expect(new Set(first.map(d => d.autoCompact))).toEqual(new Set([true, false]))
+    // On one machine they were forgotten: there Claude compacts early.
+    const early = rounds({ wall }, 1)[0]!.filter(r => r.sessions.some(s => s.details!.compactAt === 400_000))
+    expect(new Set(early.map(r => r.machine!.name))).toEqual(new Set(['homeserver']))
+    expect(early.flatMap(r => r.sessions).every(s => s.details!.compactAt === 400_000)).toBe(true)
   })
 
   test('all sessions of an account tell of the same limits, which only grow until they start again', () => {

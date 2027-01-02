@@ -1,6 +1,7 @@
 // One's own name, picture and ways to sign in.
 import { useEffect } from 'react'
-import { askMe, askStart, call, type Me, useAnswer, useLive } from '../api.ts'
+import { ApiError, askMe, askStart, call, type Me, useAnswer, useLive } from '../api.ts'
+import { SIZE_RULE, sizeFrom, sizeText } from '../model/context.ts'
 import { go, Link } from '../router.tsx'
 import { Face } from '../views/Person.tsx'
 import { Act, Form, Trouble, type Values, Wrong } from './Form.tsx'
@@ -11,8 +12,11 @@ export function Profile({ me, set }: { me: Me; set: (me: Me) => void }) {
   const { data, error, reload } = useLive(askMe)
   useEffect(() => { if (data) set(data) }, [data, set])
 
-  const save = async ({ name, picture, gitName }: Values) =>
-    set(await call<Me>('PUT', '/me', { name, picture: picture!.trim() || null, gitName }))
+  const save = async ({ name, picture, gitName, compactBelow }: Values) => {
+    const size = sizeFrom(compactBelow!)
+    if (size === undefined) throw new ApiError(400, SIZE_RULE, 'compactBelow')
+    set(await call<Me>('PUT', '/me', { name, picture: picture!.trim() || null, gitName, compactBelow: size }))
+  }
   return (
     <div className="page">
       <section className="box" aria-labelledby="profile">
@@ -27,6 +31,11 @@ export function Profile({ me, set }: { me: Me; set: (me: Me) => void }) {
             hint: 'An address that begins with https. Without one, the first letter of your name is shown.' },
           { name: 'gitName', label: 'Name in Git', autoComplete: 'off', defaultValue: me.gitName ?? '',
             hint: 'As it stands in your commits.' },
+          { name: 'compactBelow', label: 'Warn me where Claude compacts below', autoComplete: 'off',
+            defaultValue: sizeText(me.compactBelow),
+            hint: 'How many tokens a conversation should be able to hold before Claude shortens it by itself: 1M, 400k or '
+              + '1000000. If you leave it empty, you are warned where you have set another size for a session, or where '
+              + 'others of your sessions have more.' },
         ]} />
       </section>
       <Ways me={me} reload={reload} />

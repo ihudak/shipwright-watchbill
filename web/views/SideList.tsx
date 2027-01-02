@@ -15,6 +15,13 @@ export function SideList({ wide = false, ...p }: ViewProps & { wide?: boolean })
   const told = p.wall.sessions.some(s => s.mine && s.details)
   const list = told ? p.list : 'next'
   const full = nearlyFull(p.wall.sessions)
+  const section = useRef<HTMLElement>(null)
+  const { sought, found } = p
+  useEffect(() => {
+    if (!sought || list !== 'context') return
+    section.current!.querySelector('button')?.focus() // which also brings it in sight
+    found()
+  }, [sought, list, found])
   const more = (n: number | string) => `, ${n} nearly full`
   return (
     <div className={wide ? 'side wide' : 'side'}>
@@ -29,7 +36,7 @@ export function SideList({ wide = false, ...p }: ViewProps & { wide?: boolean })
           ))}
         </div>
       )}
-      <section aria-label={LISTS.find(([name]) => name === list)![1]}>
+      <section ref={section} aria-label={LISTS.find(([name]) => name === list)![1]}>
         <h2 className={told || wide ? 'unseen' : undefined}>{LISTS.find(([name]) => name === list)![1]}</h2>
         {list === 'next' ? <GoHereNext {...p} wide={wide} /> : <FullestContext {...p} />}
       </section>
@@ -48,7 +55,7 @@ function GoHereNext({ wide, ...p }: ViewProps & { wide: boolean }) {
 }
 
 function FullestContext(p: ViewProps) {
-  const { ranked, silent } = byContext(p.wall.sessions)
+  const { ranked, silent } = byContext(p.wall.sessions, p.early)
   const { order, ...watch } = useStill(ranked)
   return (
     <>

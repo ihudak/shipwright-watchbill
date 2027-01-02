@@ -14,15 +14,17 @@ export function contextStep(percent: number): 'low' | 'some' | 'much' | 'full' {
 }
 
 const isOld = (s: WallSession): boolean => s.state === 'no-signal'
+const hasCrashed = (s: WallSession): boolean => s.state === 'stopped' && s.canDismiss
 
-// The fullest first, and those without a signal last: what they said is old. silent: how many sessions do not
-// say it. One that crashed has no context any more.
-export function byContext(sessions: WallSession[]): { ranked: WallSession[]; silent: number } {
-  const own = sessions.filter(s => s.mine && !(s.state === 'stopped' && s.canDismiss))
-  const ranked = own.filter(s => s.details?.contextPercent !== undefined)
-  const percent = (s: WallSession) => s.details!.contextPercent!
+// The fullest first, but before them those that Claude compacts too early, and those without a signal last:
+// what they said is old. silent: how many sessions do not say it. One that crashed has no context any more.
+export function byContext(sessions: WallSession[], early: Warnings = new Map()): { ranked: WallSession[]; silent: number } {
+  const own = sessions.filter(s => s.mine && !hasCrashed(s))
+  const ranked = own.filter(s => s.details?.contextPercent !== undefined || early.has(s))
+  const percent = (s: WallSession) => s.details!.contextPercent ?? -1
   return {
-    ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
+    ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || Number(early.has(b)) - Number(early.has(a))
+      || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
     silent: own.length - ranked.length,
   }
 }
@@ -46,5 +48,60 @@ export function usedOf({ tokensIn, contextWindow, compactAt, autoCompact }: Deta
 // What happens when it is full, where that is known.
 export function compacting({ compactAt, autoCompact }: Details): string | undefined {
   if (autoCompact === false) return 'Claude does not compact by itself here'
-  return compactAt ? `Claude compacts at ${short(compactAt)}` : undefined
+  return compactAt ? `Claude compacts near ${short(compactAt)}` : undefined
+}
+
+// That Claude compacts a session too early: near at, where its person wants it near want. why: who says so.
+export type Early = { at: number; want: number; why: 'wish' | 'set' | 'others' }
+export type Warnings = ReadonlyMap<WallSession, Early>
+
+const WHY: Record<Early['why'], (size: string) => string> = {
+  wish: size => `you want ${size}`, set: size => `${size} is set`, others: size => `others of yours near ${size}`,
+}
+export const inWordsOf = ({ at, want, why }: Early): string => `Claude compacts near ${short(at)}, and ${WHY[why](short(want))}`
+
+const ENOUGH = 0.9 // a tenth less is as good as the same, since the size is measured
+const STEP = 10_000
+
+// The sessions that forget earlier than their person wants, so that somebody sees it before the first
+// compaction. wish: the size in their profile, which alone counts where there is one. Without it, the size
+// that is set for a session where another is in force, or what Claude leaves to another session of theirs with
+// a model of the same size: who has the same everywhere is not warned, and a forgotten one stands out. Of a
+// session without a signal nobody knows whether it still runs. What it said of its size counts for the others.
+export function earlyOf(sessions: WallSession[], wish?: number | null): Warnings {
+  const own = sessions.filter(s => s.mine && s.details?.compactAt && s.details.autoCompact !== false)
+  const most = new Map<number, number>() // by the size of the model's context
+  for (const { details: d } of own) if (d!.contextWindow)
+    most.set(d!.contextWindow, Math.max(d!.compactAt!, most.get(d!.contextWindow) ?? 0))
+
+  return new Map(own.filter(s => !isOld(s) && !hasCrashed(s)).flatMap((s): [WallSession, Early][] => {
+    const { compactAt: at, compactSet, contextWindow: window } = s.details as { compactAt: number } & Details
+    // No model can have more than all of its context.
+    const below = (size: number | undefined, why: Early['why']): Early | undefined => {
+      const want = Math.min(size ?? 0, window || Infinity)
+      return at < want * ENOUGH ? { at, want, why } : undefined
+    }
+    const others = Math.round((most.get(window ?? 0) ?? 0) / STEP) * STEP // one that a person would set
+    const early = wish ? below(wish, 'wish') : below(compactSet, 'set') ?? below(others, 'others')
+    return early ? [[s, early]] : []
+  }))
+}
+
+const [LEAST, MOST] = [100_000, 100_000_000] // Claude takes none that is smaller
+export const SIZE_RULE = 'Write a number of tokens from 100k to 100M, such as 1M, 400k or 1000000'
+
+// A size as a person types it: "1M", "400k", "1,000,000". null: nothing. undefined: no such size.
+export function sizeFrom(text: string): number | null | undefined {
+  const plain = text.replace(/[\s,_]/g, '').toLowerCase()
+  if (!plain) return null
+  const [, number, unit] = /^(\d+(?:\.\d+)?)([km]?)$/.exec(plain) ?? []
+  if (number === undefined) return
+  const size = Math.round(Number(number) * { '': 1, k: 1000, m: 1_000_000 }[unit as '' | 'k' | 'm'] * 1000) / 1000
+  return Number.isInteger(size) && size >= LEAST && size <= MOST ? size : undefined
+}
+
+// So that it reads as the same again.
+export function sizeText(size: number | null): string {
+  if (size === null) return ''
+  return sizeFrom(short(size)) === size ? short(size) : String(size)
 }

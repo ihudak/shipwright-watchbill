@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { type Account, accountsOf, found, goesOnAt, inWords } from '../../web/model/accounts.ts'
-import { byContext, compacting, contextStep, nearlyFull, usedOf } from '../../web/model/context.ts'
+import { byContext, compacting, contextStep, earlyOf, inWordsOf, nearlyFull, sizeFrom, sizeText, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString() // from now
@@ -342,15 +342,88 @@ describe('the context', () => {
   // The percentage is one of either size, by the version of Claude Code, so nothing is worked out from it.
   const context = { contextPercent: 96, contextWindow: 1_000_000, tokensIn: 384_000 }
   test.each<[string, Details, string | undefined, string | undefined]>([
-    ['of the size at which Claude compacts', { ...context, compactAt: 400_000, autoCompact: true }, '384k of 400k', 'Claude compacts at 400k'],
-    ['the same where only that size is told', { ...context, compactAt: 400_000 }, '384k of 400k', 'Claude compacts at 400k'],
+    ['of the size at which Claude compacts', { ...context, compactAt: 400_000, autoCompact: true }, '384k of 400k', 'Claude compacts near 400k'],
+    ['the same where only that size is told', { ...context, compactAt: 400_000 }, '384k of 400k', 'Claude compacts near 400k'],
     ['of the whole window where it does not', { ...context, autoCompact: false }, '384k of 1M', 'Claude does not compact by itself here'],
     ['whatever size is told then', { ...context, compactAt: 400_000, autoCompact: false }, '384k of 1M', 'Claude does not compact by itself here'],
     ['alone where nobody says which', context, '384k', undefined],
     ['alone where the size is not known', { ...context, autoCompact: true }, '384k', undefined],
     ['alone where the window is not known', { tokensIn: 95_500, autoCompact: false }, '95.5k', 'Claude does not compact by itself here'],
-    ['nothing where no tokens are told', { contextPercent: 96, contextWindow: 1_000_000, compactAt: 400_000 }, undefined, 'Claude compacts at 400k'],
+    ['nothing where no tokens are told', { contextPercent: 96, contextWindow: 1_000_000, compactAt: 400_000 }, undefined, 'Claude compacts near 400k'],
   ])('how much that is: %s', (_, details, used, what) => {
     expect([usedOf(details), compacting(details)]).toEqual([used, what])
+  })
+})
+
+describe('where Claude compacts too early', () => {
+  const K = 1000
+  const M = 1_000_000
+  const at = (compactAt: number | undefined, more: Details = {}, over: Partial<WallSession> = {}) =>
+    session({ contextPercent: 10, contextWindow: M, ...(compactAt !== undefined && { compactAt }), ...more }, over)
+  // What is said of each of them, in their order.
+  const said = (sessions: WallSession[], wish?: number) => {
+    const early = earlyOf(sessions, wish)
+    return sessions.map(s => early.has(s) ? inWordsOf(early.get(s)!) : undefined)
+  }
+
+  test('below the size that its person wants, whatever else is told', () => {
+    expect(said([at(400 * K), at(M), at(400 * K, { compactSet: 300 * K })], M))
+      .toEqual(['Claude compacts near 400k, and you want 1M', undefined, 'Claude compacts near 400k, and you want 1M'])
+    // Who wants 400k is not warned of it, also where others have more, or more is set.
+    expect(said([at(400 * K), at(M), at(400 * K, { compactSet: M })], 400 * K)).toEqual([undefined, undefined, undefined])
+  })
+
+  test('where the model has less than that, all that it has is enough', () => {
+    const small = (compactAt: number) => at(compactAt, { contextWindow: 200 * K })
+    expect(said([small(200 * K), small(150 * K)], M)).toEqual([undefined, 'Claude compacts near 150k, and you want 200k'])
+    expect(said([at(400 * K, { contextWindow: undefined })], M)).toEqual(['Claude compacts near 400k, and you want 1M'])
+  })
+
+  test('without a wish, where another size is set than is in force', () => {
+    expect(said([at(400 * K, { compactSet: M }), at(400 * K)])).toEqual(['Claude compacts near 400k, and 1M is set', undefined])
+    expect(said([at(400 * K, { compactSet: 200 * K })])).toEqual([undefined]) // it comes later than is set
+  })
+
+  test('or where another of theirs with a window of the same size has more', () => {
+    const words = 'Claude compacts near 400k, and others of yours near 1M'
+    expect(said([at(400 * K), at(M), at(400 * K), at(200 * K, { contextWindow: 200 * K })])).toEqual([words, undefined, words, undefined])
+    expect(said([at(400 * K), at(400 * K)])).toEqual([undefined, undefined]) // the same everywhere
+    expect(said([at(400 * K), at(M, {}, { mine: false })])).toEqual([undefined, undefined])
+    expect(said([at(400 * K), at(M, { autoCompact: false })])).toEqual([undefined, undefined])
+    expect(said([at(400 * K), at(M, {}, { state: 'no-signal', canDismiss: true })])).toEqual([words, undefined])
+    // An estimate gives a size that somebody could set.
+    expect(said([at(400 * K), at(987_321)])[0]).toBe('Claude compacts near 400k, and others of yours near 990k')
+  })
+
+  test('a tenth less is as good as the same, since it is measured', () => {
+    expect(said([at(900 * K), at(899 * K)], M)).toEqual([undefined, 'Claude compacts near 899k, and you want 1M'])
+  })
+
+  test('none of which it is not known, that does not compact, that crashed, or of which nothing is heard', () => {
+    expect(said([at(undefined), at(undefined, { compactSet: M }), at(400 * K, { autoCompact: false }),
+      at(400 * K, {}, { state: 'stopped', canDismiss: true }), at(400 * K, {}, { state: 'no-signal', canDismiss: true }),
+      session(undefined)], M)).toEqual(Array(6).fill(undefined))
+  })
+
+  test('in the list by context these come first, the fullest of them on top', () => {
+    const [a, b, c, d, e] = [at(M, { contextPercent: 97 }), at(400 * K, { contextPercent: 3 }), at(400 * K, { contextPercent: 50 }),
+      at(M, { contextPercent: 1 }, { state: 'no-signal' }), at(400 * K, { contextPercent: undefined })]
+    const all = [a, b, c, d, e]
+    expect(byContext(all, earlyOf(all, M))).toEqual({ ranked: [c, b, e, a, d], silent: 0 })
+    expect(byContext(all)).toEqual({ ranked: [a, c, b, d], silent: 1 })
+  })
+
+  test.each<[string, number | null | undefined]>([
+    ['1M', M], ['1 m', M], ['1.5M', 1_500_000], ['400k', 400 * K], ['400K', 400 * K], ['1000000', M], [' 1,000,000 ', M], ['', null], ['  ', null],
+    ['100k', 100 * K], ['99k', undefined], ['400', undefined], ['100M', 100 * M], ['101M', undefined], ['much', undefined], ['-1M', undefined],
+    ['1M tokens', undefined], ['0.1234567M', undefined],
+  ])('"%s" is a size of %s', (text, size) => {
+    expect(sizeFrom(text)).toBe(size)
+  })
+
+  test('a size is written so that it reads as the same', () => {
+    for (const [size, text] of [[M, '1M'], [400 * K, '400k'], [1_500_000, '1.5M'], [1_234_567, '1234567']] as const)
+      expect([sizeText(size), sizeFrom(text)]).toEqual([text, size])
+    expect(sizeText(null)).toBe('')
   })
 })

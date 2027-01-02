@@ -135,6 +135,19 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .fill { flex: 1 1 4.2rem; max-width: 9rem; display: flex; align-items: center; gap: .3rem; color: var(--ink); font-variant-numeric: tabular-nums }
 .fill .track { flex: 1; height: 4px }
 
+/* A warning: dark on the full yellow, which nothing else on the wall has as its ground. */
+.warns { background: var(--warn); color: var(--on-warn); font-weight: 700; border: 0; border-radius: 3px; padding: 0 .35em; white-space: nowrap }
+/* On a card it has its room first. What has none beside it goes to a second line, which does not show: first the
+   bar, and then the percentage, which is never cut. So they are laid out from the right, after something
+   without a width that holds the first line. Only where that is not enough the words go, and the size stays.
+   ch is the width of a digit, so it holds in any font. */
+.card.early > .foot { container-type: inline-size; flex-wrap: nowrap }
+.card.early .fill { flex: 1 1 0; min-width: 0; height: .95rem; flex-flow: row-reverse wrap; align-content: flex-start; gap: 1rem 0; overflow: hidden }
+.card.early .fill::before { content: ""; order: -2; height: .95rem }
+.card.early .fill > :last-child { order: -1; flex: none }
+.card.early .fill > .track { flex: 1 0 1rem; margin-right: .3rem }
+@container (width < 25ch) { .early .warns .what { display: none } }
+
 /* How full a machine is */
 .host { display: flex; flex-direction: column; gap: .35rem; min-width: 0 }
 .verdict { font-size: .75rem; font-weight: 600 }
@@ -245,13 +258,18 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .ctx .end { margin-left: auto }
 .ctx .says { height: 2rem; line-height: 1rem; overflow: hidden; color: var(--ink2) }
 .ctx .says > * { display: block }
+.ctx .warned > :first-child { background: var(--warn); color: var(--on-warn); border-radius: 3px; padding: 0 .25em }
 .ctx .says strong { color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
 
 /* The subscriptions, above the wall. The line at the head and each card have their height from the start,
    whatever is known: whose it is, who uses it, and four places for its limits. */
 .subs { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem }
-.subhead { flex: 0 0 100%; display: flex; align-items: baseline; gap: .6rem; height: 1.3rem; margin-bottom: -.25rem; white-space: nowrap }
-.subhead h2 { font-size: .82rem }
+.subhead { flex: 0 0 100%; min-width: 0; display: flex; align-items: baseline; gap: .6rem; height: 1.3rem; margin-bottom: -.25rem; white-space: nowrap }
+.subhead h2 { font-size: .82rem; flex: none }
+.subhead .slot { min-width: 0 }
+.subhead .warns { flex: none; margin-left: auto; font-size: .8rem; line-height: 1.3rem; border-radius: 4px }
+/* In the views without cards for the subscriptions. */
+.subhead:not(.subs > *) { margin: -.35rem 0 .35rem }
 .sub { --lines: 5.4rem; position: relative; flex: 1 1 24.5rem; max-width: 44rem; min-width: 0; height: calc(var(--lines) + .85rem + 2px); container-type: inline-size; background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 8px; padding: .4rem .6rem .45rem; font-size: .76rem; line-height: 1.3 }
 .sub.gone { visibility: hidden }
 .sub.open { outline: 2px solid var(--ink); outline-offset: -1px }
@@ -328,7 +346,9 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .cell.done { background: color-mix(in srgb, var(--c) 55%, var(--card)) }
 .cell.needs-you { color: var(--on-warn) }
 .cell.stopped { color: #fff }
-.cell.dim:not(.needs-you, .stopped, :hover, :focus-visible) { opacity: .3 }
+.cell .warns { display: block; width: max-content; margin: 0 auto; line-height: 1.1; padding: 0 .2em; outline: 1px solid var(--card) }
+.cell { overflow: hidden }
+.cell.dim:not(.needs-you, .stopped, .early, :hover, :focus-visible) { opacity: .3 }
 
 /* By project, and Team */
 .proj { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .9rem; margin-bottom: 1rem }
@@ -343,7 +363,14 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .repos .chip { background: none; color: var(--ink); max-width: 100% }
 .repos .chip:hover { border-color: var(--ink2) }
 .repos .chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--card) }
-.s.dim:not(.needs-you, .stopped, :hover, :focus-visible) { opacity: .3 }
+.s.dim:not(.needs-you, .stopped, .early, :hover, :focus-visible) { opacity: .3 }
+/* Of one that Claude compacts too early all fades but the warning. */
+:is(.s, .cell).dim.early:not(.needs-you, .stopped, :hover, :focus-visible) { background: var(--card); border-color: color-mix(in srgb, var(--line) 40%, var(--card)) }
+.s.dim.early:not(.next, .needs-you, .stopped, :hover, :focus-visible) { border-top-color: color-mix(in srgb, var(--c) 30%, var(--card)) }
+.s.next.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) { border-left-color: color-mix(in srgb, var(--c) 30%, var(--card)) }
+:is(.s, .cell).dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > :not(.card > .foot, .says, .warns),
+.card.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > .foot > :not(.warns),
+.ctx.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > .says > :not(.warned) { opacity: .3 }
 /* One that needs its person, or has stopped, never fades: its sign, its word and its edge stay, and the
    rest turns plain and grey. */
 .s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) { background: var(--card) }
@@ -454,6 +481,11 @@ legend { margin-bottom: .4rem }
 .steps { margin-top: .5rem; padding-left: 1.4rem; display: grid; gap: .5rem; font-size: .9rem; grid-template-columns: minmax(0, 1fr) }
 .steps code { overflow-wrap: anywhere }
 .steps .copy { margin: .35rem 0 }
+
+/* What to do where Claude compacts too early, in the panel */
+.advice { border: 1px solid var(--warn); border-left-width: 5px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, var(--card)); padding: .6rem .7rem; margin-top: .8rem; display: grid; gap: .35rem; grid-template-columns: minmax(0, 1fr) }
+.advice .copy { margin-bottom: .2rem }
+.advice button { font-size: .85rem }
 
 /* A page that cannot go on */
 .box [role=alert] + .send { margin-top: .8rem }

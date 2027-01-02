@@ -303,17 +303,85 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
   }
 })
 
-test('in the list by context each entry has the same height, and no question is cut', async ({ browser }) => {
+test('the warning that Claude compacts too early moves nothing when it comes or goes, and is never cut', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  const compacts = (early: (i: number) => boolean): Look => (i, now) => ({
+    ...quietInProject(i, now), details: {
+      contextPercent: 97, contextWindow: 1_000_000, tokensIn: 388_000, compactAt: early(i) ? 400_000 : 1_000_000, model: 'Opus 5.6', effort: 'high',
+      ...(i % 5 === 0 && NOBODY), // so that the line at the head is as full as can be
+    },
+  })
+  try {
+    for (const view of ['grid', 'paper', 'needs-me', 'project', 'team'] as const) {
+      await report(compacts(() => false))
+      await show(view)
+      const stand = async (some: boolean) => {
+        const warning = page.getByRole('button', { name: /compacts? early$/ })
+        await expect(warning).toHaveCount(some ? 1 : 0)
+        const at: Record<string, unknown> = {}
+        for (const font of FONTS) {
+          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 950 })
+            const { machines, every, list, subs, cut, lost, sideways } = await look(page)
+            const where = `${view}, ${width}, ${font}`
+            expect([lost, sideways, cut.filter(text => /warns|subhead/.test(text))], where).toEqual([[], [], []])
+            at[where] = { machines: machines.map(m => m.top), every, list: list?.top, subs }
+            // Each card that has it shows the size in full, and what stands beside it in full or not at all.
+            const marks = await page.locator('.card.early').evaluateAll(cards => cards.map((card) => {
+              const box = (e: Element) => e.getBoundingClientRect()
+              const [foot, mark] = [card.querySelector('.foot')!, card.querySelector('.warns')!]
+              const [percent, track] = [card.querySelector('.fill > :last-child')!, card.querySelector('.track')!]
+              const shown = (e: Element) => box(e).top < box(foot).bottom
+              if (shown(track) && !shown(percent)) return false // a bar says nothing without its number
+              return box(mark).left >= box(foot).left - 0.5 && box(mark).right <= box(foot).right + 0.5 && box(mark).width > 30
+                && (!shown(percent) || (box(percent).left >= box(foot).left - 0.5 && box(percent).right <= box(mark).left + 0.5))
+            }))
+            expect(marks.filter(whole => !whole), where).toEqual([])
+            expect(marks.length > 0, where).toBe(some && view !== 'needs-me')
+          }
+        }
+        return at
+      }
+      const before = await stand(false)
+      await report(compacts(i => i % 3 === 1))
+      expect(await stand(true), view).toEqual(before)
+      await report(compacts(() => false))
+      expect(await stand(false), view).toEqual(before)
+    }
+  } finally {
+    await close()
+  }
+})
+
+test('the warning leads to the list by context, also where that is far below', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    await report((i, now) => ({ ...quiet(i, now), details: { contextPercent: 90 - i, contextWindow: 1_000_000, compactAt: i === 9 ? 400_000 : 1_000_000 } }))
+    await page.setViewportSize({ width: 390, height: 700 })
+    await show('paper')
+    await page.getByRole('button', { name: '1 session compacts early' }).click()
+    const first = page.getByRole('region', { name: 'Context' }).getByRole('button').first()
+    await expect(first).toBeFocused()
+    await expect(first).toBeInViewport({ ratio: 1 })
+    await expect(first).toContainText('Claude compacts near 400k, and others of yours near 1M')
+  } finally {
+    await close()
+  }
+})
+
+test('in the list by context each entry has the same height, and no question or warning is cut', async ({ browser }) => {
   const { page, show, report, close } = await open(browser, 'screens')
   const more = { contextWindow: 1_000_000, tokensIn: 384_500, model: 'Opus 5.6 with a long context', effort: 'medium' }
-  const kinds = [{ ...more, compactAt: 400_000 }, { ...more, autoCompact: false }, { ...more, compactAt: 400_000, autoCompact: true }, {}]
+  const kinds = [{ ...more, compactAt: 400_000 }, { ...more, autoCompact: false }, { ...more, compactAt: 1_000_000, autoCompact: true }, {}]
   try {
     await report((i, now) => ({ ...quiet(i, now), details: { contextPercent: i % 2 ? 90 : 40, ...kinds[(i >> 1) % 4] } }))
     await show('grid')
     await page.getByRole('group', { name: 'List' }).getByRole('button', { name: /^Context/ }).click()
     const list = page.getByRole('region', { name: 'Context' })
     await expect(list.getByText('Compact it soon: Claude does not do it by itself here.').first()).toBeVisible()
-    await expect(list.getByText('Claude compacts at 400k').first()).toBeVisible()
+    await expect(list.getByText('Claude compacts near 400k, and others of yours near 1M').first()).toBeVisible()
+    await expect(list.getByText('Claude compacts near 1M').first()).toBeVisible()
     for (const view of ['grid', 'needs-me'] as const) {
       await show(view)
       await expect(list.getByRole('button').first()).toBeVisible()

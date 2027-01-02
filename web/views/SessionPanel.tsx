@@ -5,12 +5,13 @@ import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { lacksLimits, readingOf } from '../model/accounts.ts'
-import { compacting, contextStep, short, usedOf } from '../model/context.ts'
+import { compacting, contextStep, type Early, short, usedOf } from '../model/context.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
 import { size } from '../model/size.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
+import { Advice } from './Early.tsx'
 import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { aboutOf, projectOf, reasonOf, workOf } from './SessionTile.tsx'
@@ -18,9 +19,9 @@ import { StateMeaning } from './State.tsx'
 import { HowLimits } from './Subscriptions.tsx'
 import { many } from './words.ts'
 
-type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
+type PanelProps = { wall: Wall; now: string; s: WallSession; early?: Early; close: () => void; reload: () => Promise<void> }
 
-export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
+export function SessionPanel({ wall, now, s, early, close, reload }: PanelProps) {
   return (
     <Dialog className="panel" labelledBy="panel-title" close={close}>
       <button type="button" className="x" onClick={close}>Close</button>
@@ -30,6 +31,7 @@ export function SessionPanel({ wall, now, s, close, reload }: PanelProps) {
       {aboutOf(s) && <p>{aboutOf(s)}</p>}
       {!s.mine && <Person s={s} />}
       {s.canDismiss && <Dismiss s={s} done={reload} />}
+      {early && <Advice early={early} inContainer={s.container !== undefined} />}
       <Facts wall={wall} now={now} s={s} />
     </Dialog>
   )

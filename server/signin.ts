@@ -206,17 +206,19 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
         gitName: Type.Optional(nameOrNull),
         view: Type.Optional(Type.Enum(VIEWS)),
         list: Type.Optional(Type.Enum(LISTS)),
+        compactBelow: Type.Optional(Type.Union([Type.Integer({ minimum: 100_000, maximum: 100_000_000 }), Type.Null()])),
       }, { additionalProperties: false }),
     },
   }, async (req) => {
     const { id } = requirePerson(req)
-    const { name, picture, gitName, view, list } = req.body
+    const { name, picture, gitName, view, list, compactBelow } = req.body
     const changes = {
       name: name === undefined ? undefined : nameFrom(name),
       picture: typeof picture === 'string' ? pictureFrom(picture) : picture,
       gitName: gitName === undefined ? undefined : textOrNull(gitName),
       view,
       list,
+      compactBelow,
     }
     // Others see the name and the picture, and nothing else of this.
     const shown = changes.name !== undefined || changes.picture !== undefined

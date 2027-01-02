@@ -144,6 +144,8 @@ export const UPGRADES = [
   'ALTER TABLE session ADD COLUMN repo TEXT',
   // Which list stands beside the wall, as view has which wall it is.
   'ALTER TABLE person ADD COLUMN list TEXT',
+  // Below how many tokens Claude should not compact the sessions of this person. Nobody else is told it.
+  'ALTER TABLE person ADD COLUMN compact_below INTEGER',
 ]
 
 const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)

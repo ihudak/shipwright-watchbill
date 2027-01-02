@@ -250,7 +250,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
 
   await test.step('a card for each subscription, and a pressed one fades the sessions of the others, but none that needs its person', async () => {
     const strip = owner.getByRole('region', { name: 'Subscriptions' })
-    await expect(strip.getByRole('button')).toHaveText(['Ana', 'Bookstore Ltd', 'Orchard Ltd'])
+    await expect(strip.getByRole('button')).toHaveText([/4 sessions compact early$/, 'Ana', 'Bookstore Ltd', 'Orchard Ltd'])
     await expect(strip).toContainText(/1 session: account not known.*5 hours 62%.*7 days 81%.*€425 of €1,000 monthly/)
     const places = () => grid.evaluateAll(all => all.map(card => card.getBoundingClientRect().toJSON()))
     const before = await places()
@@ -258,8 +258,15 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await owner.mouse.move(0, 0)
     const faded = async () => {
       const cards = await tiles.evaluateAll(all => all.map(card => ({
-        needs: card.matches('.needs-you, .stopped'), dim: card.matches('.dim'), opacity: getComputedStyle(card).opacity,
+        needs: card.matches('.needs-you, .stopped, .early'), dim: card.matches('.dim'), opacity: getComputedStyle(card).opacity,
       })))
+      // Of one that Claude compacts too early all fades but the warning.
+      const early = await owner.locator('main .dim.early:is(.card, .cell):not(.needs-you, .stopped)').evaluateAll(all => all.map((card) => {
+        const strength = (e: Element): number => Number(getComputedStyle(e).opacity) * (e === card ? 1 : strength(e.parentElement!))
+        return [strength(card.querySelector('.warns')!), strength(card.querySelector('b, span')!)]
+      }))
+      expect(early.length).toBeGreaterThan(0)
+      for (const one of early) expect(one).toEqual([1, 0.3])
       expect(cards.filter(c => c.dim && c.needs).length).toBeGreaterThan(1)
       expect(cards.filter(c => c.dim && !c.needs).length).toBeGreaterThan(1)
       // What sends no signal is fainter by itself.
@@ -282,9 +289,11 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: /^Context, \d nearly full$/ }).click()
     await expect(list.getByRole('button')).toHaveCount(24)
     await expect(list).toContainText('1 session tells no context') // the one that was reported anew, without details
-    await expect(list.getByRole('button').first()).toContainText('97%')
+    // First those that Claude compacts too early, and then the fullest.
+    await expect(list.getByRole('button').nth(3)).toContainText('Claude compacts near 400k, and others of yours near 1M')
+    await expect(list.getByRole('button').nth(4)).toContainText('97%')
     await owner.reload()
-    await expect(list.getByRole('button').first()).toContainText('97%')
+    await expect(list.getByRole('button').nth(4)).toContainText('97%')
     await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Go here next' }).click()
   })
 
@@ -470,6 +479,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       // Nothing of Marko's accounts and contexts, and no place for it. The note of the team names them.
       await expect(ana.getByRole('region', { name: 'Subscriptions' })).toHaveCount(0)
       await expect(ana.getByRole('group', { name: 'List' })).toHaveCount(0)
+      await expect(ana.locator('.early, .warns, .subhead')).toHaveCount(0)
       await expect(ana.locator('main .foot, main .footed')).toHaveCount(0)
       await expect(ana.locator('body')).not.toContainText(/\d%|5 hours|7 days|Opus|Sonnet|Enterprise|Ltd/)
       // Why a session of Marko's waits or stopped. The simulator of Ana sends no reason either.

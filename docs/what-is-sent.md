@@ -190,6 +190,8 @@ all of it is removed, but for the command and one small file that says where the
 ## Who sees what on the server
 
 - You see all that your own reports hold.
+- The size below which you want to be warned that Claude compacts a session stands in your profile on the
+  server, and in no report. Nobody else sees it.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
   command, repository, state, summary and since when. This holds also where your report held everything.
   They never see the path of your folder, nor your branch, nor where you make changes now, nor why a

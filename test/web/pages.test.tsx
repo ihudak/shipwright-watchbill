@@ -1305,6 +1305,25 @@ describe('the profile', () => {
     await waitFor(() => expect(personById(db, me)!.picture).toBeNull())
   })
 
+  test('the size below which Claude should not compact is typed in words, and can be taken away', async () => {
+    const me = asMarko()
+    open('/profile')
+    const size = await field('Warn me where Claude compacts below')
+    expect(size.value).toBe('')
+    await user.type(size, '400{Enter}')
+    await screen.findByRole('alert')
+    expect(described(size)).toContain('Write a number of tokens from 100k to 100M, such as 1M, 400k or 1000000')
+    expect(personById(db, me)!.compactBelow).toBeNull()
+    await user.clear(size)
+    await user.type(size, '1000000{Enter}')
+    await says('Saved')
+    expect(personById(db, me)!.compactBelow).toBe(1_000_000)
+    await waitFor(() => expect(size.value).toBe('1M'))
+    await user.clear(size)
+    await press('Save')
+    await waitFor(() => expect(personById(db, me)!.compactBelow).toBeNull())
+  })
+
   test('a change elsewhere shows, and leaves what is being typed', async () => {
     const me = asMarko()
     open('/profile')

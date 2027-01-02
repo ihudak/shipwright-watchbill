@@ -14,12 +14,14 @@ const DOCS = 'https://github.com/ihudak/shipwright/blob/main/plugins/workflows-c
 const SIGNS = { good: '+', warn: '–', crit: '!', unknown: '?' } // as the machines have them
 const OLD = 10 * 60_000 // a reading that says when it was made
 
-type Props = { wall: Wall; now: string; children: (dims: (s: WallSession) => boolean) => ReactNode }
+// warning: what stands at the right of the line at the head, where there is something to warn of.
+type Props = { wall: Wall; now: string; warning: ReactNode; children: (dims: (s: WallSession) => boolean) => ReactNode }
 
-export function Subscriptions({ wall, now, children }: Props) {
+export function Subscriptions({ wall, now, warning, children }: Props) {
   const { accounts, unknown } = accountsOf(wall.sessions, now)
   const [chosen, press] = usePressed(accounts)
   const places = usePlaces(accounts.length)
+  const lost = `${many(unknown.length, 'session')}: account not known`
   return (
     <>
       {accounts.length + unknown.length > 0 && (
@@ -27,7 +29,8 @@ export function Subscriptions({ wall, now, children }: Props) {
           {/* A line that is always there: what comes and goes on it moves nothing. */}
           <div className="subhead">
             <h2>Subscriptions</h2>
-            {unknown.length > 0 && <span className="slot">{many(unknown.length, 'session')}: account not known</span>}
+            {unknown.length > 0 && <span className="slot cut" title={lost}>{lost}</span>}
+            {warning}
           </div>
           {accounts.map((a) => {
             const pressed = a === chosen?.account
