@@ -21,10 +21,7 @@ machine that sends them, is part of Shipwright, in the plugin `workflows-core`: 
 the command `/workflows-core:watchbill`.
 [Connect a machine](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) in three steps.
 
-A team's server gets a session only where the project's `.dev-workflows/project.yml` names it. A later
-version of Shipwright writes that file, so until then only your own server shows sessions. The Epic check
-and the state of a project by BRD, PRD and Epic come later too. To see the wall without Shipwright, the
-simulator shows it with made-up sessions.
+A team's server gets a session only where the project's `.dev-workflows/project.yml` names it. [`/workflows-core:project`](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/project.md) writes that file, on any git host, and [gives the project its name](docs/install.md#a-projects-name). The Epic check and the state of a project by BRD, PRD and Epic come later. To see the wall without Shipwright, the simulator shows it with made-up sessions.
 
 No image is published yet: you build it from this repository.
 

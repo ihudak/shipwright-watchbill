@@ -6,7 +6,7 @@ import { maySeeEach } from './access.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { clean } from './intake.ts'
-import { dropPrivate, resolveProject } from './projects.ts'
+import { dropPrivate, resolveProject, standsAs } from './projects.ts'
 import { silence } from './wall.ts'
 
 type Other = EpicCheckAnswer['others'][number]
@@ -41,7 +41,7 @@ export function whoElse(db: Db, person: string, check: EpicCheck, now: number, s
       AND s.body_json ->> '$.command.works' = 1
       AND lower(s.body_json ->> '$.epic.key') = lower(:key)
     ORDER BY s.person, s.id`)
-    .all({ project: project.id, person, session: check.sessionId, key: check.key }) as Row[]
+    .all({ project: standsAs(db, person, project.id), person, session: check.sessionId, key: check.key }) as Row[]
   const sights = maySeeEach(db, person, rows)
   const isSilent = silence(db, now, startedAt)
 

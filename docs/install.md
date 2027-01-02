@@ -197,6 +197,16 @@ reached from the internet needs `https`.
 In a restricted container of AI-Containers, the server's name has to stand in the project's
 `allowlist-domains.d/custom.txt`, or its address in `allowlist-cidrs.d/custom.txt`.
 
+### A project's name
+
+Until a project has a name of its own, your wall shows it under its repository's name, and a team's server does not get it. To name it, type this in Claude Code:
+
+```
+/workflows-core:project <path of the specs repository>
+```
+
+It works with any git host. Merge the pull request that it leads you to. The next Shipwright command on each machine reads the name, and what the wall had before moves to the new name. [The command's page](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/project.md) says the rest, such as how to name your team's server in the file.
+
 ### Made-up sessions
 
 To see the wall at work without Shipwright, let the simulator send made-up sessions. It needs Node.js

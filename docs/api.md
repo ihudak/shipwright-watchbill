@@ -77,7 +77,9 @@ Scope `work`:
 For the Epic check with scope `work`: `project.id` does not begin with `addr:`.
 
 A project without `project.yml` has the id `addr:` and the SHA-256 of its address. It is for scope
-`everything` only, and only its reporter's person sees it.
+`everything` only, and only its reporter's person sees it. Once it has the file, send the `id` of the
+file, and the `addr:` id in `was`: from then on, what this person's other reporters still send under the
+`addr:` id stands with the named project, and changes nothing of that project itself.
 
 ## POST /api/v1/report
 
@@ -219,7 +221,8 @@ What the pages conclude:
 { "ok": true, "projects": [{ "id": "7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01", "status": "member" }] }
 ```
 
-`status` is the person's status in each project of the report:
+`status` is the person's status in each project of the report. An `addr:` id whose project has got its name
+is answered with the status in the named one, so with `pending` or `removed` too:
 
 | `status` | Meaning |
 |---|---|

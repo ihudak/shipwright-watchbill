@@ -6,6 +6,19 @@ import { HttpError } from './errors.ts'
 import { hashToken } from './secrets.ts'
 
 const MOST_PROJECTS = 300 // of one person, private ones not counted
+const MOST_RENAMED = 300 // of one person
+
+// Under which id a project stands that this person reports. One that they report under its address is
+// the one with an identity, once a report of theirs has said that it became that: else it would jump
+// between the two while one of their machines has not fetched the identity. It holds for this person
+// alone, and says nothing of whether they are in the project.
+export const standsAs = (db: Db, person: string, id: string): string => !isPrivate(id) ? id
+  : db.prepare('SELECT project FROM renamed_project WHERE person = ? AND id = ?').get(person, id)?.project as string ?? id
+
+// The person's status in a project that they have reported, by the id under which it stands. A private
+// one is theirs alone.
+export const statusIn = (db: Db, person: string, id: string): ProjectStatus =>
+  isPrivate(id) ? 'member' : rowOf(db, id, person)!.status
 
 // The person's status in the project that they report or ask about, which they join if they may. It
 // opens no transaction: the caller has one.
@@ -14,6 +27,9 @@ export function resolveProject(
 ): ProjectStatus {
   const servers = ref.servers ? JSON.stringify(ref.servers) : null // null leaves what is known
   if (isPrivate(ref.id)) {
+    // A machine that has not fetched the identity knows nothing better than what is known here.
+    const known = standsAs(db, person, ref.id)
+    if (known !== ref.id) return statusIn(db, person, known)
     db.prepare(`INSERT INTO private_project (person, id, name, servers) VALUES (?, ?, ?, ?)
       ON CONFLICT DO UPDATE SET name = excluded.name, servers = coalesce(excluded.servers, servers)`)
       .run(person, ref.id, ref.name, servers)
@@ -39,9 +55,20 @@ export function resolveProject(
 
   // The project has its identity now: what this person had under its address moves to it, whatever
   // their status is. dropPrivate takes the row of the address away.
-  if (ref.was !== undefined && isPrivate(ref.was))
+  if (ref.was !== undefined && isPrivate(ref.was)) {
     db.prepare('UPDATE session SET project = ? WHERE person = ? AND project = ?').run(ref.id, person, ref.was)
-  return rowOf(db, ref.id, person)!.status
+    rename(db, person, ref.was, ref.id)
+  }
+  return statusIn(db, person, ref.id)
+}
+
+// The last word counts: a project can get another identity.
+function rename(db: Db, person: string, id: string, project: string): void {
+  const { changes } = db.prepare(`INSERT INTO renamed_project (person, id, project) VALUES (?, ?, ?)
+    ON CONFLICT DO UPDATE SET project = excluded.project WHERE project <> excluded.project`).run(person, id, project)
+  if (changes) db.prepare(`DELETE FROM renamed_project WHERE person = :person AND rowid NOT IN
+    (SELECT rowid FROM renamed_project WHERE person = :person ORDER BY rowid DESC LIMIT :most)`)
+    .run({ person, most: MOST_RENAMED })
 }
 
 type Row = { status: ProjectStatus; key_hash: string | null; key_matches: number }
@@ -277,11 +304,12 @@ function acceptKey(db: Db, id: string, person: string, by: string): void {
 }
 
 // Forgets all of the project but its id and who was removed. Its sessions are then of no project, so
-// only their owners see them. It has no key and joining needs an admin, so that nobody who was kept
-// out can come in by reporting it first.
+// only their owners see them, and what is reported under its address stands for itself again. It has
+// no key and joining needs an admin, so that nobody who was kept out can come in by reporting it first.
 export function forgetProject(db: Db, id: string, trial = false): Outcome {
   return byAdmin(db, id, trial, () => {
     db.prepare('UPDATE session SET project = NULL WHERE project = ?').run(id)
+    db.prepare('DELETE FROM renamed_project WHERE project = ?').run(id)
     db.prepare('DELETE FROM member WHERE project = ? AND NOT removed').run(id)
     db.prepare(`UPDATE member SET key_hash = NULL, proved = NULL, says_approval = 0, name = NULL, named = NULL,
       servers = NULL WHERE project = ?`).run(id)

@@ -4,6 +4,7 @@ import { hearingOf } from '../access.ts'
 import { HttpError } from '../errors.ts'
 import { applyReport } from '../intake.ts'
 import { requireKey } from '../keys.ts'
+import { standsAs } from '../projects.ts'
 
 // What the reporters send.
 export const reportRoutes: FastifyPluginAsync = async (app) => {
@@ -21,7 +22,8 @@ export const reportRoutes: FastifyPluginAsync = async (app) => {
     const theirs = db.prepare(`SELECT DISTINCT project FROM session WHERE person = ? AND project IS NOT NULL
       AND (reporter = ? OR id IN (SELECT value FROM json_each(?)))`)
       .all(owner, report.reporter.id, JSON.stringify(report.sessions.map(s => s.id)))
-    const heard = hearingOf(db, [...report.projects.map(p => p.id), ...theirs.map(row => row.project as string)], owner)
+    const named = report.projects.map(p => standsAs(db, owner, p.id))
+    const heard = hearingOf(db, [...named, ...theirs.map(row => row.project as string)], owner)
     const answer = applyReport(db, owner, report, now())
     if (!answer.stale) events.tell(new Set([owner, ...heard()]))
     return answer
