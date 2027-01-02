@@ -15,9 +15,11 @@ export class Stream extends EventTarget {
   fail(readyState = 0) { this.readyState = readyState; return this.tell('error') }
 }
 
-// What an element says, with a space between two elements.
+// What an element says, with a space between two elements. Of a limit it is the whole sentence, and none of the
+// shorter ones that the style shows where there is less room.
 export function textOf(element: Element): string {
-  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT)
+  const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT,
+    node => node.parentElement!.closest('.fit[aria-hidden]') ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_ACCEPT)
   let text = ''
   for (let node = walker.nextNode(), last: Node | null = null; node; last = node, node = walker.nextNode())
     text += (last && last.parentNode !== node.parentNode ? ' ' : '') + node.nodeValue

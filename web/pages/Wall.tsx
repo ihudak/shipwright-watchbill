@@ -31,13 +31,13 @@ type PageProps = {
 }
 
 export function WallPage({ view, list, team, wish, keep }: PageProps) {
-  const { wall, ahead, offline, reload } = useWall()
+  const { wall, ahead, offline, signedOut, reload } = useWall()
   const now = useNow(ahead)
   const [opened, setOpened] = useState<string>()
   const [sought, setSought] = useState<ViewProps['sought']>()
   const found = useCallback(() => setSought(undefined), [])
   const early = earlyOf(wall?.sessions ?? [], wish)
-  useTitle(early.size)
+  useTitle(early.size, signedOut)
   if (!wall) return offline && <Away />
 
   const Chosen = VIEWS[view]

@@ -36,11 +36,12 @@ export const UnsizedCount = ({ n, wanted, lead }: { n: number; wanted: boolean; 
 )
 
 // Its tab shows the warning too, and a screen reader says it when it comes.
-export function useTitle(early: number): void {
+// signedOut: nobody is told anything here any more.
+export function useTitle(early: number, signedOut: boolean): void {
   useEffect(() => {
-    document.title = early ? `${SIGN} ${early} · Watchbill` : 'Watchbill'
+    document.title = signedOut ? 'Signed out · Watchbill' : early ? `${SIGN} ${early} · Watchbill` : 'Watchbill'
     return () => { document.title = 'Watchbill' }
-  }, [early])
+  }, [early, signedOut])
 }
 export const EarlySaid = ({ n }: { n: number }) =>
   <div className="unseen" aria-live="polite">{n > 0 && `Warning: ${earlyInWords(n)}`}</div>
