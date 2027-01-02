@@ -13,14 +13,21 @@ import { shortenSignIns } from './signin.ts'
 // The pages import these types, and nothing else of this file.
 export type ShownState = State | 'no-signal'
 
+// With the limits of its own, where it has some.
+type Container = { name: string; version?: string; mode?: string; cpus?: number; memoryBytes?: number }
+
+type Sizes = { cores: number; memoryBytes: number; diskBytes?: number }
+
 export type WallMachine = {
   id: string
   name: string
   os: string
+  arch: string
   cores: number
   memoryBytes: number
   load?: Load
   loadAt?: string
+  loadOf?: Sizes // what the percentages of the load are a part of, as the same reporter said it
   verdict: { level: string; text: string }
   signal: 'live' | 'silent' | 'no-sessions'
   lastSeen: string
@@ -31,16 +38,18 @@ export type WallSession = {
   person: { id: string; name: string; picture?: string }
   mine: boolean
   state: ShownState
-  reason?: string // only when mine, as are machine, container, place and details
+  kind?: 'interactive' | 'background' // only when mine, as are reason, machine, container, place and details
+  reason?: string
   since: string
   startedAt: string
   lastSeen: string
   summary: string
   project?: string // the id of one in the wall's projects
+  repo?: string // whoever sees the session sees it
   epic?: Epic
   command?: Command
   machine?: string // the id of one in the wall's machines
-  container?: string
+  container?: Container
   place?: Place
   details?: Details
   canDismiss: boolean
@@ -94,17 +103,22 @@ export function silence(db: Db, now: number, startedAt: number) {
 type IsSilent = ReturnType<typeof silence>
 
 type SessionRow = {
-  id: string; person: string; project: string | null; state: State; reason: string | null
+  id: string; person: string; project: string | null; repo: string | null; state: State; reason: string | null
   since: number; started: number; crashed: number | null; body_json: string
   name: string; picture: string | null; machine: string | null; machine_json: string | null
   last_seen: number; bye: number | null
 }
 type ReporterRow = { machine: string; machine_json: string; last_seen: number; bye: number | null }
-type Body = { summary: string; epic?: Epic; command?: Command; place?: Place; details?: Details }
-type MachineBody = {
-  name: string; os: string; cores: number; memoryBytes: number; load?: Load; loadAt?: number
-  container?: { name: string }
+type Body = {
+  kind: 'interactive' | 'background'; summary: string
+  epic?: Epic; command?: Command; place?: Place; details?: Details
 }
+type MachineBody = Sizes & {
+  name: string; os: string; arch: string; load?: Load; loadAt?: number; container?: Container
+}
+
+const sizesOf = ({ cores, memoryBytes, diskBytes }: Sizes): Sizes =>
+  ({ cores, memoryBytes, ...(diskBytes !== undefined && { diskBytes }) })
 
 // The same for a person and a name in any case, and says nothing of either.
 const machineId = (person: string, name: string) =>
@@ -118,12 +132,15 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
     live: r.bye === null && !isSilent(r),
   }))
   const live = all.filter(r => r.live)
-  const fromHost = (r: typeof all[number]) => r.body.load?.seenFrom === 'host'
+  const onMachine = (r: typeof all[number]) => !r.body.container && r.body.load?.seenFrom !== 'vm'
   const newest = all[0]!
-  const values = (all.find(fromHost) ?? newest).body
-  // Old values of a reporter that is gone say less than those of one that runs.
+  // What the machine is, one on the machine itself knows, also when it is gone: a container names its
+  // own system.
+  const values = (all.find(onMachine) ?? newest).body
+  // The load is that of the machine itself while it is heard, else of the one heard last. Old values of a
+  // reporter that is gone say less than those of one that runs.
   const loaded = (live.some(r => r.body.load) ? live : all).filter(r => r.body.load)
-  const from = loaded.find(fromHost) ?? loaded[0]
+  const from = loaded.find(r => r.live && onMachine(r)) ?? loaded[0]
 
   let load: Load | undefined
   if (from) {
@@ -133,8 +150,8 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
   }
   const signal = live.length ? 'live' : all.some(r => r.bye === null) ? 'silent' : 'no-sessions'
   return {
-    id, name: newest.body.name, os: values.os, cores: values.cores, memoryBytes: values.memoryBytes,
-    ...(load && { load, loadAt: iso(from!.body.loadAt!) }),
+    id, name: values.name, os: values.os, arch: values.arch, cores: values.cores, memoryBytes: values.memoryBytes,
+    ...(load && { load, loadAt: iso(from!.body.loadAt!), loadOf: sizesOf(from!.body) }),
     // A machine that is not live promises nothing, and the load of a reporter that is gone says nothing
     // of a live one. The memory is that of the reporter whose load it is.
     verdict: signal === 'live'
@@ -147,7 +164,7 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
 
 // startedAt: when the server started.
 export function readWall(db: Db, viewer: string, now: number, startedAt: number): Wall {
-  const rows = db.prepare(`SELECT s.id, s.person, s.project, s.state, s.reason, s.since, s.started, s.crashed,
+  const rows = db.prepare(`SELECT s.id, s.person, s.project, s.repo, s.state, s.reason, s.since, s.started, s.crashed,
       s.body_json, p.name, p.picture, r.machine, r.machine_json, r.last_seen, r.bye
     FROM session s JOIN person p ON p.id = s.person
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
@@ -174,6 +191,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
       id: row.id,
       person: { id: row.person, name: row.name, ...(row.picture !== null && { picture: row.picture }) },
       mine,
+      ...(mine && { kind: body.kind }),
       state,
       ...(mine && state !== 'no-signal' && row.reason !== null && { reason: row.reason }),
       since: iso(state === 'no-signal' ? row.last_seen : row.since),
@@ -181,6 +199,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
       lastSeen: iso(row.last_seen),
       summary: body.summary,
       ...(row.project !== null && { project: row.project }),
+      ...(row.repo !== null && { repo: row.repo }),
       ...(epic && { epic: { key: epic.key, ...(epic.title !== undefined && { title: epic.title }) } }),
       ...(command && {
         command: {
@@ -189,7 +208,7 @@ export function readWall(db: Db, viewer: string, now: number, startedAt: number)
         },
       }),
       ...(cardId && { machine: cardId }),
-      ...(machine?.container && { container: machine.container.name }),
+      ...(machine?.container && { container: machine.container }),
       ...(mine && body.place && { place: body.place }),
       ...(mine && body.details && { details: body.details }),
       canDismiss: mine && (silent || crashed),
@@ -244,16 +263,31 @@ export function dismiss(db: Db, viewer: string, id: string, now: number, started
 // Whose sessions and machines something happens to, and in which project.
 export type Touched = { person: string; project: string | null }
 
+// Who was heard last before this goes, after the days an admin set.
+export const silentSince = (db: Db, now: number): number => now - greyDays(db) * DAY
+
+// For a query: whether the reporter r runs on the machine itself. See card.
+const onMachine = (r: string) => `(${r}.machine IS NOT NULL AND ${r}.machine_json ->> '$.container' IS NULL
+  AND ${r}.machine_json ->> '$.load.seenFrom' IS NOT 'vm')`
+const sameMachine = (a: string, b: string) => `${a}.person = ${b}.person AND lower(${a}.machine) = lower(${b}.machine)`
+
+// For a query: others on the machine of r were heard since :grey, and of those that know what the machine
+// is, r was heard last. Its row stays for what it knows, also when nothing is heard from r any more.
+export const KNOWS_MACHINE = `(${onMachine('r')}
+  AND EXISTS (SELECT 1 FROM reporter o WHERE ${sameMachine('o', 'r')} AND o.id <> r.id AND o.last_seen >= :grey)
+  AND NOT EXISTS (SELECT 1 FROM reporter o WHERE ${sameMachine('o', 'r')} AND ${onMachine('o')}
+    AND (o.last_seen, o.rowid) > (r.last_seen, r.rowid)))`
+
 // What has been kept long enough: crashed sessions after a day, silent ones and the machines that
 // nothing is heard from after the days an admin set.
 export function expired(db: Db, now: number) {
-  const times = { grey: now - greyDays(db) * DAY, crashed: now - CRASHED_STAYS }
+  const times = { grey: silentSince(db, now), crashed: now - CRASHED_STAYS }
   const sessions = db.prepare(`SELECT s.person, s.id, s.project FROM session s
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
     WHERE iif(s.crashed IS NULL, r.last_seen < :grey, s.crashed < :crashed)`).all(times) as (Touched & { id: string })[]
   // Their sessions are all among those above: a crash is heard from the reporter itself.
-  const reporters = db.prepare('SELECT person, id, NULL AS project FROM reporter WHERE last_seen < ?')
-    .all(times.grey) as (Touched & { id: string })[]
+  const reporters = db.prepare(`SELECT person, id, NULL AS project FROM reporter r
+    WHERE last_seen < :grey AND NOT ${KNOWS_MACHINE}`).all({ grey: times.grey }) as (Touched & { id: string })[]
   return { sessions, reporters }
 }
 
@@ -269,8 +303,9 @@ export function turnedSilent(db: Db, from: number, now: number, startedAt: numbe
   return rows.filter(r => isSilent(r) && !wasSilent(r))
 }
 
-// Removes what has expired, and sign-ins and invitations that are past their time by more than a day.
-// True when something of a wall went.
+// Removes what has expired, sign-ins and invitations that are past their time by more than a day, and
+// after a day the reporters that said goodbye and have nothing on a wall, as `watchbill connect` leaves
+// one each time. True when something of a wall went.
 export function cleanUp(db: Db, now: number): boolean {
   return tx(db, () => {
     const { sessions, reporters } = expired(db, now)
@@ -279,6 +314,11 @@ export function cleanUp(db: Db, now: number): boolean {
     for (const person of new Set(sessions.map(s => s.person))) dropPrivate(db, person)
     const reporter = db.prepare('DELETE FROM reporter WHERE person = ? AND id = ?')
     for (const { person, id } of reporters) reporter.run(person, id)
+    // One that stays for what it knows of its machine is gone all the same, and no longer waited for.
+    db.prepare(`UPDATE reporter AS r SET bye = last_seen
+      WHERE bye IS NULL AND last_seen < :grey AND ${KNOWS_MACHINE}`).run({ grey: silentSince(db, now) })
+    db.prepare(`DELETE FROM reporter AS r WHERE bye IS NOT NULL AND machine IS NULL AND last_seen < ?
+      AND NOT EXISTS (SELECT 1 FROM session s WHERE s.person = r.person AND s.reporter = r.id)`).run(now - DAY)
     db.prepare('DELETE FROM signin WHERE expires < ?').run(now - DAY)
     db.prepare('DELETE FROM invitation WHERE expires < ?').run(now - DAY)
     return sessions.length + reporters.length > 0

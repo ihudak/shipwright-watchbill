@@ -7,7 +7,7 @@ already working on the Epic that you are about to start.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wall-dark.png">
-  <img src="docs/images/wall-light.png" alt="The wall: 25 made-up sessions on 4 machines in a grid of machines and virtual desktops, each session with its state, project and summary. Beside it the list Go here next.">
+  <img src="docs/images/wall-light.png" alt="The wall: 25 made-up sessions on 4 machines in a grid of machines and virtual desktops, each session with its state, project, summary and how full its context is. Above it three subscriptions with their limits, and a warning that Claude shortens four sessions too early, which their cards say too. Beside it the list Go here next.">
 </picture>
 
 Watchbill is a server that you host yourself, for your own sessions or your team's. It belongs to
@@ -16,12 +16,15 @@ software under the [MIT license](LICENSE).
 
 ## Status
 
-**The server and its pages work. Your real sessions cannot reach it yet.**
+**The server and its pages work, and your sessions can reach it.** The reporter, the program on your
+machine that sends them, is part of Shipwright, in the plugin `workflows-core`: you need a version that has
+the command `/workflows-core:watchbill`.
+[Connect a machine](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) in three steps.
 
-The reporter, the program on your machine that sends the sessions, is the next step. It will be part of
-Shipwright and does not exist yet, so neither does the command `watchbill connect` that the pages show.
-Until then, the simulator shows the wall with made-up sessions. The state of a project by BRD, PRD and
-Epic comes after that.
+A team's server gets a session only where the project's `.dev-workflows/project.yml` names it. A later
+version of Shipwright writes that file, so until then only your own server shows sessions. The Epic check
+and the state of a project by BRD, PRD and Epic come later too. To see the wall without Shipwright, the
+simulator shows it with made-up sessions.
 
 No image is published yet: you build it from this repository.
 
@@ -46,14 +49,17 @@ docker compose logs watchbill
 ```
 
 Open <http://localhost:8080>, and set the server up with the `Setup code` from the log. Then make a key
-under **Keys**, and run, with your key in place of `wbk_...`:
+under **Keys**, and run:
 
 ```
 npm ci --omit=dev
 ```
 
+The next line waits: paste the key and press Enter. Nothing shows, and the key does not land in your
+shell's history.
+
 ```
-export WATCHBILL_KEY=wbk_...
+read -rs WATCHBILL_KEY && export WATCHBILL_KEY
 ```
 
 ```

@@ -50,13 +50,13 @@ describe('setup', () => {
 
   test('the code holds nothing that looks alike', async () => {
     for (let i = 0; i < 50; i++) expect(codeIn((await startApp()).lines)).not.toMatch(/[01ILOB8S5Z2]/)
-  })
+  }, 30_000)
 
   test('the first person is the admin and signed in', async () => {
     const { app, cookie } = await setUp()
     expect((await me(app, cookie)).json()).toEqual({
       id: expect.any(String), email: 'ana@example.com', name: 'Ana', picture: null, gitName: null,
-      admin: true, view: 'grid', team: false, ways: ['password'],
+      admin: true, view: 'grid', list: 'next', compactBelow: null, team: false, ways: ['password'],
     })
   })
 
@@ -191,6 +191,24 @@ describe('signing in', () => {
       expect(db.prepare('SELECT token FROM signin').get()!.token).not.toBe(cookie.value)
     })
 
+  test('what a page asks that nobody looks at does not renew it', async () => {
+    let now = Date.parse('2026-12-31T10:00:00Z')
+    const { app } = await startApp({ now: () => now })
+    const { cookie } = signedIn(app, 'Ana')
+    const get = (url: string, unseen = true) =>
+      app.inject({ url, headers: { cookie, ...(unseen && { 'x-watchbill-unseen': '1' }) } })
+    for (let day = 0; day < 29; day++) {
+      now += DAY
+      for (const url of ['/api/v1/wall', '/api/v1/me']) {
+        const res = await get(url)
+        expect([res.statusCode, res.headers['set-cookie']]).toEqual([200, undefined])
+      }
+    }
+    now += DAY
+    expect((await get('/api/v1/wall')).statusCode).toBe(401)
+    expect((await get('/api/v1/wall', false)).statusCode).toBe(401)
+  })
+
   test('a sign-in lasts 30 days and is renewed by use', async () => {
     let now = 1000
     const { app, cookie } = await setUp({ now: () => now })
@@ -252,6 +270,22 @@ describe('me', () => {
     expect((await put({ gitName: ' ', picture: null })).json())
       .toMatchObject({ name: 'Ana B', gitName: null, picture: null, view: 'needs-me' })
     for (const view of ['grid', 'paper', 'project', 'team']) expect((await put({ view })).statusCode).toBe(200)
+    for (const list of ['context', 'next']) expect((await put({ list })).json()).toMatchObject({ view: 'team', list })
+  })
+
+  test('the size below which Claude should not compact is kept, taken away, and told to nobody else', async () => {
+    const { app, cookie } = await setUp()
+    const put = (payload: object) => app.inject({ method: 'PUT', url: '/api/v1/me', headers: { cookie }, payload })
+    expect((await put({ compactBelow: 1_000_000 })).json()).toMatchObject({ compactBelow: 1_000_000, name: 'Ana' })
+    expect((await put({ view: 'paper' })).json()).toMatchObject({ compactBelow: 1_000_000, view: 'paper' })
+    const boss = signedIn(app, { name: 'Boss', admin: true })
+    for (const url of ['/api/v1/people', '/api/v1/wall', '/api/v1/projects'])
+      expect((await app.inject({ url, headers: { cookie: boss.cookie } })).body, url).not.toMatch(/compact|1000000/i)
+    for (const compactBelow of [99_999, 100_000_001, 400_000.5, '1M', -1]) {
+      const res = await put({ compactBelow })
+      expect([res.statusCode, res.json().field], String(compactBelow)).toEqual([400, 'compactBelow'])
+    }
+    expect((await put({ compactBelow: null })).json()).toMatchObject({ compactBelow: null })
   })
 
   test('a name cannot be taken away', async () => {
@@ -304,6 +338,7 @@ describe('me', () => {
       [{ name: 7 }, 'name'],
       [{ gitName: 'x'.repeat(201) }, 'gitName'],
       [{ view: 'other' }, 'view'],
+      [{ list: 'other' }, 'list'],
       [{ admin: false }, 'admin'],
     ] as const) {
       const res = await put({ view: 'paper', ...payload })

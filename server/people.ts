@@ -8,6 +8,9 @@ import { hashPassword, hashToken, newToken } from './secrets.ts'
 
 export const VIEWS = ['grid', 'paper', 'needs-me', 'project', 'team'] as const
 export type View = typeof VIEWS[number]
+// The list beside the wall: where to go next, or whose context is the fullest.
+export const LISTS = ['next', 'context'] as const
+export type List = typeof LISTS[number]
 
 export type Person = {
   id: string
@@ -17,6 +20,8 @@ export type Person = {
   gitName: string | null
   admin: boolean
   view: View
+  list: List
+  compactBelow: number | null // they are warned where Claude compacts a session of theirs below it
 }
 
 export const PASSWORD = { minLength: 12, maxLength: 200 }
@@ -30,8 +35,12 @@ export function emailFrom(input: string): string {
   return email
 }
 
+// What no text keeps: control characters, and the marks that turn the direction of what follows them,
+// which could make one text read as another.
+export const UNSHOWN = /[\p{Cc}\u202A-\u202E\u2066-\u2069]/gu
+
 // A name as a person typed it, or null where nothing is left of it.
-export const textOrNull = (input: string | null): string | null => input?.replace(/\p{Cc}/gu, '').trim() || null
+export const textOrNull = (input: string | null): string | null => input?.replace(UNSHOWN, '').trim() || null
 
 // The name of a person, who is never shown without one.
 export function nameFrom(input: string | null): string {
@@ -41,10 +50,13 @@ export function nameFrom(input: string | null): string {
 }
 
 export function personById(db: Db, id: string): Person | null {
-  const row = db.prepare('SELECT id, email, name, picture, git_name, admin, view FROM person WHERE id = ?').get(id)
+  const row = db.prepare('SELECT id, email, name, picture, git_name, admin, view, list, compact_below FROM person WHERE id = ?')
+    .get(id)
   if (!row) return null
-  const { git_name, admin, view, ...rest } = row
-  return { ...rest, gitName: git_name, admin: admin === 1, view: view ?? 'grid' } as Person
+  const { git_name, admin, view, list, compact_below, ...rest } = row
+  return {
+    ...rest, gitName: git_name, admin: admin === 1, view: view ?? 'grid', list: list ?? 'next', compactBelow: compact_below,
+  } as Person
 }
 
 // The id and the stored password of whoever has this address. password is null for one who has none.
@@ -62,11 +74,13 @@ export function insertPerson(
   return id
 }
 
-export type Changes = { name?: string | null; picture?: string | null; gitName?: string | null; view?: View }
+export type Changes = Partial<Pick<Person, 'name' | 'picture' | 'gitName' | 'view' | 'list' | 'compactBelow'>>
 
 // Changes what is given and leaves the rest.
 export function updatePerson(db: Db, id: string, changes: Changes): void {
-  const column = { name: 'name', picture: 'picture', gitName: 'git_name', view: 'view' } as const
+  const column = {
+    name: 'name', picture: 'picture', gitName: 'git_name', view: 'view', list: 'list', compactBelow: 'compact_below',
+  } as const
   for (const key of Object.keys(column) as (keyof Changes)[]) {
     const value = changes[key]
     if (value !== undefined) db.prepare(`UPDATE person SET ${column[key]} = ? WHERE id = ?`).run(value, id)

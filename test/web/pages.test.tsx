@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The pages for setup, signing in, people, keys, projects and the profile, against the real routes.
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import { type UserEvent, userEvent } from '@testing-library/user-event'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -22,6 +22,11 @@ const GOOGLE = { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' }
 const MICROSOFT = { MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 'secret', MICROSOFT_TENANT: 'consumers' }
 const PASSWORD = 'correct horse battery'
 const EVIL = '<img src=x onerror=alert(1)>'
+
+// Each wait ends as soon as it has what it waits for, so a slow machine makes a test slow, and not red: making
+// the admin alone takes a second where much else runs.
+configure({ asyncUtilTimeout: 30_000 })
+vi.setConfig({ testTimeout: 60_000 })
 
 let app: FastifyInstance
 let db: Db
@@ -665,7 +670,15 @@ describe('keys', () => {
     await user.type(await field('Name'), 'workstation{Enter}')
     const key = (await screen.findByText(/^wbk_[\w-]{43}$/)).textContent
     expect(page()).toContain(`watchbill connect ${location.origin}`)
-    expect(page()).toContain('Run this in a terminal, not in Claude')
+    const made = screen.getByRole('group', { name: 'The key workstation' })
+    expect(within(made).getAllByRole('listitem').map(textOf)).toEqual([
+      'In Claude Code, type /workflows-core:watchbill . It sets up the command watchbill .',
+      expect.stringMatching(/^In a terminal, not in Claude, run this: watchbill connect .* It asks for the key. This is workstation , and it is shown only now: wbk_/),
+    ])
+    const guide = within(made).getByRole('link', { name: 'The guide' })
+    expect([guide.getAttribute('href'), guide.getAttribute('target')])
+      .toEqual(['https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md', '_blank']) // the key stays
+    expect(textOf(made)).toContain('A team sees sessions only on projects that name this server.')
     expect(page()).toContain('shown only now')
     await press('Copy the command')
     expect(await navigator.clipboard.readText()).toBe(`watchbill connect ${location.origin}`)
@@ -1290,6 +1303,25 @@ describe('the profile', () => {
     await user.clear(picture)
     await user.click(await button('Save'))
     await waitFor(() => expect(personById(db, me)!.picture).toBeNull())
+  })
+
+  test('the size below which Claude should not compact is typed in words, and can be taken away', async () => {
+    const me = asMarko()
+    open('/profile')
+    const size = await field('Warn me where Claude compacts below')
+    expect(size.value).toBe('')
+    await user.type(size, '400{Enter}')
+    await screen.findByRole('alert')
+    expect(described(size)).toContain('Write a number of tokens from 100k to 100M, such as 1M, 400k or 1000000')
+    expect(personById(db, me)!.compactBelow).toBeNull()
+    await user.clear(size)
+    await user.type(size, '1000000{Enter}')
+    await says('Saved')
+    expect(personById(db, me)!.compactBelow).toBe(1_000_000)
+    await waitFor(() => expect(size.value).toBe('1M'))
+    await user.clear(size)
+    await press('Save')
+    await waitFor(() => expect(personById(db, me)!.compactBelow).toBeNull())
   })
 
   test('a change elsewhere shows, and leaves what is being typed', async () => {

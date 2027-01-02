@@ -98,11 +98,32 @@ test('an answer that sets the sign-in cookie is for this browser alone, and is n
   let now = Date.parse('2026-12-31T10:00:00Z')
   const { app } = await startApp({ pages: built(), now: () => now })
   let n = 0
-  for (const url of ['/api/v1/me', '/', '/a/page', '/assets/gone.js', '/assets/index-B1x2y3z4.js']) {
+  for (const url of ['/api/v1/me', '/api/v1/nothing', '/api/v1/start']) {
     const { cookie } = signedIn(app, `Person${n++}`)
     now += 2 * 24 * 60 * 60 * 1000 // a sign-in in use is renewed
     const res = await app.inject({ url, headers: { cookie } })
     expect(res.headers['set-cookie'], url).toContain('watchbill=')
     expect(res.headers['cache-control'], url).toBe('private, no-store')
   }
+  // What the page then asks renews it, and no load of its files: a page in the background also loads itself.
+  for (const url of ['/', '/a/page', '/assets/gone.js', '/assets/index-B1x2y3z4.js']) {
+    const { cookie } = signedIn(app, `Person${n++}`)
+    now += 2 * 24 * 60 * 60 * 1000
+    expect((await app.inject({ url, headers: { cookie } })).headers['set-cookie'], url).toBeUndefined()
+  }
+})
+
+test('each answer under /api says which version the server is, which is another where the pages are', async () => {
+  const dist = built()
+  const version = async (pages: string, url = '/api/v1/start') => {
+    const { app } = await startApp({ pages })
+    return (await app.inject(url)).headers['x-watchbill-version']
+  }
+  const one = await version(dist)
+  expect(one).toMatch(/^[0-9a-f]{12}$/)
+  expect([await version(dist), await version(dist, '/api/v1/wall'), await version(dist, '/api/v1/nothing')]).toEqual([one, one, one])
+  expect(await version(dist, '/')).toBeUndefined()
+  writeFileSync(join(dist, 'index.html'), '<!doctype html><title>Watchbill</title><script src="/assets/index-other.js"></script>')
+  expect(await version(dist)).not.toBe(one)
+  expect(await version(missing)).toMatch(/^[0-9a-f]{12}$/)
 })

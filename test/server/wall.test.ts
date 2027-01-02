@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { gunzipSync } from 'node:zlib'
 import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
@@ -115,6 +116,25 @@ describe('time', () => {
     expect(cleanUp(db, t0 + days * DAY + 1)).toBe(true)
     expect(wall(ana, t0 + days * DAY + 1)).toMatchObject({ machines: [], sessions: [] })
     expect(count(db, 'reporter')).toBe(0)
+  })
+
+  // What `watchbill connect` leaves, which tries its key with the goodbye of a reporter of its own.
+  test('cleanUp removes a reporter that said goodbye after a day, where it has no session and no machine', () => {
+    const { db, ana, send } = setUp()
+    const none = { machine: undefined }
+    send(ana, report('tried', none, true))
+    send(ana, report('speaks', none))
+    send(ana, report('known', {}, true))
+    send(ana, report('crashed', { ...none, sessions: [session('a')] }))
+    send(ana, report('crashed', { ...none, ended: crash('a', t0 + HOUR) }), t0 + HOUR)
+    send(ana, report('crashed', none, true), t0 + HOUR) // its session stays for a day from the crash
+    const left = () => db.prepare('SELECT id FROM reporter ORDER BY id').all().map(r => r.id)
+    cleanUp(db, t0 + DAY)
+    expect(left()).toEqual(['crashed', 'known', 'speaks', 'tried'])
+    expect(cleanUp(db, t0 + DAY + 1)).toBe(false) // nothing of a wall went
+    expect(left()).toEqual(['crashed', 'known', 'speaks'])
+    cleanUp(db, t0 + DAY + HOUR + 1)
+    expect(left()).toEqual(['known', 'speaks'])
   })
 
   test('cleanUp forgets a private project with its last session, and old sign-ins and invitations', () => {
@@ -367,8 +387,8 @@ describe('what is on the wall', () => {
       command: { name: 'design', works: true, startedAt: iso(t0) }, details: { folder: '/x' },
     }
     send(ana, report('r1', {
-      machine: machine('workstation', { container: { name: 'orchard-1' } }),
-      projects: [{ ...ref, servers: ['https://home.example.com'] }], sessions: [session('a', more)],
+      machine: machine('workstation', { container: { name: 'orchard-1', version: '1', mode: 'open', cpus: 4, memoryBytes: 8e9 } }),
+      projects: [{ ...ref, servers: ['https://home.example.com'] }], sessions: [session('a', { ...more, kind: 'background' })],
     }))
     const mine = wall(ana)
     const card = mine.machines[0]!.id
@@ -379,7 +399,8 @@ describe('what is on the wall', () => {
     }
     expect(mine.now).toBe(iso(t0))
     expect(mine.sessions).toStrictEqual([{
-      ...common, mine: true, canDismiss: false, machine: card, container: 'orchard-1', place: more.place,
+      ...common, mine: true, canDismiss: false, machine: card, kind: 'background',
+      container: { name: 'orchard-1', version: '1', mode: 'open', cpus: 4, memoryBytes: 8e9 }, place: more.place,
       details: more.details,
     }])
     expect(mine.projects).toEqual([{ id: P, name: 'Orchard', servers: ['https://home.example.com'] }])
@@ -441,6 +462,73 @@ describe('machines', () => {
     send(ana, report('r3', { machine: machine('mini', { load: load('vm', 30) }) }), t0)
     send(ana, report('r4', { machine: machine('mini', { load: load('vm', 35) }) }), t0 + 1000)
     expect(wall(ana, t0 + 1000).machines[1]).toMatchObject({ load: { cpu: 35, seenFrom: 'vm' }, loadAt: iso(t0 + 1000) })
+  })
+
+  // A container names its own system, and the machine's memory and processors. It is heard from later
+  // than the machine, as its reporters come last.
+  const itself = { os: 'openSUSE Tumbleweed', cores: 16, memoryBytes: 125e9, diskBytes: 2e12 }
+  const inside = (name: string, cpu: number, more: Partial<Machine> = {}) => machine('Homeserver',
+    { os: 'Ubuntu 24.04', cores: 4, memoryBytes: 120e9, diskBytes: 1e12, load: load('host', cpu), container: { name }, ...more })
+
+  const own = { cores: 4, memoryBytes: 120e9, diskBytes: 1e12 } // the sizes that inside() says
+  const { os, ...sizes } = itself
+
+  test('the load and what it is a part of come from one reporter: the machine itself, else the one heard last', () => {
+    const { ana, send, wall } = setUp()
+    const host = machine('homeserver', { ...itself, load: load('host', 10) })
+    const card = (now: number) => wall(ana, now).machines[0]!
+    send(ana, report('r1', { machine: host }), t0)
+    send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), t0 + 1000)
+    const head = { name: 'homeserver', os, arch: 'x86_64', cores: 16, memoryBytes: 125e9 }
+    expect(card(t0 + 1000)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes, loadAt: iso(t0) })
+    // After two minutes without a word of it, and after its goodbye, the containers speak for the load alone.
+    send(ana, report('r2', { machine: inside('one', 30), sessions: [session('a')] }), t0 + 2 * MINUTE)
+    expect(card(t0 + 2 * MINUTE)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes })
+    expect(card(t0 + 2 * MINUTE + 1)).toMatchObject({ ...head, load: { cpu: 30 }, loadOf: own, loadAt: iso(t0 + 2 * MINUTE) })
+    send(ana, report('r1', { machine: host }), t0 + 3 * MINUTE)
+    expect(card(t0 + 3 * MINUTE)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes })
+    send(ana, report('r1', { machine: undefined }, true), t0 + 3 * MINUTE + 1)
+    expect(card(t0 + 3 * MINUTE + 1)).toMatchObject({ ...head, load: { cpu: 30 }, loadOf: own, signal: 'live' })
+  })
+
+  test('without the size of its disk, a load does not borrow that of another reporter', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: machine('homeserver', { ...itself, load: load('host', 10) }) }), t0)
+    send(ana, report('r1', { machine: undefined }, true), t0 + 1000)
+    send(ana, report('r2', { machine: inside('one', 20, { diskBytes: undefined }) }), t0 + 2000)
+    expect(wall(ana, t0 + 2000).machines[0]!.loadOf).toStrictEqual({ cores: 4, memoryBytes: 120e9 })
+  })
+
+  test('a machine itself that does not know its load yet leaves it to a container', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r2', { machine: inside('one', 20) }), t0)
+    send(ana, report('r1', { machine: machine('homeserver', itself) }), t0 + 1000)
+    expect(wall(ana, t0 + 1000).machines[0]).toMatchObject({ os, load: { cpu: 20 }, loadOf: own })
+  })
+
+  test('where only containers report, what a machine is comes from the one heard last', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: inside('one', 20) }), t0)
+    send(ana, report('r2', { machine: inside('two', 30, { os: 'Debian 13', diskBytes: undefined }) }), t0 + 1000)
+    expect(wall(ana, t0 + 1000).machines).toMatchObject([{ name: 'Homeserver', os: 'Debian 13', cores: 4, load: { cpu: 30 } }])
+  })
+
+  test('the sweep keeps what is known of a machine as long as its containers report', () => {
+    const { db, ana, marko, send, wall } = setUp()
+    for (const [id, os] of [['r0', 'older'], ['r1', itself.os]] as const)
+      send(ana, report(id, { machine: machine('homeserver', { ...itself, os, load: load('host', 10) }) }), id === 'r0' ? t0 - 1000 : t0)
+    send(marko, report('r1', { machine: machine('homeserver') }), t0) // of somebody else, where nobody is left
+    const late = t0 + 3 * DAY + 1
+    send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), late)
+    expect(cleanUp(db, late)).toBe(true)
+    expect(count(db, 'reporter')).toBe(2) // the last one on the machine itself, and the container
+    expect(wall(ana, late).machines).toMatchObject([{ os: itself.os, cores: 16, load: { cpu: 20 }, loadOf: own, signal: 'live' }])
+    expect(cleanUp(db, late)).toBe(false) // and nothing is told again each minute
+    // When the containers have said goodbye, nobody waits for a word of the machine itself.
+    send(ana, report('r2', { machine: undefined }, true), late + 1000)
+    expect(wall(ana, late + HOUR).machines).toMatchObject([{ os: itself.os, signal: 'no-sessions' }])
+    expect(cleanUp(db, late + 1001 + 3 * DAY)).toBe(true)
+    expect(count(db, 'reporter')).toBe(0)
   })
 
   test('the load of a silent host gives way to that of a live virtual machine', () => {
@@ -573,4 +661,79 @@ test('200 sessions of 20 people and 20 projects are read in under 50 ms', () => 
     })
     expect(Math.min(...times)).toBeLessThan(50)
   }
+})
+
+describe('the repository of a session', () => {
+  const send = (db: Db, person: string, seq: number, more: Partial<ReportedSession>, ended: Report['ended'] = []) => {
+    const r = report('10000000-0000-4000-8000-000000000001',
+      { sessions: ended.length ? [] : [session('s', more)], ended })
+    applyReport(db, person, { ...r, reporter: { ...r.reporter, seq } }, t0)
+    return readWall(db, person, t0, t0).sessions[0]!
+  }
+
+  test('is on the wall as the last report named it, and a report without it takes it away', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    expect(send(db, ana, 1, { repo: 'bookstore-api' }).repo).toBe('bookstore-api')
+    expect(send(db, ana, 2, { repo: 'bookstore-web' }).repo).toBe('bookstore-web')
+    expect(send(db, ana, 3, {})).not.toHaveProperty('repo')
+  })
+
+  test('stays with a session that crashed', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    send(db, ana, 1, { repo: 'bookstore-api' })
+    expect(send(db, ana, 2, {}, crash('s', t0))).toMatchObject({ state: 'stopped', repo: 'bookstore-api' })
+  })
+
+  test.each(['\u200B', ' \u2060\uFEFF ', '\u202E\u2066', '\u3164', '\u00AD'])(
+    'of invisible characters alone, %j, is none, as is such a command', (name) => {
+      const db = memoryDb()
+      const ana = addPerson(db)
+      expect(() => send(db, ana, 1, { repo: name })).toThrow('sessions[0].repo is empty')
+      expect(() => send(db, ana, 1, { details: { repo: name } })).toThrow('sessions[0].details.repo is empty')
+      expect(() => send(db, ana, 1, { command: { name, works: true, startedAt: iso(t0) } }))
+        .toThrow('sessions[0].command.name is empty')
+    })
+
+  test('no text keeps a mark that turns the direction of what follows it', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    const marks = '\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069'
+    expect(send(db, ana, 1, { repo: `book${marks}store`, summary: `reading${marks} lists`, details: { repo: `no${marks}tes` } }))
+      .toMatchObject({ repo: 'bookstore', summary: 'reading lists', details: { repo: 'notes' } })
+  })
+
+  test('is cleaned like a text, and refused where nothing is left of it', () => {
+    const db = memoryDb()
+    const ana = addPerson(db)
+    expect(send(db, ana, 1, { repo: 'book\u0007store\napi' }).repo).toBe('bookstore api')
+    expect(() => send(db, ana, 2, { repo: ' \t ' })).toThrow('sessions[0].repo is empty')
+  })
+})
+
+describe('the answer of the wall', () => {
+  test('it is compressed for who takes that, and the same', async () => {
+    const { app } = await startApp()
+    const { id, cookie } = signedIn(app, 'Ana')
+    applyReport(app.db, id, report(randomUUID(), { sessions: Array.from({ length: 50 }, (_, i) => session(`s${i}`)) }), app.now())
+    const get = (encoding?: string) => app.inject({ url: '/api/v1/wall', headers: { cookie, ...(encoding !== undefined && { 'accept-encoding': encoding }) } })
+    const plain = await get()
+    expect(plain.headers['content-encoding']).toBeUndefined()
+    const { sessions } = plain.json() as Wall
+    expect(sessions).toHaveLength(50)
+    for (const encoding of ['gzip', 'br, GZIP;q=0.5', 'deflate, gzip, br, zstd', '*']) {
+      const res = await get(encoding)
+      expect([res.statusCode, res.headers['content-encoding'], res.headers.vary, res.headers['content-type']], encoding)
+        .toEqual([200, 'gzip', 'accept-encoding', plain.headers['content-type']])
+      expect(Number(res.headers['content-length'])).toBe(res.rawPayload.length)
+      expect(res.rawPayload.length).toBeLessThan(plain.rawPayload.length / 4)
+      expect((JSON.parse(gunzipSync(res.rawPayload).toString()) as Wall).sessions).toEqual(sessions)
+    }
+    for (const encoding of ['', 'br', 'identity', 'gzip;q=0', 'gzip; q=0.0, br', '*;q=0', 'xgzip']) {
+      const res = await get(encoding)
+      expect([res.headers['content-encoding'], res.headers.vary], encoding).toEqual([undefined, 'accept-encoding'])
+      expect((res.json() as Wall).sessions).toEqual(sessions)
+    }
+  })
 })

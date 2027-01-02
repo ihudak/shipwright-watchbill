@@ -48,3 +48,18 @@ const calendar = new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeSty
 // The date and the time where the reader is: "31 Dec 2026, 22:15". It needs no clock, so a wrong one
 // of the browser does no harm.
 export const dateAndTime = (at: string): string => calendar.format(new Date(at))
+
+const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
+
+const day: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
+
+// When something starts again, or did, where the reader is: "14:20" today, "Thu 09:00" within a week, and "1 Feb" else. On the day
+// of today's name it is "Sat 9 Jan, 02:13", or it would read as today.
+export function again(at: string, now: string): string {
+  const [then, today] = [new Date(at), new Date(now)]
+  const write = (options: Intl.DateTimeFormatOptions) => then.toLocaleString('en-GB', options)
+  const time = write(clock)
+  if (then.toDateString() === today.toDateString()) return time
+  if (Math.abs(byTime(at, now)) >= 7 * DAY) return write(day)
+  return `${write({ weekday: 'short' })} ${then.getDay() === today.getDay() ? `${write(day)}, ` : ''}${time}`
+}

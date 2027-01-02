@@ -1,18 +1,19 @@
-import { describe, expect, test } from 'vitest'
+import { afterEach, describe, expect, test, vi } from 'vitest'
 import type { Command, Place } from '../../contract/report.ts'
 import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { clashes } from '../../web/model/clash.ts'
 import { goHereNext } from '../../web/model/next.ts'
-import { inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
+import { breaksOf, inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
-import { ago, agoInWords, clockAhead, lasting, serverTime, when } from '../../web/model/time.ts'
+import { freeOf, size } from '../../web/model/size.ts'
+import { ago, agoInWords, again, clockAhead, lasting, serverTime, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
 const now = iso(0)
 
 const machine = (id: string): WallMachine => ({
-  id, name: id, os: 'linux', cores: 8, memoryBytes: 16e9,
+  id, name: id, os: 'linux', arch: 'x86_64', cores: 8, memoryBytes: 16e9,
   verdict: { level: 'ok', text: 'Fine' }, signal: 'live', lastSeen: now,
 })
 const m = machine('workstation')
@@ -54,7 +55,7 @@ describe('layOut', () => {
   test('no places at all: no columns, everything loose, by start', () => {
     const s1 = session({ startedAt: iso(-200), state: 'done' })
     const s2 = session({ startedAt: iso(-100), state: 'needs-you' })
-    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [s1, s2] }] })
+    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], shown: [], loose: [s1, s2] }] })
   })
 
   test('two machines share the columns, with those between on each screen', () => {
@@ -82,15 +83,75 @@ describe('layOut', () => {
     const loose = session()
     const l = layOut([m, mini], [loose, placed])
     expect(l.rows).toEqual([
-      { machine: m, screens: [1], desktops: [[placed]], loose: [loose] },
-      { machine: mini, screens: [], desktops: [[]], loose: [] },
+      { machine: m, screens: [1], desktops: [[placed]], shown: [true], loose: [loose] },
+      { machine: mini, screens: [], desktops: [[]], shown: [false], loose: [] },
     ])
   })
 
   test("only one's own sessions on the machines given", () => {
     const l = layOut([m], [at(1, 1, '', { mine: false }), at(2, 1, '', { machine: 'gone' }),
       at(2, 2, '', { machine: undefined }), session({ mine: false })])
-    expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [] }] })
+    expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], shown: [], loose: [] }] })
+  })
+})
+
+describe('the breaks between the desktops of a screen', () => {
+  // For each break, the desktops that have to fit beside each other, or it breaks there.
+  const between = (n: number) => {
+    const names = Array.from({ length: n }, (_, i) => i + 1)
+    return breaksOf(names.map(width => ({ width }))).map(b => b.map(d => d.width).join(' '))
+  }
+  test('one desktop has none, and two go below each other where the two do not fit', () => {
+    expect([between(0), between(1), between(2)]).toEqual([[], [], ['1 2']])
+  })
+  test('four become two and two, and never three and one', () => {
+    expect(between(4)).toEqual(['1 2', '1 2 3 4', '3 4'])
+  })
+  test('eight become four and four; what is over stands last', () => {
+    expect(between(8)).toEqual(['1 2', '1 2 3 4', '3 4', '1 2 3 4 5 6 7 8', '5 6', '5 6 7 8', '7 8'])
+    expect(between(3)).toEqual(['1 2', '1 2 3'])
+    expect(between(5)).toEqual(['1 2', '1 2 3 4', '3 4', '1 2 3 4 5'])
+  })
+})
+
+describe('sizes', () => {
+  const GB = 2 ** 30
+  test.each<[number, string]>([
+    [125.4 * GB, '125 GB'], [7.68 * GB, '7.7 GB'], [9.97 * GB, '10 GB'], [931 * GB, '931 GB'], [8 * GB, '8 GB'],
+    [1.82 * 1024 * GB, '1.8 TB'], [1024 * GB, '1 TB'], [0, '0 GB'],
+  ])('%d bytes are %s', (bytes, said) => expect(size(bytes)).toBe(said))
+
+  test.each<[number, number, string]>([
+    [125 * GB, 22, '98 of 125 GB free'],
+    [1.82 * 1024 * GB, 12, '1.6 of 1.8 TB free'],
+    [931 * GB, 12, '819 of 931 GB free'],
+    // Both in the unit of the whole.
+    [1.82 * 1024 * GB, 97, '0.05 of 1.8 TB free'],
+    [1024 * GB, 1, '0.99 of 1 TB free'],
+    [1023 * GB, 1, '1013 of 1023 GB free'],
+    [1.82 * 1024 * GB, 68, '0.58 of 1.8 TB free'],
+    [16 * GB, 97, '0.48 of 16 GB free'],
+    [16 * GB, 100, '0 of 16 GB free'],
+  ])('%d bytes that are full by %d %%: %s', (total, percent, said) => expect(freeOf(total, percent)).toBe(said))
+})
+
+describe('when something starts again', () => {
+  afterEach(() => vi.unstubAllEnvs())
+  test.each<[string, string, string]>([
+    ['UTC', '2026-12-31T14:20:00Z', '14:20'],
+    ['Europe/Berlin', '2026-12-31T21:00:00Z', '22:00'], // in the time zone of the person who looks
+    ['Europe/Berlin', '2026-12-31T23:30:00Z', 'Fri 00:30'], // tomorrow there
+    ['America/New_York', '2026-12-31T23:30:00Z', '18:30'],
+    ['UTC', '2027-01-06T09:00:00Z', 'Wed 09:00'],
+    ['UTC', '2027-01-07T12:00:00Z', '7 Jan'], // a week ahead, the day of the week would be today's
+    ['UTC', '2027-02-01T00:00:00Z', '1 Feb'],
+    ['UTC', '2026-12-30T22:00:00Z', 'Wed 22:00'], // and where it has passed
+    // Within a week, and on a day of today's name.
+    ['UTC', '2027-01-07T02:13:00Z', 'Thu 7 Jan, 02:13'],
+    ['UTC', '2026-12-24T13:00:00Z', 'Thu 24 Dec, 13:00'],
+  ])('in %s, %s is %s', (zone, at, said) => {
+    vi.stubEnv('TZ', zone)
+    expect(again(at, now)).toBe(said)
   })
 })
 
@@ -275,6 +336,15 @@ describe('the screens of a machine', () => {
     const l = layOut([m, mini], [at(1, 1, 'a'), at(2, 1, 'b'), at(2, 2, 'c', { machine: mini.id })])
     expect(l.rows.map(r => r.screens)).toEqual([[1, 2], [2]])
   })
+
+  test('of each, the desktops up to the last one that it uses itself, and what is free before that', () => {
+    const mini = machine('mini')
+    const l = layOut([m, mini], [at(1, 1, 'a'), at(1, 4, 'b'), at(1, 5, 'c', { machine: mini.id }), at(2, 2, 'd'), at(2, 1, 'e', { machine: mini.id })])
+    expect(columnsOf(l)).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [2, 1], [2, 2]])
+    expect(l.rows.map(r => r.shown)).toEqual([
+      [true, true, true, true, false, true, true], [true, true, true, true, true, true, false],
+    ])
+  })
 })
 
 describe("the server's time by the browser's clock", () => {
@@ -287,4 +357,18 @@ describe("the server's time by the browser's clock", () => {
     expect(serverTime(ahead, asked)).toBe(said)
     expect(serverTime(ahead, asked + 2 * hour)).toBe('2026-12-31T14:00:00.000Z') // what a sleep passed counts
   })
+})
+
+test('a repository moves no session: what a session does never changes its place', () => {
+  const projects = [{ id: 'orchard', name: 'Orchard' }]
+  const of = (id: string, repo: string, over: Partial<WallSession> = {}) =>
+    session({ id, project: 'orchard', repo, ...over })
+  const theirs = { mine: false, person: { id: 'b', name: 'Marko' }, machine: undefined }
+  const sessions = [
+    of('web', 'bookstore-web', { startedAt: iso(-800) }), of('api', 'bookstore-api', { startedAt: iso(-700) }),
+    of('theirs', 'bookstore-api', theirs),
+  ]
+  const wall = { now, machines: [m], projects, sessions }
+  expect(teamProjects(wall)[0]!.sessions.map(s => s.id)).toEqual(['web', 'api', 'theirs'])
+  expect(ownProjects(wall)[0]!.sessions.map(s => s.id)).toEqual(['web', 'api'])
 })

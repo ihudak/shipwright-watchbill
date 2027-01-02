@@ -67,6 +67,17 @@ you removed, API keys that were revoked, sign-ins, links, and old passwords. So 
 Back up first. A new version changes the database when it starts, and an older version refuses a
 database that a newer one has changed.
 
+**First the server, then Shipwright's plugin on your machines.** A newer server understands what an older
+reporter sends. But an older server refuses a whole report that holds something it does not know, and the
+sessions of that machine turn to *No signal* until the server is updated too.
+
+Pages that are open load themselves anew after the update, once nobody has used them for five minutes. A page
+waits longer where something would be lost: with a panel open, something typed, or a key that is shown only
+once.
+
+**After the first update to a version that does this, load each open page by hand once**, also on a screen
+at the wall: a page from before does not know how.
+
 First note the version that you run now, in case you want to go back. Where you build the image
 yourself, it is the commit in your folder:
 
@@ -120,6 +131,7 @@ docker compose up -d
 ## Go back to an older version
 
 You need the backup that you made before the update. What was reported and changed since then is lost.
+Where the plugin on a machine is newer than the server that you go back to, take its older version too.
 
 Where you build the image yourself, check out the commit that you noted, in place of `a1b2c3d`, and
 build it:

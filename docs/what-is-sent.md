@@ -8,7 +8,7 @@ A machine is connected to each server by its person, who chooses one of two thin
 | | Everything (own server) | Only projects that name this server (team) |
 |---|---|---|
 | Sessions | All, with or without a project | Those of projects whose `project.yml` names it |
-| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up | Person, project, Epic, command, state, summary, since when |
+| Per session | The whole status line: machine, place, container, folders, branch, changed lines, context, tokens, cost, model, effort, account, limits, versions, running time; why it waits or stopped; the title that Claude made up; the repository | Person, project, Epic, command, repository (its name alone, no path), state, summary, since when |
 | Machine load | Yes | No |
 | Project state | Yes | Of those projects |
 
@@ -16,9 +16,12 @@ The tables below say the same field by field, as the contract has it in
 [`contract/report.ts`](../contract/report.ts). *Project state* is the second stage of Watchbill: it is
 not built, and nothing of it is sent.
 
-The program on your machine that sends the reports is the **reporter**. It does not exist yet (see the
-[README](../README.md#status)). The choice of what a team gets is made on your machine, and the server
-checks it: it refuses a report of scope `work` that holds a field marked *No* below.
+The program on your machine that sends the reports is the **reporter**. It is part of Shipwright, in the
+plugin `workflows-core`, in a version that has the command `/workflows-core:watchbill`. The choice of what a team gets is made on your machine, and
+the server checks it: it refuses a report of scope `work` that holds a field marked *No* below.
+
+A team's server gets a session only where `.dev-workflows/project.yml` in the project's specs repository
+names that server. A later version of Shipwright writes that file.
 
 The person is not a field: the server knows who it is from the API key.
 
@@ -40,6 +43,7 @@ The person is not a field: the server knows who it is from the API key.
 | `machine.arch` | Its processor type | Yes | No |
 | `machine.cores` | The number of its processors | Yes | No |
 | `machine.memoryBytes` | Its memory | Yes | No |
+| `machine.diskBytes` | The size of its disk | Yes | No |
 | `machine.load` | How full it is | Yes | No |
 | `machine.load.cpu` | Processor, in percent | Yes | No |
 | `machine.load.memory` | Memory, in percent | Yes | No |
@@ -69,6 +73,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].startedAt` | When it started | Yes | Yes |
 | `sessions[].summary` | One line: what you typed after the place in the session's name, without a leading `P` and number, or the whole name that you typed where it has no place. Where you typed nothing, the command and the Epic's title, else empty. Never a title that Claude made up, and never a reason, on your own server either, since others in the project read it there | Yes | Yes |
 | `sessions[].project` | Which of the projects | Yes | Yes |
+| `sessions[].repo` | The repository of the Shipwright command that belongs to the project: its name alone, or for a folder in no repository the last part of its path. Never a whole path, an address or a branch | Yes | Yes |
 | `sessions[].epic` | The Epic or PRD it works on | Yes | Yes |
 | `sessions[].epic.key` | Its key, such as LAMP-4-05 | Yes | Yes |
 | `sessions[].epic.title` | Its title | Yes | Yes |
@@ -83,6 +88,7 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].place.order` | What sorts it on the desktop | Yes | No |
 | `sessions[].details` | What the status line shows | Yes | No |
 | `sessions[].details.folder` | The folder | Yes | No |
+| `sessions[].details.repo` | The repository in which the agent makes its changes now, which can be another | Yes | No |
 | `sessions[].details.addedFolders` | Folders added to the session | Yes | No |
 | `sessions[].details.branch` | The Git branch | Yes | No |
 | `sessions[].details.worktree` | The Git worktree | Yes | No |
@@ -91,8 +97,11 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.uncommittedAdded` | Lines added and not committed | Yes | No |
 | `sessions[].details.uncommittedRemoved` | Lines removed and not committed | Yes | No |
 | `sessions[].details.contextPercent` | How full the context is | Yes | No |
-| `sessions[].details.contextWindow` | The size of the context | Yes | No |
-| `sessions[].details.tokensIn` | Tokens in | Yes | No |
+| `sessions[].details.contextWindow` | The size of the model's context | Yes | No |
+| `sessions[].details.compactAt` | The size near which Claude summarizes the conversation by itself | Yes | No |
+| `sessions[].details.compactSet` | The size that you have set for that, where another one is in force | Yes | No |
+| `sessions[].details.autoCompact` | Whether Claude does that here | Yes | No |
+| `sessions[].details.tokensIn` | How many tokens stand in the context now | Yes | No |
 | `sessions[].details.tokensOut` | Tokens out | Yes | No |
 | `sessions[].details.costUsd` | Cost in US dollars | Yes | No |
 | `sessions[].details.model` | The model | Yes | No |
@@ -100,12 +109,20 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.thinking` | Whether thinking is on | Yes | No |
 | `sessions[].details.agent` | The agent | Yes | No |
 | `sessions[].details.account` | The Claude account | Yes | No |
+| `sessions[].details.accountId` | A hash of the ids of the account and its organization, which tells two accounts apart. Never an e-mail address | Yes | No |
+| `sessions[].details.organization` | The organization of the account | Yes | No |
 | `sessions[].details.plan` | The plan of the account | Yes | No |
 | `sessions[].details.limits` | The usage limits | Yes | No |
-| `sessions[].details.limits[].name` | Which limit | Yes | No |
+| `sessions[].details.limits[].name` | Which limit, in words | Yes | No |
+| `sessions[].details.limits[].window` | What it is of: five hours, seven days or a month | Yes | No |
+| `sessions[].details.limits[].model` | The model, where the limit is that of one model alone | Yes | No |
 | `sessions[].details.limits[].percent` | How much of it is used | Yes | No |
 | `sessions[].details.limits[].resetsAt` | When it starts again | Yes | No |
-| `sessions[].details.limits[].note` | A remark about it | Yes | No |
+| `sessions[].details.limits[].spent` | Of a budget: what is spent of it | Yes | No |
+| `sessions[].details.limits[].budget` | Of a budget: how much it is | Yes | No |
+| `sessions[].details.limits[].currency` | Of a budget: in which currency | Yes | No |
+| `sessions[].details.limits[].note` | A remark about it, which can be an amount of money | Yes | No |
+| `sessions[].details.limitsAt` | When the limits were read | Yes | No |
 | `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |
 | `sessions[].details.shipwrightVersion` | The version of Shipwright | Yes | No |
 | `sessions[].details.name` | The session's whole name | Yes | No |
@@ -118,7 +135,8 @@ The person is not a field: the server knows who it is from the API key.
 
 ## The Epic check
 
-When a command starts on an Epic, the machine asks each server that gets the project who else is on it.
+When a command starts on an Epic, the machine is to ask each server that gets the project who else is on
+it. The server answers this already; Shipwright does not ask yet.
 
 | Field | What it is | Own server | Team server |
 |---|---|---|---|
@@ -132,13 +150,53 @@ When a command starts on an Epic, the machine asks each server that gets the pro
 | `key` | The Epic's key | Yes | Yes |
 | `sessionId` | The asking session's number | Yes | Yes |
 
+## Which repository a team sees
+
+What you do beside a Shipwright command can be private. So the others read only a repository of the
+command that gave the session its project, and only one of its family:
+
+- the repository of its specs;
+- of a command that writes code, the first other repository in which it makes a change, whoever owns it;
+- and each repository that has the owner of one of these two.
+
+Where in doubt they read none. When the command is over, the name stays. A command that you broke off
+looks like one that still runs, so before private work type `/clear` or start a new session.
+
+## What is kept on your machine
+
+Once a server is connected, the reporter keeps these files in `~/.claude/dev-workflows/`, readable by you
+alone:
+
+- **The servers**: each one's address, API key and what it receives, until you disconnect it.
+- **A snapshot of the status line** for each session: all that Claude Code hands the status line, with the
+  branch, changed lines, account, plan and usage limits. It is written for any connected server, also
+  where only a team's is connected and none of it is sent.
+- **The folders of changed files** for each session, with the time: no file's name and no content, the
+  last 1,000 to 2,000.
+- **Marks** of a session's start, its time alone, of its end, and of the kind of failure that stopped it.
+- **The state and the health** of the reporter: the sessions and projects it has seen, what each server
+  has, and how each answers. No key. Those of a container or a Claude folder that has written nothing for
+  7 days are removed; those of the running one stay until you disconnect the last server.
+- **Which Claude account was signed in when**, in that state, and only where a server gets everything: for
+  each account the hash, its name, its organization and its plan, from when to when it was signed in, and
+  when its seven days end. By this the reporter tells whose a session is, and says nothing where it is not
+  certain. At most the last 100 times and 20 ends of each account. No e-mail address and no token.
+
+A running reporter removes the snapshots, folders of changed files and marks a day after they were written
+last. Those of a running session stay, and so do the folders of changed files of a session that can be
+resumed with an open command. Those of the sessions of a container that was stopped stay until its state
+goes, after about 7 days. Where you disconnect the last server, all of it is removed, but for the command and
+one small file that says where the plugin is.
+
 ## Who sees what on the server
 
 - You see all that your own reports hold.
+- The size below which you want to be warned that Claude compacts a session stands in your profile on the
+  server, and in no report. Nobody else sees it.
 - Others who are in the same project see your session as a team gets it: person, project, Epic,
-  command, state, summary and since when. This holds also where your report held everything. They never
-  see why a session waits or stopped, nor a title that Claude made up: where the summary is empty, they
-  see none.
+  command, repository, state, summary and since when. This holds also where your report held everything.
+  They never see the path of your folder, nor your branch, nor where you make changes now, nor why a
+  session waits or stopped, nor a title that Claude made up. Where the summary is empty, they see none.
 - The server's admins see your sessions of the projects that you are in, as a team gets them, also
   where they are not in the project themselves.
 - A session without a project, or in a project without `project.yml`, is shown to you alone.

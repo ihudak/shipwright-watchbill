@@ -41,6 +41,12 @@ test('a summary is what the person typed, else the command and the title of the 
   expect(everything.sessions.filter(one => one.summary === '').map(one => one.details?.title)).toEqual([expect.any(String)])
 })
 
+test('a usage limit names no time, which the limit that is full has', () => {
+  const stopped = everything.sessions.filter(one => one.reason?.startsWith('Usage limit'))
+  expect(stopped.map(one => [one.reason, one.details?.limits?.find(l => l.percent === 100)?.resetsAt]))
+    .toEqual([['Usage limit', '2026-12-31T20:00:00Z']])
+})
+
 test('a work report with a machine, a place, details, an address, servers, or a private project does not fit', () => {
   for (const extra of [
     { machine },
@@ -52,6 +58,60 @@ test('a work report with a machine, a place, details, an address, servers, or a 
     { projects: [{ ...p, was: privateProject.id }, ...otherProjects] },
   ])
     expect(isAllowed({ ...work, ...extra })).toBe(false)
+})
+
+test('the size of the disk may be there or not, and goes to no team', () => {
+  const { diskBytes, ...without } = machine
+  expect(diskBytes).toEqual(expect.any(Number))
+  expect(isAllowed({ ...everything, machine: without })).toBe(true)
+  expect(reportFault({ ...work, machine: { ...without, diskBytes } }))
+    .toEqual({ field: 'machine', error: 'machine is not allowed with scope work' })
+})
+
+test('of the account there is a hash, its organization, and when its limits were read, each of them optional', () => {
+  const { accountId, organization, limitsAt, ...without } = everything.sessions[0]!.details!
+  expect([accountId, organization, limitsAt]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), expect.any(String), expect.any(String)])
+  for (const more of [{}, { accountId }, { organization }, { limitsAt }]) {
+    const sessions = [{ ...s, details: { ...without, ...more } }]
+    expect(reportFault({ ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions })).toBeUndefined()
+    expect(reportFault({ ...work, sessions }))
+      .toEqual({ field: 'sessions[0].details', error: 'sessions[0].details is not allowed with scope work' })
+  }
+})
+
+test('where Claude compacts, and whether it does, each of them optional', () => {
+  const details = (more: object) => reportFault({
+    ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions: [{ ...s, details: { contextPercent: 61, ...more } }],
+  })
+  for (const more of [{}, { compactAt: 400_000 }, { autoCompact: false }, { compactAt: 400_000, autoCompact: true }, { compactAt: 400_000, compactSet: 1_000_000 }])
+    expect(details(more), JSON.stringify(more)).toBeUndefined()
+  expect(details({ autoCompact: 'off' })).toMatchObject({ field: 'sessions[0].details.autoCompact' })
+  // The examples show a session of each kind, whose percentage is one of the right size.
+  const all = everything.sessions.flatMap(one => one.details?.contextPercent === undefined ? [] : one.details)
+  expect(all.map(d => d.autoCompact)).toEqual([true, false])
+  expect(all.map(d => d.compactSet)).toEqual([1_000_000, undefined])
+  for (const d of all)
+    expect(d.tokensIn! / (d.autoCompact ? d.compactAt! : d.contextWindow!) * 100).toBeCloseTo(d.contextPercent!)
+})
+
+test('a limit says what it is of, whose model it is for, and amounts, each of them optional', () => {
+  const given = { ...everything, sessions: [{ ...s, details: {} }] } as typeof everything
+  const allowed = (limit: object) => reportFault({
+    ...given, projects: work.projects, sessions: [{ ...s, details: { limits: [{ name: 'x', percent: 1, ...limit }] } }],
+  })
+  for (const more of [{}, { window: '5h' }, { window: '7d', model: 'Opus' }, { window: 'month', spent: 42.42, budget: 500, currency: 'EUR' }, { spent: 1 }])
+    expect(allowed(more), JSON.stringify(more)).toBeUndefined()
+  const field = (name: string) => `sessions[0].details.limits[0].${name}`
+  for (const window of ['', '5 h', '1h', 5])
+    expect(allowed({ window })).toEqual({ field: field('window'), error: `${field('window')} has to be 5h, 7d or month` })
+  for (const currency of ['', 'eur', 'EURO', '€', 'E1R', 'EUR\n'])
+    expect(allowed({ currency }), JSON.stringify(currency))
+      .toEqual({ field: field('currency'), error: `${field('currency')} has to be three capital letters such as EUR` })
+  // The examples show each of them.
+  const all = everything.sessions.flatMap(one => one.details?.limits ?? [])
+  expect(new Set(all.map(l => l.window))).toEqual(new Set(['5h', '7d', 'month', undefined]))
+  expect(all.filter(l => l.model)).toHaveLength(1)
+  expect(all.find(l => l.window === 'month')).toMatchObject({ spent: expect.any(Number), budget: expect.any(Number), currency: 'EUR' })
 })
 
 test('a report of scope everything may carry all of them', () => {
@@ -173,6 +233,7 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.command.startedAt', '2026-12-31 09:00:00Z'],
     ['sessions.0.command.endedAt', '2026-12-31T09:00Z'],
     ['sessions.0.details.limits.0.resetsAt', '2026-12-31'],
+    ['sessions.0.details.limitsAt', '2026-12-31 09:00:00Z'],
     ['ended.0.at', '2026-12-31T09:00:00.1234Z'],
   ],
   'a list that is too long': [
@@ -192,7 +253,14 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.command.name', 'x'.repeat(301)],
     ['machine.name', ''],
     ['gitName', 'x'.repeat(301)],
+    ['sessions.0.details.organization', ''],
+    ['sessions.0.details.organization', 'x'.repeat(301)],
+    ['sessions.0.details.limits.0.model', ''],
+    ['sessions.0.details.limits.0.model', 'x'.repeat(301)],
   ],
+  'an account that is no hash of 16 hex digits in small letters': [
+    '', 'ana@example.com', '0f3a77c11d2e4a5', '0f3a77c11d2e4a5b8', '0F3A77C11D2E4A5B', '0f3a77c1-1d2e-4a', 'x'.repeat(16),
+  ].map((value): [string, unknown] => ['sessions.0.details.accountId', value]),
   'free text that is too long': [
     'sessions.0.summary', 'sessions.0.reason', 'sessions.0.epic.title', 'sessions.0.place.order',
     'sessions.0.details.folder', 'sessions.0.details.addedFolders.0', 'sessions.0.details.branch',
@@ -207,11 +275,13 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.details.limits.0.percent', -1],
   ],
   'a negative count, size, cost or duration': [
-    'machine.memoryBytes', 'machine.container.memoryBytes', 'machine.container.cpus',
+    'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes', 'machine.container.cpus',
     'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
     'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
-    'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
+    'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.compactSet', 'sessions.0.details.tokensIn',
+  'sessions.0.details.tokensOut',
     'sessions.0.details.costUsd', 'sessions.0.details.runningMs',
+    'sessions.0.details.limits.0.spent', 'sessions.0.details.limits.0.budget',
   ].map((path): [string, unknown] => [path, -1]),
   'a number that is not a whole number in its range': [
     ['reporter.seq', 1.5],
@@ -247,13 +317,16 @@ test('an id or a key is visible ASCII without spaces', () => {
 })
 
 const wholeNumbers = [
-  'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.container.memoryBytes',
+  'reporter.seq', 'machine.cores', 'machine.memoryBytes', 'machine.diskBytes', 'machine.container.memoryBytes',
   'machine.load.sessionsMemoryBytes', 'sessions.0.details.linesAdded', 'sessions.0.details.linesRemoved',
   'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
-  'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
-  'sessions.0.details.runningMs',
+  'sessions.0.details.contextWindow', 'sessions.0.details.compactAt', 'sessions.0.details.compactSet', 'sessions.0.details.tokensIn',
+  'sessions.0.details.tokensOut', 'sessions.0.details.runningMs',
 ]
-const otherNumbers = ['machine.container.cpus', 'sessions.0.details.costUsd']
+const otherNumbers = [
+  'machine.container.cpus', 'sessions.0.details.costUsd',
+  'sessions.0.details.limits.0.spent', 'sessions.0.details.limits.0.budget',
+]
 
 test('a number that is too large to be exact, or to be true, is refused', () => {
   for (const [paths, most] of [[wholeNumbers, Number.MAX_SAFE_INTEGER], [otherNumbers, 1e12]] as const)
@@ -280,6 +353,7 @@ describe('a refusal names the first wrong field and the rule', () => {
     ['sessions.3.summary', 'x'.repeat(10_001), 'sessions[3].summary', 'has to be a text of at most 10000 characters'],
     ['sessions.0.details.contextPercent', 140, 'sessions[0].details.contextPercent', 'has to be a number from 0 to 100'],
     ['sessions.0.details.thinking', 'on', 'sessions[0].details.thinking', 'has to be true or false'],
+    ['sessions.0.details.accountId', 'ana@example.com', 'sessions[0].details.accountId', 'has to be 16 hex digits in small letters'],
     ['sessions.0.details.limits.1.percent', null, 'sessions[0].details.limits[1].percent', 'has to be a number from 0 to 100'],
     ['sessions.0.details.addedFolders.0', 7, 'sessions[0].details.addedFolders[0]', 'has to be a text of at most 10000 characters'],
     ['sessions.0.details.more', 1, 'sessions[0].details.more', 'is a field that the format does not have'],
@@ -388,3 +462,45 @@ test('the times in the answer of the Epic check are ISO 8601 in UTC', () => {
 })
 
 test('the schema file is what report.ts gives', () => expect(schemaFile()).toEqual(writtenSchema()))
+
+test.each(['bookstore-api', 'notes', 'My Notes (old)', '.github', '...', 'a~b', 'x'.repeat(300)])(
+  'the repository of a session, %s, is a name and goes to both scopes', (repo) => {
+    for (const scope of ['everything', 'work'])
+      expect(isAllowed({ ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] })).toBe(true)
+  })
+
+test.each([
+  '/home/ana/dev/bookstore-api', 'dev/bookstore-api', 'bookstore-api/', '~/bookstore-api', 'C:\\Users\\ana\\orchard-app',
+  'team\\orchard-app', 'https://git.example.com/team/orchard-app.git', 'git@git.example.com:team/orchard-app',
+  'ssh://git.example.com', 'https:\\\\git.example.com', 'git@git.example.com:x', 'C:', 'orchard:app', '~', '~marko', '.', '..',
+  ' .. ', '\u200B~marko', '.\u0007.',
+])('a repository that is a path or an address, %s, is refused in both scopes, and not repeated', (repo) => {
+  for (const scope of ['everything', 'work']) {
+    const report = { ...work, reporter: { ...work.reporter, scope }, sessions: [{ ...s, repo }] }
+    expect(reportFault(report)).toEqual({
+      field: 'sessions[0].repo', error: 'sessions[0].repo has to be a name alone, not a path or an address',
+    })
+  }
+})
+
+test('the repository has the length of a name', () => {
+  for (const repo of ['', 'x'.repeat(301), 5]) {
+    expect(reportFault({ ...work, sessions: [{ ...s, repo }] }))
+      .toEqual({ field: 'sessions[0].repo', error: 'sessions[0].repo has to be a text of 1 to 300 characters' })
+  }
+})
+
+test('the examples name a repository', () => {
+  for (const { repo } of [...everything.sessions, ...work.sessions]) expect(repo).toEqual(expect.any(String))
+})
+
+test('the repository of now is the owner\'s, by the same rules, and no team gets it', () => {
+  const own = { ...everything, sessions: [{ ...everything.sessions[0]!, details: { repo: 'notes' } }] }
+  expect(isAllowed(own)).toBe(true)
+  for (const repo of ['/home/ana/notes', 'git@git.example.com:x', '..', '~marko']) {
+    expect(reportFault({ ...own, sessions: [{ ...own.sessions[0]!, details: { repo } }] })).toEqual({
+      field: 'sessions[0].details.repo', error: 'sessions[0].details.repo has to be a name alone, not a path or an address',
+    })
+  }
+  expect(isAllowed({ ...work, sessions: [{ ...s, details: { repo: 'notes' } }] })).toBe(false)
+})

@@ -3,12 +3,13 @@ import { useState } from 'react'
 import type { listKeys } from '../../server/keys.ts'
 import { call, useLive } from '../api.ts'
 import { dateAndTime } from '../model/time.ts'
+import { Steps } from '../views/Connect.tsx'
 import { Act, Copy, Form, Once, Trouble, type Values } from './Form.tsx'
 
 type Key = ReturnType<typeof listKeys>[number]
 const ask = () => call<Key[]>('GET', '/keys')
 
-export function Keys() {
+export function Keys({ team }: { team: boolean }) {
   const { data: keys = [], error, reload } = useLive(ask)
   const [made, setMade] = useState<{ id: string; name: string; key: string }>()
 
@@ -33,10 +34,12 @@ export function Keys() {
           fields={[{ name: 'name', label: 'Name', hint: 'Such as the name of the machine.', autoComplete: 'off' }]} />
         {made && (
           <Once key={made.key} name={`The key ${made.name}`}>
-            <p>Run this in a terminal, not in Claude:</p>
-            <Copy text={`watchbill connect ${location.origin}`} what="the command" />
-            <p>It asks for the key. This is <b>{made.name}</b>, and it is shown only now:</p>
-            <Copy text={made.key} what="the key" />
+            <Steps team={team}>
+              In a terminal, not in Claude, run this:
+              <Copy text={`watchbill connect ${location.origin}`} what="the command" />
+              It asks for the key. This is <b>{made.name}</b>, and it is shown only now:
+              <Copy text={made.key} what="the key" />
+            </Steps>
           </Once>
         )}
       </section>

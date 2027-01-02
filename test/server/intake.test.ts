@@ -2,6 +2,7 @@ import { describe, expect, test } from 'vitest'
 import type { Report, ReportedSession } from '../../contract/report.ts'
 import type { Db } from '../../server/db.ts'
 import { applyReport, clean, cleaned } from '../../server/intake.ts'
+import { nameFrom, textOrNull } from '../../server/people.ts'
 import { createKey } from '../../server/keys.ts'
 import { addPerson, memoryDb, post, startApp } from '../helpers.ts'
 
@@ -141,6 +142,7 @@ describe('a report', () => {
       ['sessions[1].startedAt', { sessions: [s('b'), s('a', { startedAt: bad })] }],
       ['sessions[0].command.startedAt', { sessions: [s('a', { command: { ...command, startedAt: bad } })] }],
       ['sessions[0].command.endedAt', { sessions: [s('a', { command: { ...command, endedAt: bad } })] }],
+      ['sessions[0].details.limitsAt', { sessions: [s('a', { details: { limitsAt: bad } })] }],
       ['sessions[0].details.limits[1].resetsAt',
         { sessions: [s('a', { details: { limits: [{ name: '7 d', percent: 1 }, { name: '5 h', percent: 1, resetsAt: bad }] } })] }],
       ['ended[0].at', { ended: [{ id: 'a', how: 'closed' as const, at: bad }] }],
@@ -319,6 +321,23 @@ describe('the limits of one person', () => {
   })
 })
 
+test('the cut leaves the row that knows a machine, as long as others report that machine', () => {
+  const { db, ana } = setUp()
+  const inside = (name: string) => ({ ...machine(1), name, container: { name: 'one' } })
+  const left = () => db.prepare('SELECT id FROM reporter').all().map(r => r.id)
+  applyReport(db, ana, report({ reporter: 'older', machine: machine(1) }), t0 - 3)
+  applyReport(db, ana, report({ reporter: 'itself', machine: machine(1) }), t0 - 2)
+  applyReport(db, ana, report({ reporter: 'alone', machine: { ...machine(1), name: 'mini' } }), t0 - 1)
+  for (let i = 0; i < 101; i++) applyReport(db, ana, report({ reporter: `r${i}`, machine: inside('workstation') }), t0 + i)
+  expect(left()).toHaveLength(101)
+  expect(left()).toContain('itself')
+  for (const gone of ['older', 'alone', 'r0']) expect(left()).not.toContain(gone)
+  // Where nobody has reported the machine for the days that a silent one stays, the row goes like any other.
+  for (let i = 0; i < 101; i++) applyReport(db, ana, report({ reporter: `n${i}` }), t0 + 4 * 24 * 3_600_000 + i)
+  expect(left()).toHaveLength(100)
+  expect(left()).not.toContain('itself')
+})
+
 test('an address keeps up to 300 characters, so that it still leads where it did', () => {
   const long = `https://example.com/\u0007${'a'.repeat(300)}`
   const whole = `https://example.com/${'a'.repeat(280)}`
@@ -398,4 +417,11 @@ test('clean takes out control characters and cuts, between whole characters', ()
   expect(clean('🌳'.repeat(3), 2)).toBe('🌳🌳')
   expect(clean('a'.repeat(300))).toHaveLength(200)
   expect(clean('a\ud800b')).toBe('a\ufffdb')
+})
+
+test('a name of a person and a Git name keep no mark that turns the direction of what follows it', () => {
+  const marks = '\u202A\u202B\u202C\u202D\u202E\u2066\u2067\u2068\u2069'
+  expect(nameFrom(`An${marks}a`)).toBe('Ana')
+  expect(() => nameFrom(marks)).toThrow('The name is missing')
+  expect(textOrNull(`${marks} Marko\u0007 `)).toBe('Marko')
 })

@@ -2,16 +2,17 @@
 import type { Report, ReportAnswer } from '../contract/report.ts'
 import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
-import { textOrNull } from './people.ts'
+import { textOrNull, UNSHOWN } from './people.ts'
 import { dropPrivate, resolveProject } from './projects.ts'
+import { KNOWS_MACHINE, silentSince } from './wall.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
 export const clean = (text: string, max = 200): string =>
-  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ').replace(/\p{Cc}/gu, '')).slice(0, max).join('')
+  Array.from(text.toWellFormed().replace(/[\t\n\r]+/g, ' ').replace(UNSHOWN, '')).slice(0, max).join('')
 
 // The fields that are no text to be shown: ids, keys and times. They stay as they are, and the
 // contract lets no id or key hold what would have to be cleaned.
-const AS_THEY_ARE = new Set(['id', 'was', 'project', 'key', 'since', 'startedAt', 'endedAt', 'resetsAt', 'at'])
+const AS_THEY_ARE = new Set(['id', 'was', 'project', 'key', 'since', 'startedAt', 'endedAt', 'resetsAt', 'limitsAt', 'at'])
 // An address that is cut leads somewhere else. The contract limits these to 300.
 const ADDRESSES = new Set(['address', 'servers'])
 
@@ -34,6 +35,7 @@ function checkTimes({ sessions, ended }: Report): void {
       [`sessions[${i}].startedAt`, s.startedAt],
       [`sessions[${i}].command.startedAt`, s.command?.startedAt],
       [`sessions[${i}].command.endedAt`, s.command?.endedAt],
+      [`sessions[${i}].details.limitsAt`, s.details?.limitsAt],
       ...(s.details?.limits ?? []).map((l, n): Field => [`sessions[${i}].details.limits[${n}].resetsAt`, l.resetsAt]),
     ]),
     ...ended.map((e, i): Field => [`ended[${i}].at`, e.at]),
@@ -48,9 +50,16 @@ function checkNames({ machine, projects, sessions }: Report): void {
     ['machine.name', machine?.name],
     ['machine.container.name', machine?.container?.name],
     ...projects.map((p, i): Field => [`projects[${i}].name`, p.name]),
-    ...sessions.map((s, i): Field => [`sessions[${i}].command.name`, s.command?.name]),
   ]
+  // Of these two, which are read at a glance, one of invisible characters alone is none either.
+  const short: Field[] = sessions.flatMap((s, i): Field[] => [
+    [`sessions[${i}].command.name`, s.command?.name],
+    [`sessions[${i}].repo`, s.repo],
+    [`sessions[${i}].details.repo`, s.details?.repo],
+  ])
+  const unseen = /[\s\p{Cf}\p{Default_Ignorable_Code_Point}\u2800]/gu
   const empty = names.find(([, name]) => name?.trim() === '')
+    ?? short.find(([, name]) => name?.replace(unseen, '') === '')
   if (empty) throw new HttpError(400, `${empty[0]} is empty`, empty[0])
 }
 
@@ -70,12 +79,13 @@ const MOST_SESSIONS = 1000 // of one person
 const MOST_IDLE_REPORTERS = 100 // of one person, without sessions
 
 // A reporter that is new may be one of many that came and went: those without sessions are cut to the
-// ones heard from last.
-function cutReporters(db: Db, person: string): void {
-  db.prepare(`DELETE FROM reporter WHERE person = ? AND id IN (
-      SELECT id FROM reporter r WHERE person = ? AND NOT EXISTS
+// ones heard from last. One that knows what its machine is stays, as in the sweep.
+function cutReporters(db: Db, person: string, now: number): void {
+  db.prepare(`DELETE FROM reporter WHERE person = :person AND id IN (
+      SELECT id FROM reporter r WHERE person = :person AND NOT ${KNOWS_MACHINE} AND NOT EXISTS
         (SELECT 1 FROM session s WHERE s.person = r.person AND s.reporter = r.id)
-      ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET ?)`).run(person, person, MOST_IDLE_REPORTERS)
+      ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET :most)`)
+    .run({ person, most: MOST_IDLE_REPORTERS, grey: silentSince(db, now) })
 }
 
 // The machine as the reporter's row holds it, with loadAt: when the report came that brought the load.
@@ -113,13 +123,13 @@ function store(db: Db, person: string, report: Report, before: string | null, no
     else crash.run(Date.parse(end.at), now, person, id, end.id)
   }
 
-  const put = db.prepare(`INSERT INTO session (id, person, reporter, project, state, reason, since, started, body_json)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const put = db.prepare(`INSERT INTO session (id, person, reporter, project, repo, state, reason, since, started, body_json)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT (person, id) DO UPDATE SET reporter = excluded.reporter, project = excluded.project,
-      state = excluded.state, reason = excluded.reason, since = excluded.since, started = excluded.started,
-      body_json = excluded.body_json, crashed = NULL, dismissed = NULL`)
-  for (const { id: session, project, state, reason, since, startedAt, ...rest } of sessions) {
-    put.run(session, person, id, project ?? null, state, reason ?? null,
+      repo = excluded.repo, state = excluded.state, reason = excluded.reason, since = excluded.since,
+      started = excluded.started, body_json = excluded.body_json, crashed = NULL, dismissed = NULL`)
+  for (const { id: session, project, repo, state, reason, since, startedAt, ...rest } of sessions) {
+    put.run(session, person, id, project ?? null, repo ?? null, state, reason ?? null,
       Date.parse(since), Date.parse(startedAt), JSON.stringify(rest))
   }
 
@@ -155,7 +165,7 @@ export function applyReport(db: Db, person: string, report: Report, now: number)
     dropPrivate(db, person)
     const { n } = db.prepare('SELECT count(*) AS n FROM session WHERE person = ?').get(person)!
     if (Number(n) > MOST_SESSIONS) throw new HttpError(400, `There are more than ${MOST_SESSIONS} sessions`)
-    if (!before) cutReporters(db, person)
+    if (!before) cutReporters(db, person, now)
     return { ok: true, projects }
   })
 }

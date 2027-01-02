@@ -1,9 +1,9 @@
 // Who needs me first: the list in full, and a small map of the machines.
 import type { WallSession } from '../../server/wall.ts'
 import { layOut } from '../model/place.ts'
-import { GoHereNext } from './GridAndList.tsx'
 import { colorOf, Loads, Verdict } from './MachineLoad.tsx'
 import { keyOf, MapTile, type ViewProps } from './SessionTile.tsx'
+import { SideList } from './SideList.tsx'
 
 export function NeedsMe(p: ViewProps) {
   const { wall, now } = p
@@ -11,7 +11,7 @@ export function NeedsMe(p: ViewProps) {
   const cells = (sessions: WallSession[]) => sessions.map(s => <MapTile key={keyOf(s)} s={s} {...p} />)
   return (
     <div className="qwrap">
-      <GoHereNext {...p} wide />
+      <SideList {...p} wide />
       <div className="map">
         {rows.map(({ machine: m, desktops, loose }) => (
           <section key={m.id} className={`mini ${colorOf(m)}`} aria-label={m.name}>

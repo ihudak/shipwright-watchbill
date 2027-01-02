@@ -31,6 +31,10 @@ const Uuid = Type.String({
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   description: 'a random UUID in small letters',
 })
+// What two sessions of one Claude account have in common, and nobody can read: never an address.
+const AccountId = Type.String({ pattern: '^[0-9a-f]{16}$', description: '16 hex digits in small letters' })
+// ISO 4217
+const Currency = Type.String({ pattern: '^[A-Z]{3}$', description: 'three capital letters such as EUR' })
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
 // No number is larger than can be exact, or than can be true.
 const Bytes = Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
@@ -64,6 +68,7 @@ const Machine = Type.Object({
   arch: Name,
   cores: Count,
   memoryBytes: Bytes,
+  diskBytes: Type.Optional(Bytes), // the whole size of the disk of which load.disk says how full it is
   load: Type.Optional(Load),
   container: Type.Optional(Container),
 }, closed)
@@ -102,15 +107,25 @@ const Place = Type.Object({
   order: Text,
 }, closed)
 
+// What a limit means for the work is in window and model, and what a budget is in the two amounts: name and
+// note are texts for a person, out of which nobody reads anything.
 const Limit = Type.Object({
   name: Name,
+  // What it is of. Without it, nobody concludes anything from the limit.
+  window: Type.Optional(Type.Union([Type.Literal('5h'), Type.Literal('7d'), Type.Literal('month')])),
+  model: Type.Optional(Name), // where it holds for this model alone
   percent: Percent,
-  resetsAt: Type.Optional(Time),
+  resetsAt: Type.Optional(Time), // it may have passed: then the limit has started again
+  // Of a budget: what is spent of it, and how much it is.
+  spent: Type.Optional(Amount),
+  budget: Type.Optional(Amount),
+  currency: Type.Optional(Currency), // USD where it is missing
   note: Type.Optional(Text),
 }, closed)
 
 const Details = Type.Object({
   folder: Type.Optional(Text),
+  repo: Type.Optional(Name), // where the agent makes its changes now, by the rules of the session's repo
   addedFolders: Type.Optional(Type.Array(Text, { maxItems: 20 })),
   branch: Type.Optional(Text),
   worktree: Type.Optional(Text),
@@ -118,9 +133,13 @@ const Details = Type.Object({
   linesRemoved: Type.Optional(Count),
   uncommittedAdded: Type.Optional(Count),
   uncommittedRemoved: Type.Optional(Count),
+  // Of compactAt, or of contextWindow where Claude does not compact by itself, or is older than 2.1.336.
   contextPercent: Type.Optional(Percent),
-  contextWindow: Type.Optional(Count),
-  tokensIn: Type.Optional(Count),
+  contextWindow: Type.Optional(Count), // the model's
+  compactAt: Type.Optional(Count), // near this many tokens Claude summarizes the conversation by itself
+  compactSet: Type.Optional(Count), // the size that the person has set for it, where another one is in force
+  autoCompact: Type.Optional(Type.Boolean()), // false where that is switched off
+  tokensIn: Type.Optional(Count), // what stands in the context now
   tokensOut: Type.Optional(Count),
   costUsd: Type.Optional(Amount),
   model: Type.Optional(Name),
@@ -128,8 +147,11 @@ const Details = Type.Object({
   thinking: Type.Optional(Type.Boolean()),
   agent: Type.Optional(Name),
   account: Type.Optional(Name),
-  plan: Type.Optional(Name),
+  accountId: Type.Optional(AccountId), // a hash of the ids of the account and its organization
+  organization: Type.Optional(Name), // of the account
+  plan: Type.Optional(Name), // a text for a person
   limits: Type.Optional(Type.Array(Limit, { maxItems: 20 })),
+  limitsAt: Type.Optional(Time), // when the limits were read
   claudeVersion: Type.Optional(Name),
   shipwrightVersion: Type.Optional(Name),
   name: Type.Optional(Text),
@@ -151,6 +173,10 @@ const ReportedSession = Type.Object({
   // made up, which can come from other work, and never a reason.
   summary: Text,
   project: Type.Optional(Id), // the id of a ProjectRef
+  // The repository of the Shipwright command that belongs to the project, which everybody who sees the
+  // session reads: its name alone, or for a folder in no repository the last part of its path. See
+  // reportFault. Where the changes are made now is details.repo.
+  repo: Type.Optional(Name),
   epic: Type.Optional(Epic),
   command: Type.Optional(Command),
   // Scope 'everything' only, as are the details.
@@ -295,6 +321,13 @@ function formFault(schema: TSchema, message: unknown, what: string): Fault | und
   return misfit(schema as Schema, message, '', `The ${what}`) ?? { error: `The ${what} is not valid` }
 }
 
+// What looks like a path or an address, and no name. Its start and the dots are looked at without what
+// cannot be seen.
+function isPlace(name: string): boolean {
+  const seen = name.replace(/[\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/gu, '').trim()
+  return /[/\\:]/.test(name) || seen.startsWith('~') || seen === '.' || seen === '..'
+}
+
 const NOT_FOR_A_TEAM = 'is not allowed with scope work'
 
 const privateFault = (field: string): Fault =>
@@ -307,6 +340,8 @@ function teamFault(value: object, fields: string[], at = ''): Fault | undefined 
 }
 
 // The schema, and the rules it does not hold. Every project that a session names is in the list.
+// A repository is no path and no address, in either scope: a reporter that sends one by mistake would
+// else give a team the folders of a person.
 // A report of scope 'work' goes to a team. Every session in it belongs to a project. It says nothing
 // about the machine, the place, the details, the reason for a state (which can tell of a person's
 // limits), or where a project lives, and names no private project, nor one that was private.
@@ -331,6 +366,12 @@ export function reportFault(message: unknown): Fault | undefined {
     const field = `sessions[${i}].project`
     if (session.project !== undefined && !listed.has(session.project))
       return { field, error: `${field} has to be the id of an entry in projects` }
+    const names = [['repo', session.repo], ['details.repo', session.details?.repo]] as const
+    const place = names.find(([, name]) => name !== undefined && isPlace(name))
+    if (place) {
+      const at = `sessions[${i}].${place[0]}`
+      return { field: at, error: `${at} has to be a name alone, not a path or an address` }
+    }
     if (!work) continue
     if (session.project === undefined) return { field, error: `${field} is missing, which ${NOT_FOR_A_TEAM}` }
     const own = teamFault(session, ['reason', 'place', 'details'], `sessions[${i}].`)

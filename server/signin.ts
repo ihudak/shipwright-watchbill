@@ -8,7 +8,7 @@ import { hearingOfPerson } from './access.ts'
 import { DAY, type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import {
-  emailFrom, hasAdmin, insertPerson, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
+  emailFrom, hasAdmin, insertPerson, LISTS, nameFrom, PASSWORD, passwordOf, type Person, personById, setTeam, teamOn,
   textOrNull, updatePerson, VIEWS, waysOf,
 } from './people.ts'
 import { checkPassword, hashPassword, hashToken, newToken } from './secrets.ts'
@@ -84,13 +84,16 @@ export function setSignInCookie(reply: FastifyReply, token: string): void {
   })
 }
 
-// Sets req.person from the cookie. A sign-in in use is renewed, at most once a day.
+// Sets req.person from the cookie. A sign-in in use is renewed, at most once a day. What a page asks by itself
+// while nobody looks at it is no use: a tab that somebody forgot would keep them signed in for ever. Nor is a
+// load of the page and its files, since such a tab also loads itself anew: what the page then asks is.
 export async function readSignIn(req: FastifyRequest, reply: FastifyReply): Promise<void> {
   const found = signInOf(req)
   if (!found) return
   const { db, now } = req.server
   const { token, hash, person, expires } = found
   req.person = person
+  if (!req.url.startsWith('/api/') || req.headers['x-watchbill-unseen'] !== undefined) return
   const at = now()
   if (expires > at + LASTS - DAY) return
   db.prepare('UPDATE signin SET expires = ? WHERE token = ?').run(at + LASTS, hash)
@@ -205,16 +208,20 @@ export const signinRoutes: FastifyPluginAsyncTypebox<{ log: (line: string) => vo
         picture: Type.Optional(Type.Union([Type.String(), Type.Null()])),
         gitName: Type.Optional(nameOrNull),
         view: Type.Optional(Type.Enum(VIEWS)),
+        list: Type.Optional(Type.Enum(LISTS)),
+        compactBelow: Type.Optional(Type.Union([Type.Integer({ minimum: 100_000, maximum: 100_000_000 }), Type.Null()])),
       }, { additionalProperties: false }),
     },
   }, async (req) => {
     const { id } = requirePerson(req)
-    const { name, picture, gitName, view } = req.body
+    const { name, picture, gitName, view, list, compactBelow } = req.body
     const changes = {
       name: name === undefined ? undefined : nameFrom(name),
       picture: typeof picture === 'string' ? pictureFrom(picture) : picture,
       gitName: gitName === undefined ? undefined : textOrNull(gitName),
       view,
+      list,
+      compactBelow,
     }
     // Others see the name and the picture, and nothing else of this.
     const shown = changes.name !== undefined || changes.picture !== undefined

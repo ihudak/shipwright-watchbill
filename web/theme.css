@@ -19,9 +19,19 @@
 .done { --c: var(--done) }
 .working, .good { --c: var(--good) }
 .no-signal, .unknown { --c: var(--quiet) }
+/* The steps of a context that fills, as the status line has them. Two of its colors are no state here. */
+.ctx-low { --c: var(--good) }
+.ctx-some { --c: #dcc800 }
+.ctx-much { --c: #dc7800 }
+.ctx-full { --c: var(--crit) }
+/* On a card yellow means that it needs its person. So a context has no color there until it is much. */
+.card :is(.ctx-low, .ctx-some) { --c: color-mix(in srgb, var(--ink) 45%, transparent) }
 
 * { box-sizing: border-box; margin: 0; padding: 0 }
-body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--page); color: var(--ink); padding: 1.25rem 1.5rem 2rem }
+html { scrollbar-gutter: stable } /* a list that grows does not make the page narrower */
+body { font: 1rem/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--page); color: var(--ink) }
+/* At the sides the padding grows slowly with the window, so that a wider one always has more room. */
+body { padding: 1.25rem clamp(1rem, 1rem + (100vw - 50rem) * .04, 1.5rem) 2rem }
 h2 { font-size: .95rem; overflow-wrap: anywhere }
 button { font: inherit; color: inherit; cursor: pointer }
 a { color: inherit }
@@ -62,8 +72,16 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .s.stopped { background: color-mix(in srgb, var(--c) 16%, var(--card)); border-color: var(--c) }
 .s.done { background: color-mix(in srgb, var(--c) 10%, var(--card)) }
 .s.no-signal { border-style: dashed; opacity: .65 }
+/* On yellow in the dark, the usual grey is too faint to read. */
+@media (prefers-color-scheme: dark) {
+  .s.needs-you:not(.dim), .s.needs-you:is(:hover, :focus-visible) { --ink2: #c0c0c0 }
+}
 .s b { font-size: .8rem; overflow-wrap: anywhere }
 .s .t { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere }
+/* Two texts, and a line for each. */
+.s .t.two { display: block }
+.t.two > span { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis }
+.t.two > br { display: none }
 .s .m { color: var(--ink2); font-size: .7rem; margin-top: auto }
 .top { display: flex; flex-wrap: wrap; gap: .05rem .3rem; align-items: center }
 .top > .slot, .top > .end { margin-left: auto }
@@ -73,38 +91,156 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .who em { font-style: normal; display: grid; place-items: center; font-size: .68rem; background: var(--ink); color: var(--card) }
 .who img { object-fit: cover }
 
+/* Beside what a session works on: its repository, and of one's own its folder */
+.work { display: flex; flex-wrap: wrap; gap: .1rem .35rem; align-items: baseline; min-width: 0 }
+.work > * { min-width: 0; max-width: 100% }
+.work .chip { color: var(--ink) }
+/* Cut at its start: the text runs from the right, and the path inside it from the left. */
+.path, .path.split > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; direction: rtl; text-align: left }
+.path { color: var(--ink2) }
+/* On a line of its own, so that no command reads as part of a name. */
+.work .path { flex-basis: 100% }
+/* The last part does not shrink: what stands before it is cut first, and it only where it is alone too wide.
+   Where less than 1.4rem is left, it stands on a line of its own, the upper one, and only that is shown: a
+   rest of two characters would read like another path. */
+.path.split { display: flex; flex-wrap: wrap-reverse; align-content: flex-end; height: 1.3em; direction: ltr }
+.path.split > span { flex: 1 1 1.4rem; min-width: 0; max-width: max-content }
+.path strong { flex: none; max-width: 100%; color: var(--ink) }
+
+/* A card whose lines are counted, on the wall, by project and by team: the state, the Epic's key, the
+   command, the repository or the folder, and two lines of text, which one text may fill and two texts share.
+   In the paper drawing comes one more, and on one's own cards a foot, for which all have room as soon as one
+   has it. Each line has its height, does not wrap, and ends with an ellipsis. So no text, no font and no
+   state changes the height of a card, and no other card moves. All of it stands in the card's title and in
+   the panel. */
+.card { --more: 0rem; --place: 0rem; --foot: 0rem; height: calc(7.7rem + 5px + var(--more) + var(--place) + var(--foot)) }
+.footed .card { --foot: 1.1rem }
+.card > * { flex: none; overflow: hidden }
+.card > :is(b, .command, .m) { white-space: nowrap; text-overflow: ellipsis }
+.card .top { height: calc(1.1rem + var(--place)); align-content: flex-start }
+.card > :is(b, .command) { height: 1.05rem; line-height: 1.05rem }
+.card .t { height: 2rem }
+/* Beside the repository the folder stands where there is room for it, and else on a second line, which does not show. */
+.card .folder { height: 1.2rem; display: flex; flex-wrap: wrap; align-items: center; column-gap: .35rem }
+.card .folder .chip { flex: none; max-width: 100%; color: var(--ink) }
+.card .folder .path { flex: 1 1 4rem; min-width: 0 }
+.card .m { height: .95rem }
+.card .foot { margin-top: auto }
+.card .m + .foot { margin-top: 0 }
+
+/* How full the context is, then the model and the effort. What has no room goes to a second line, which does
+   not show: so the effort goes first. */
+.foot { height: .95rem; display: flex; flex-wrap: wrap; column-gap: .3rem; overflow: hidden; font-size: .7rem; line-height: .95rem; color: var(--ink2); white-space: nowrap }
+.foot > * { flex: none }
+.fill { flex: 1 1 4.2rem; max-width: 9rem; display: flex; align-items: center; gap: .3rem; color: var(--ink); font-variant-numeric: tabular-nums }
+.fill .track { flex: 1; height: 4px }
+
+/* A warning: dark on full yellow. Beside it only a sign has that as its ground, and in the small map the cell of
+   a session that needs its person. */
+.warns { background: var(--warn); color: var(--on-warn); font-weight: 700; border: 0; border-radius: 3px; padding: 0 .35em; white-space: nowrap }
+/* On a card it has its room first. What has none beside it goes to a second line, which does not show: first the
+   bar, and then the percentage, which is never cut. So they are laid out from the right, after something
+   without a width that holds the first line. Only where that is not enough the words go, and the size stays.
+   ch is the width of a digit, so it holds in any font. */
+.card.unsized > .foot::before { content: ""; height: .95rem; margin-right: -.3rem } /* so that what has no room goes as a whole, also where it is alone */
+.card.early > .foot { container-type: inline-size; flex-wrap: nowrap }
+.card.early .fill { flex: 1 1 0; min-width: 0; height: .95rem; flex-flow: row-reverse wrap; align-content: flex-start; gap: 1rem 0; overflow: hidden }
+.card.early .fill::before { content: ""; order: -2; height: .95rem }
+.card.early .fill > :last-child { order: -1; flex: none }
+.card.early .fill > .track { flex: 1 0 1rem; margin-right: .3rem }
+@container (width < 25ch) { .early .warns .what { display: none } }
+
 /* How full a machine is */
 .host { display: flex; flex-direction: column; gap: .35rem; min-width: 0 }
 .verdict { font-size: .75rem; font-weight: 600 }
 .verdict .st { white-space: normal; line-height: 1.35 }
-.loads { display: flex; flex-direction: column; gap: .35rem }
+.loads { display: flex; flex-direction: column; gap: .35rem; container-type: inline-size }
 .loads.old .load { opacity: .5 }
-.load { display: grid; grid-template-columns: 2.6rem 1fr 2.4rem; gap: .4rem; align-items: center; font-size: .72rem; line-height: 1.4; color: var(--ink2) }
-.load span:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink) }
+.load { display: grid; grid-template-columns: 2.9rem minmax(0, 1fr) 2.4rem; gap: 0 .4rem; align-items: center; font-size: .72rem; line-height: 1.4; color: var(--ink2) }
+.load .percent { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink) }
+/* How much that is: below the bar where there is little room, else beside it */
+.load .amount { grid-column: 1 / -1; font-size: .68rem; line-height: 1.25; font-variant-numeric: tabular-nums; display: flex; white-space: nowrap }
+.load .amount::before { content: ""; flex: 0 1 3.3rem } /* below the bar, and further to the left where it is long */
+@container (width >= 17rem) {
+  .loads .load { grid-template-columns: 2.9rem minmax(0, 1fr) 2.4rem 8rem }
+  .loads .amount { grid-column: auto; font-size: inherit; line-height: inherit }
+  .loads .amount::before { content: none }
+}
 .track { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--c) 22%, var(--card)); overflow: hidden }
+/* On a card that has a color of its own, the empty part is grey: another color would not be seen on it. */
+.s .track { background: color-mix(in srgb, var(--ink) 20%, transparent) }
 .track u { display: block; height: 100%; background: var(--c); border-radius: 0 3px 3px 0 }
 
-/* A desktop, with its sessions side by side */
-.desk { background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: .3rem; display: grid; gap: .3rem; min-height: 6.6rem }
-.desk.empty { place-items: center; color: var(--ink2); font-size: .72rem; border-style: dashed; background: none }
-.flat { display: grid; grid-template-columns: repeat(auto-fill, minmax(11.5rem, 1fr)); gap: .4rem; align-content: start }
+/* The desktops. Their order tells a person where to go, so a row breaks as late as it can. An element
+   says how many --sessions on how many --desktops have to fit beside each other, and the sizes here say
+   how much --room that takes. --least is the least width of a session.
+   What depends on whether something fits is clamp(0px, (its room - 100cqi) * 1e7, 100cqi): nothing where
+   it fits, and a whole line where it does not, also where a thousandth of a pixel is missing. */
+.matrix, .cards {
+  --gap: .3rem; /* between sessions */
+  --one: calc(var(--least) + var(--gap) + 1px); /* the pixel is for rounding, which must not break a row */
+  --rim: calc(.6rem + 2px - var(--gap) + var(--between)); /* what a desktop takes beside its sessions */
+}
+.matrix, .mach, .place, .break { --room: calc(var(--sessions) * var(--one) + var(--desktops) * var(--rim) - var(--between)) }
+.line { display: flex; flex-wrap: wrap }
+/* A pixel less than its room: the rounded sizes of a row must not add up to more than the row. */
+.place { flex: var(--sessions) 1 calc(var(--room) - 1px); min-width: 0; max-width: 100%; display: flex; flex-direction: column }
+/* Between two desktops: the gap, or a line of its own, so that the next one begins below. */
+.break { --over: clamp(0px, (var(--room) - 100cqi) * 1e7, 100cqi); flex: none; width: max(var(--between), var(--over)); height: min(.4rem, var(--over)) }
+.dl { font-size: .72rem; line-height: 1.7; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.desk { background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: .3rem; flex: 1; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(var(--least), 100%), 1fr)); align-content: start; gap: var(--gap) }
+.desk.empty { grid-template-columns: none; place-content: center; color: var(--ink2); font-size: .72rem; border-style: dashed; background: none }
+.flat { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(11.5rem, 100%), 1fr)); gap: .4rem; align-content: start }
 
-/* Grid and list */
-.combo { display: grid; grid-template-columns: minmax(0, 1fr) 16.5rem; gap: 1rem }
-.scroll { overflow-x: auto; position: relative } /* holds the hidden words, which would widen the page */
-.matrix { display: grid; gap: .45rem }
-.matrix .row { display: contents }
-.matrix .host { position: sticky; left: 0; z-index: 1; background: var(--page) } /* stays while the desktops scroll */
-.matrix .ch { font-size: .75rem; color: var(--ink2); padding-left: .2rem }
-.matrix .ch.screen { font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line) }
-.matrix .desk { grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr) }
-.matrix .s { padding: .35rem .4rem }
-.matrix .s b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .78rem }
-.matrix .flat, .matrix .none { grid-column: 2 / -1 }
-.loose { grid-column: 2 / -1; display: grid; grid-template-columns: 5.2rem 1fr; gap: .5rem; align-items: start }
+/* Grid and list. The list stands at the right while the widest screen fits beside it. */
+.combo { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem }
+.side { flex: 1 1 16.5rem; min-width: 0 }
+.side h2, .side .seg { margin-bottom: .5rem }
+/* Both fit beside each other in the narrow list, and what the second one says never changes its width. */
+.side .seg button { font-size: .78rem; padding: .45rem .5rem; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums }
+.side .seg [data-most]::after { content: attr(data-most); content: attr(data-most) / ""; display: block; height: 0; overflow: hidden; visibility: hidden }
+.side:not(.wide) .q { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)) }
+.matrix {
+  --least: 6.3rem; --between: .45rem;
+  --host: 10.5rem; /* the load of a machine */
+  --beside: calc(var(--fullest) * var(--one) + var(--rim)); /* the fullest desktop, which has to fit beside it */
+  --all: calc(var(--all-sessions) * var(--one) + var(--all-desktops) * var(--rim) - var(--between));
+  --window: calc(var(--all) + var(--host) + var(--between) + 2rem); /* with all of them and the load */
+  flex: 9999 1 calc(var(--host) + var(--between) + var(--room) + 1px); min-width: 0; container-type: inline-size;
+  display: flex; flex-direction: column; gap: var(--between);
+}
+/* All desktops of all machines stand in one row while they fit. With several screens there is another way
+   to show them, so there each session has to have room for what it says, and the list its place. */
+.matrix.several {
+  --all: calc(var(--all-sessions) * (9rem + var(--gap) + 1px) + var(--all-desktops) * var(--rim) - var(--between));
+  --window: calc(var(--all) + var(--host) + var(--between) + 2rem + 17.5rem);
+}
+.row { display: flex; flex-wrap: wrap; gap: .35rem var(--between) }
+.row > .host { flex: 1 0 var(--host) }
+/* The window counts too: in a narrower one the list or the load goes out of the way, and there would be
+   room for the columns again. */
+.body { --below: clamp(0px, max(var(--all) - 100cqi, var(--window) - 100vw) * 1e7, 100cqi); flex: 9999 1 var(--beside); min-width: 0; container-type: inline-size }
+.row:not(.heads) .body { padding-bottom: .3rem }
+.break.screens { --over: var(--below) }
+/* The heads stand over the columns as long as they are columns. After that each desktop has its label, and
+   what only keeps a place in the columns goes. */
+.ch { font-size: .75rem; color: var(--ink2); padding-left: .2rem }
+.ch + .ch { margin-left: var(--between) }
+.ch.whole { font-weight: 600; color: var(--ink); border-bottom: 1px solid var(--line) }
+.heads .line { max-height: calc(3rem - var(--below)); overflow: hidden }
+.matrix .dl { max-height: var(--below) }
+.break.spare { --over: 0px }
+.spare { max-width: calc(100% - var(--below)); max-height: calc((100cqi - var(--below)) * 1e7); overflow: hidden }
+.card { padding: .35rem .4rem }
+.card b { font-size: .78rem }
+.matrix .desk.empty { min-height: 8.7rem }
+.footed .matrix .desk.empty { min-height: 9.8rem }
+/* As high as a load can become, so that it does not move the rows below it either. */
+.row:not(.heads) > .host { min-height: clamp(0rem, (100cqi - var(--host) - var(--beside)) * 1e7, 10.9rem) }
+.matrix .verdict .st > span { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
+.loose { display: grid; grid-template-columns: 5.2rem minmax(0, 1fr); gap: .5rem; align-items: start }
+.line + .loose { margin-top: var(--between) }
 .loose > .slot { padding-top: .4rem }
-.matrix .loose .flat { grid-column: auto }
-.side h2 { margin-bottom: .5rem }
 
 /* The list "Go here next" */
 .q { display: flex; flex-direction: column; gap: .45rem }
@@ -113,19 +249,95 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .next .where small { color: var(--ink2); font-size: .7rem; margin-left: .2rem; overflow-wrap: anywhere }
 .next .what { display: flex; flex-direction: column; min-width: 0 }
 .next .m { margin: 0 }
-.wide .next { display: grid; grid-template-columns: 8.5rem 1fr auto; gap: .2rem .8rem; align-items: center; padding: .55rem .7rem }
+.wide .next { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: .2rem .8rem; align-items: center; padding: .55rem .7rem }
 .wide .next .where small { display: block; margin: 0 }
+/* By context: five lines each, so that none moves another. A question may take the last two. */
+.s.next.ctx { display: flex; align-items: stretch; gap: .15rem; padding: .45rem .6rem }
+.ctx > * { flex: none; height: 1rem }
+.ctx .where { height: 1.15rem; display: flex; align-items: center; gap: .3rem; white-space: nowrap; overflow: hidden }
+.ctx .where b { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.ctx .where small { display: inline; flex: none }
+.ctx .end { margin-left: auto }
+.ctx .says { height: 2rem; line-height: 1rem; overflow: hidden; color: var(--ink2) }
+.ctx .says > * { display: block }
+.ctx .warned > :first-child { background: var(--warn); color: var(--on-warn); border-radius: 3px; padding: 0 .25em }
+.ctx .says strong { color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
 
-/* Paper drawing */
-.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(34rem, 100%), 1fr)); gap: 1rem }
+/* The subscriptions, above the wall. The line at the head and each card have their height from the start,
+   whatever is known: whose it is, who uses it, and four places for its limits. */
+.subs { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem }
+.subhead { flex: 0 0 100%; min-width: 0; display: flex; align-items: baseline; gap: .6rem; height: 1.3rem; margin-bottom: -.25rem; white-space: nowrap }
+.subhead h2 { font-size: .82rem; flex: none }
+.subhead .slot { min-width: 0; flex-shrink: 1000 }
+.subhead button.slot { border: 0; background: none; flex-shrink: 1; text-decoration: underline dotted; text-underline-offset: .2em }
+.subhead button.slot:hover { color: var(--ink) }
+/* Where somebody has said which size they want, it takes the place of the warning. */
+.subhead button.wanted { order: 1; margin-left: auto; color: var(--ink); font-size: .8rem }
+.subhead .warns { flex: none; margin-left: auto; font-size: .8rem; line-height: 1.3rem; border-radius: 4px }
+/* In the views without cards for the subscriptions. */
+.subhead:not(.subs > *) { margin: -.35rem 0 .35rem }
+.sub { --lines: 5.4rem; position: relative; flex: 1 1 24.5rem; max-width: 44rem; min-width: 0; height: calc(var(--lines) + .85rem + 2px); container-type: inline-size; background: var(--card); border: 1px solid var(--line); border-left: 5px solid var(--c); border-radius: 8px; padding: .4rem .6rem .45rem; font-size: .76rem; line-height: 1.3 }
+.sub.gone { visibility: hidden }
+.sub.open { outline: 2px solid var(--ink); outline-offset: -1px }
+.whose { display: flex; align-items: center; gap: .4rem; height: 1.3rem; white-space: nowrap }
+.whose button { border: 0; background: none; min-width: 0; text-align: left; line-height: inherit }
+.whose button b { display: block; font-size: .9rem; overflow: hidden; text-overflow: ellipsis }
+/* The whole card can be pressed, but for a link on it. */
+.whose button::after { content: ""; position: absolute; inset: 0; border-radius: 8px }
+.sub:hover { border-color: var(--ink2); border-left-color: var(--c) }
+.whose button:focus-visible { outline: none }
+.whose button:focus-visible::after { outline: 2px solid var(--done); outline-offset: 2px }
+.whose .chip { flex: none; max-width: 40% }
+.whose .st { margin-left: auto; font-weight: 600; flex: none }
+.sub .slot { height: 1rem }
+.limits { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .25rem .8rem; align-content: start; height: 2.95rem; margin-top: .15rem }
+.sub p { grid-column: 1 / -1; color: var(--ink2) }
+.sub a { position: relative; color: var(--ink) }
+.sub .whole { display: none }
+@container (width >= 29rem) {
+  .sub .whole { display: inline }
+  .sub .brief { display: none }
+}
+.limit .words { display: block; height: 1rem; line-height: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); font-variant-numeric: tabular-nums }
+.limit b { color: var(--ink) }
+/* The budget of a seat stands alone. */
+.limit:only-child { grid-column: 1 / -1 }
+.limit .track { display: block; height: 4px; margin-top: .1rem }
+/* "starts again 14:20", "again 14:20", "14:20" */
+@container (width < 32rem) { .limit .starts { display: none } }
+@container (width < 28rem) { .limit :is(.again, .monthly) { display: none } }
+
+/* Paper drawing. A machine takes the room of its widest screen, and its share of what is left in the row.
+   One with little on it, alone in a row, does not spread over the whole of a large window. */
+.cards { --least: 9rem; --between: .7rem; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem }
 .mach, .mini { background: var(--card); border: 1px solid var(--line); border-left: 6px solid var(--c); min-width: 0 }
-.mach { border-radius: 10px; padding: .9rem; display: flex; flex-direction: column; gap: .7rem }
-.mach .hd { display: grid; grid-template-columns: 1fr 15rem; gap: 1rem; align-items: start }
+.mach { flex: var(--sessions) 1 max(21rem, var(--room) + 1.8rem + 8px); max-width: min(100%, max(66rem, var(--sessions) * 24rem)); container-type: inline-size; border-radius: 10px; padding: .9rem; display: flex; flex-direction: column; gap: .7rem }
+.mach .hd { display: grid; gap: .5rem 1rem; align-items: start }
+@container (width >= 46rem) { .mach .hd { grid-template-columns: minmax(0, 1fr) 20rem } }
 .mach .loads { gap: .1rem }
-.desks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; align-items: start }
-.mach .desk { min-height: 8.5rem }
-.mach .desk:not(.empty) { grid-template-columns: repeat(auto-fit, minmax(6.4rem, 1fr)) }
-.dl { font-size: .72rem; color: var(--ink2); margin-bottom: .2rem }
+/* As many sessions beside each other as there are, and four at most. */
+.mach .desk:not(.empty) { grid-template-columns: repeat(auto-fit, minmax(max(min(var(--least), 100%), (100% - 3 * var(--gap)) / 4), 1fr)) }
+.mach .flat { display: flex; flex-wrap: wrap }
+.mach .flat .s { flex: 1 1 15rem }
+.mach .verdict .st { white-space: nowrap; min-width: 0; max-width: 100% }
+.mach .verdict .st > span { overflow: hidden; text-overflow: ellipsis }
+.mach .desk { container-type: inline-size }
+.mach .desk.empty { min-height: 6rem }
+.mach .card { --more: 1.2rem; padding: .4rem .5rem }
+.mach .card b { font-size: .8rem }
+/* In a narrow card the place has a line of its own, below the state. */
+.mach .desk .card { --place: clamp(0rem, (var(--sessions) * 12.5rem - 100cqi) * 1e7, 1rem) }
+.mach .desk .card .slot { flex: 0 0 calc(var(--place) * 999); max-width: 100% }
+
+/* The same by project and by team. In the first line the name gives way, of a machine or a person. */
+.grid .card { padding: .4rem .5rem }
+.grid .card b { font-size: .8rem }
+.grid .card .top { flex-wrap: nowrap }
+.grid .card .slot { min-width: 0; display: flex; gap: .3em; white-space: nowrap }
+.grid .card .slot > :first-child { overflow: hidden; text-overflow: ellipsis }
+.grid .card .slot > :last-child:not(:first-child) { flex: none }
+.card.person { --more: .3rem }
+.card.person .top { height: 1.4rem }
 
 /* Who needs me first */
 .qwrap { display: grid; grid-template-columns: minmax(22rem, 1.15fr) 1fr; gap: 1.2rem }
@@ -140,13 +352,39 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .cell.done { background: color-mix(in srgb, var(--c) 55%, var(--card)) }
 .cell.needs-you { color: var(--on-warn) }
 .cell.stopped { color: #fff }
+.cell .warns { display: block; width: max-content; margin: 0 auto; line-height: 1.1; padding: 0 .2em; outline: 1px solid var(--card) }
+.cell { overflow: hidden }
+.cell.dim:not(.needs-you, .stopped, .early, :hover, :focus-visible) { opacity: .3 }
 
 /* By project, and Team */
 .proj { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .9rem; margin-bottom: 1rem }
 .proj h2 { font-size: 1.1rem }
-.ph { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: baseline; margin-bottom: .7rem }
+.ph { display: flex; flex-wrap: wrap; gap: .3rem 1rem; align-items: center; margin-bottom: .7rem }
 .ph .st { font-size: .9rem }
+/* They keep the room that all of them need, so that a number that comes moves nothing. */
+.counts { flex: 0 0 20rem; max-width: 100%; height: 1.5rem; margin-left: auto; display: flex; justify-content: flex-end; gap: 1rem; white-space: nowrap }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(14.5rem, 1fr)); gap: .5rem }
+/* The repositories in the head of a project, and the cards that are not of the picked one. */
+.repos { display: inline-flex; flex-wrap: wrap; gap: .3rem; min-width: 0; max-width: 100% }
+.repos .chip { background: none; color: var(--ink); max-width: 100% }
+.repos .chip:hover { border-color: var(--ink2) }
+.repos .chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: var(--card) }
+.s.dim:not(.needs-you, .stopped, .early, :hover, :focus-visible) { opacity: .3 }
+/* Of one that Claude compacts too early all fades but the warning. */
+:is(.s, .cell).dim.early:not(.needs-you, .stopped, :hover, :focus-visible) { background: var(--card); border-color: color-mix(in srgb, var(--line) 40%, var(--card)) }
+.s.dim.early:not(.next, .needs-you, .stopped, :hover, :focus-visible) { border-top-color: color-mix(in srgb, var(--c) 30%, var(--card)) }
+.s.next.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) { border-left-color: color-mix(in srgb, var(--c) 30%, var(--card)) }
+:is(.s, .cell).dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > :not(.card > .foot, .says, .warns),
+.card.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > .foot > :not(.warns),
+.ctx.dim.early:not(.needs-you, .stopped, :hover, :focus-visible) > .says > :not(.warned) { opacity: .3 }
+/* One that needs its person, or has stopped, never fades: its sign, its word and its edge stay, and the
+   rest turns plain and grey. */
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) { background: var(--card) }
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible),
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) :is(.chip, strong) { color: var(--ink2) }
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) :is(.st, .when) { color: var(--ink) }
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) .who em { background: var(--ink2) }
+.s.dim:is(.needs-you, .stopped):not(:hover, :focus-visible) .who img { opacity: .5 }
 .clash { font-size: .82rem; border: 1px solid var(--warn); background: color-mix(in srgb, var(--warn) 18%, var(--card)); border-radius: 6px; padding: .4rem .6rem; margin-bottom: .6rem }
 .clash { overflow-wrap: anywhere }
 .clash .st { white-space: normal }
@@ -168,7 +406,8 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .dismiss { display: grid; grid-template-columns: auto 1fr; gap: .4rem .8rem; align-items: center; margin-top: .8rem }
 .dismiss p { grid-column: 1 / -1; color: var(--crit) }
 .fullness { margin: .25rem 0 }
-.fullness .slot { display: block; margin-left: 3rem }
+.fullness .load { grid-template-columns: 5.4rem minmax(0, 1fr) 2.4rem }
+.fullness .slot { display: block; margin-left: 5.8rem }
 
 /* The pages for setup, signing in, people, keys, projects and the profile */
 .page { display: grid; gap: 1rem; max-width: 60rem; grid-template-columns: minmax(0, 1fr) }
@@ -244,20 +483,41 @@ legend { margin-bottom: .4rem }
 .option { display: grid; gap: .35rem; justify-items: start; border-top: 1px solid var(--line); padding-top: .7rem }
 .option p { font-size: .82rem; color: var(--ink2) }
 
+/* How to connect a machine */
+.steps { margin-top: .5rem; padding-left: 1.4rem; display: grid; gap: .5rem; font-size: .9rem; grid-template-columns: minmax(0, 1fr) }
+.steps code { overflow-wrap: anywhere }
+.steps .copy { margin: .35rem 0 }
+
+/* What to do where Claude compacts too early, in the panel */
+.advice { border: 1px solid var(--warn); border-left-width: 5px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, var(--card)); padding: .6rem .7rem; margin-top: .8rem; display: grid; gap: .35rem; grid-template-columns: minmax(0, 1fr) }
+.advice.quiet { border-color: var(--line); background: none; margin: .5rem 0 }
+.advice .copy { margin-bottom: .2rem }
+.advice button { font-size: .85rem }
+
+/* A page that cannot go on */
+.box [role=alert] + .send { margin-top: .8rem }
+
 /* What stands there when something is missing */
 .connect p { margin-top: .5rem; font-size: .9rem }
 .connect code { display: inline-block; font-size: .95rem; background: var(--sunk); border: 1px solid var(--line); border-radius: 6px; padding: .4rem .7rem; user-select: all; overflow-wrap: anywhere }
 .past { opacity: .6 }
 .away { position: fixed; bottom: 1rem; left: 50%; translate: -50%; width: max-content; max-width: calc(100vw - 2rem); z-index: 30; background: var(--ink); color: var(--card); font-size: .85rem; border-radius: 8px; padding: .5rem 1rem }
 
-/* The grid is wide: the list beside it goes below sooner than in the other view with two parts. */
-@media (width <= 1100px) {
-  .combo { grid-template-columns: minmax(0, 1fr) }
-}
 @media (width < 1000px) {
-  body { padding: 1rem }
   .qwrap { grid-template-columns: minmax(0, 1fr) }
 }
 @media (width < 700px) {
-  .mach .hd, .desks { grid-template-columns: minmax(0, 1fr) }
+  /* What is said of the sessions needs the whole line at the head. The names of the cards say what they are. */
+  .subs .subhead h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .subhead .what, .subhead:has(.warns) .n, .subhead button.slot ~ .slot { display: none } /* there is no room for all */
+  /* A line for each subscription. One that is pressed opens, and has a line for each of its limits. */
+  .sub.open { --lines: 8.6rem }
+  .sub.open .limits { grid-template-columns: minmax(0, 1fr); height: 6.15rem }
+  .sub.open .limit :is(.starts, .again, .monthly) { display: inline }
+  .sub:not(.open) { --lines: 1.3rem }
+  .sub:not(.open) > :not(.whose, p) { display: none }
+  /* Between the place and the state there is no room for the work, which has a folder to show. */
+  .wide .next { grid-template-columns: minmax(0, 1fr) auto }
+  .wide .next .what { grid-area: 2 / 1 / auto / -1 }
+  .wide .next .end { grid-area: 1 / 2 }
 }

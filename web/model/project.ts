@@ -7,6 +7,10 @@ export type Group = { id?: string; name: string; servers?: string[]; sessions: W
 
 export const NO_PROJECT = 'No project'
 
+// The repository of a session as the viewer is told it: of one's own, where the changes are made now;
+// of another's, and where that is not known, the one that everybody who sees the session reads.
+export const repoOf = (s: WallSession): string | undefined => s.details?.repo ?? s.repo
+
 // One without an identity in its repository, as contract/report.ts has it. That file would bring the
 // whole check of a report into the pages.
 export const isPrivate = (id: string): boolean => id.startsWith('addr:')

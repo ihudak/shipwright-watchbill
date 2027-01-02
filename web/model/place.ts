@@ -5,10 +5,15 @@ import type { WallMachine, WallSession } from '../../server/wall.ts'
 import { byTime } from './time.ts'
 
 type Column = { screen: number; desktop: number; width: number } // width: in sessions, to share the room
-// screens: those that the machine uses. loose: not placed.
-type Row = { machine: WallMachine; screens: number[]; desktops: WallSession[][]; loose: WallSession[] }
+// screens: those that the machine uses. shown: of each desktop, whether it is one of the machine's own, up
+// to the last one that it uses on that screen: what is free before that tells where the others are.
+// loose: not placed.
+type Row = { machine: WallMachine; screens: number[]; desktops: WallSession[][]; shown: boolean[]; loose: WallSession[] }
 
 const NARROWEST = 1.1
+
+// Two people can have a session of the same id.
+export const keyOf = (s: WallSession): string => `${s.person.id} ${s.id}`
 
 // Numbers sort as numbers, and upper and lower case count the same.
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
@@ -22,11 +27,13 @@ export function layOut(machines: WallMachine[], sessions: WallSession[]): { colu
   const columns = columnsOf(shown)
   const rows = machines.map((machine) => {
     const here = shown.filter(s => s.machine === machine.id)
+    const places = here.flatMap(s => s.place ?? [])
     return {
       machine,
-      screens: [...new Set(here.flatMap(s => s.place?.screen ?? []))],
+      screens: [...new Set(places.map(p => p.screen))],
       desktops: columns.map(c => here
         .filter(s => s.place?.screen === c.screen && s.place.desktop === c.desktop).sort(byName)),
+      shown: columns.map(c => places.some(p => p.screen === c.screen && p.desktop >= c.desktop)),
       loose: here.filter(s => !s.place).sort(byStart),
     }
   })
@@ -35,6 +42,15 @@ export function layOut(machines: WallMachine[], sessions: WallSession[]): { colu
     rows,
   }
 }
+
+// Between two desktops of a screen stands a break, which is the gap between them while there is room. For
+// each, the desktops that have to fit beside each other, or they go below each other there. First the
+// screen parts into halves, and then each half: four become two and two, and never three and one.
+export const breaksOf = <T>(desktops: T[]): T[][] => desktops.slice(1).map((_, i) => {
+  const after = i + 1
+  const half = after & -after // the largest power of two that divides it
+  return desktops.slice(after - half, after + half)
+})
 
 // On each screen in use, every desktop from the first to the last in use.
 function columnsOf(sessions: WallSession[]): { screen: number; desktop: number }[] {

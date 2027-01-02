@@ -13,6 +13,7 @@
     "arch": "x86_64",
     "cores": 24,
     "memoryBytes": 68719476736,
+    "diskBytes": 1979120929996,
     "load": {
       "cpu": 58,
       "memory": 71,
@@ -65,6 +66,7 @@
       "startedAt": "2026-12-31T07:30:00Z",
       "summary": "reading lists",
       "project": "addr:7f3155e8886c05b27167a61e33472fccb040e631211eeef0543b49ea6dabde26",
+      "repo": "lantern-firmware",
       "epic": {
         "key": "LAMP-4-05",
         "title": "Export of reading lists"
@@ -80,7 +82,8 @@
         "order": "P1 reading lists"
       },
       "details": {
-        "folder": "/home/ana/dev/lantern",
+        "folder": "/home/ana/dev/lantern-firmware",
+        "repo": "lantern-firmware",
         "addedFolders": [
           "/home/ana/dev/specs"
         ],
@@ -92,7 +95,10 @@
         "uncommittedRemoved": 1,
         "contextPercent": 61,
         "contextWindow": 1000000,
-        "tokensIn": 610000,
+        "compactAt": 400000,
+        "compactSet": 1000000,
+        "autoCompact": true,
+        "tokensIn": 244000,
         "tokensOut": 11000,
         "costUsd": 4.2,
         "model": "Opus 5.6",
@@ -100,19 +106,43 @@
         "thinking": true,
         "agent": "design-reviewer",
         "account": "Ana",
+        "accountId": "5c1e9a0b7d42f386",
+        "organization": "Ana's Organization",
         "plan": "Personal",
         "limits": [
           {
             "name": "5 h",
+            "window": "5h",
             "percent": 42,
             "resetsAt": "2026-12-31T12:00:00Z"
           },
           {
             "name": "7 d",
+            "window": "7d",
             "percent": 63,
             "note": "resets in 3 days"
+          },
+          {
+            "name": "7 d Opus",
+            "window": "7d",
+            "model": "Opus",
+            "percent": 12.5,
+            "resetsAt": "2027-01-03T12:00:00Z"
+          },
+          {
+            "name": "extra usage",
+            "window": "month",
+            "percent": 8.5,
+            "spent": 42.5,
+            "budget": 500,
+            "currency": "EUR"
+          },
+          {
+            "name": "another one",
+            "percent": 3
           }
         ],
+        "limitsAt": "2026-12-31T09:58:00Z",
         "claudeVersion": "2.1.358",
         "shipwrightVersion": "1.212.1",
         "name": "S1D1P1 reading lists",
@@ -127,6 +157,7 @@
       "startedAt": "2026-12-31T08:05:00Z",
       "summary": "Onboarding screens, group 3",
       "project": "3f2b8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b10",
+      "repo": "orchard-app",
       "epic": {
         "key": "ORCH-010-02"
       },
@@ -141,8 +172,11 @@
         "order": "P1 Onboarding screens, group 3"
       },
       "details": {
-        "folder": "/home/ana/dev/orchard",
+        "folder": "/home/ana/dev/orchard-app",
         "contextPercent": 70,
+        "contextWindow": 200000,
+        "autoCompact": false,
+        "tokensIn": 140000,
         "name": "S1D3P1 Onboarding screens, group 3"
       }
     },
@@ -154,6 +188,7 @@
       "startedAt": "2026-12-31T06:45:00Z",
       "summary": "conformance, Back-in-stock e-mail",
       "project": "9a1c5e7d-2b4f-4c8a-8e3d-6f0b2a9d1c52",
+      "repo": "bookstore-api",
       "epic": {
         "key": "BOOK-1-01",
         "title": "Back-in-stock e-mail"
@@ -169,13 +204,15 @@
       "id": "0f3a77c1-1d2e-4a5b-8c6d-000000000004",
       "kind": "interactive",
       "state": "stopped",
-      "reason": "Usage limit until 21:00",
+      "reason": "Usage limit",
       "since": "2026-12-31T09:23:00Z",
       "startedAt": "2026-12-31T09:00:00Z",
       "summary": "",
+      "repo": "notes",
       "details": {
         "folder": "/home/ana/dev/notes",
-        "title": "Sort the notes of the week"
+        "title": "Sort the notes of the week",
+        "limits": [{ "name": "5 h", "window": "5h", "percent": 100, "resetsAt": "2026-12-31T20:00:00Z" }]
       }
     }
   ],

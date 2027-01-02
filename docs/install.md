@@ -173,11 +173,34 @@ HTTP/2 over https; Caddy does it by itself.
 
 ## Your sessions on the wall
 
-The reporter, the program that sends your real sessions, does not exist yet. The pages show the command
-`watchbill connect`, which does not exist yet either.
+The reporter, the program that sends your real sessions, is part of
+[Shipwright](https://github.com/ihudak/shipwright), in the plugin `workflows-core`: you need a version that
+has the command `/workflows-core:watchbill`.
+On each machine, with Claude Code and
+[that plugin installed](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/getting-started.md):
 
-To see the wall at work, let the simulator send made-up sessions. It needs Node.js 24.15 or newer on
-the machine you run it from, and the folder that you cloned.
+1. In Claude Code, type `/workflows-core:watchbill`. It sets up the command `watchbill`.
+2. In the browser, open **Keys**, and make a key for this machine. It is shown once.
+3. In a terminal, not in Claude, run this with the address of your server, and paste the key when it asks:
+
+```
+watchbill connect <address>
+```
+
+[The reporter's page](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) says what you see then, and how several machines, containers and a team's
+server work. Use the same address on every machine, and a key of its own for each.
+
+The reporter sends over `http` only to its own machine and to addresses of a home network, and uses no
+proxy. The pages themselves can be opened by everybody who reaches the port, so a server that can be
+reached from the internet needs `https`.
+
+In a restricted container of AI-Containers, the server's name has to stand in the project's
+`allowlist-domains.d/custom.txt`, or its address in `allowlist-cidrs.d/custom.txt`.
+
+### Made-up sessions
+
+To see the wall at work without Shipwright, let the simulator send made-up sessions. It needs Node.js
+24.15 or newer on the machine you run it from, and the folder that you cloned.
 
 1. In the browser, open **Keys**, and make a key. Copy it: it is shown once.
 2. In the folder, get what the simulator needs:
@@ -186,10 +209,11 @@ the machine you run it from, and the folder that you cloned.
 npm ci --omit=dev
 ```
 
-3. Give it the key, with your own in place of `wbk_...`:
+3. Give it the key. This line waits: paste the key and press Enter. Nothing shows, and the key does not
+   land in your shell's history.
 
 ```
-export WATCHBILL_KEY=wbk_...
+read -rs WATCHBILL_KEY && export WATCHBILL_KEY
 ```
 
 4. Start it, with the address of your server:
@@ -204,7 +228,8 @@ as `https://watch.example.com`.
 The wall shows 25 sessions on 4 machines, which change as time goes by. One of them turns grey after
 two minutes, on purpose. Ctrl-C stops the simulator; its sessions turn grey two minutes later, and
 leave the wall after three days. You can revoke the key under Keys. The simulator's three projects,
-Bookstore, Lantern and Orchard, stay on the page Projects until an admin forgets them there.
+Bookstore, Lantern and Orchard, stay on the page Projects until an admin forgets them there. With
+`--wall screens` it is another desk: 17 sessions on 3 machines, on two screens each, most in containers.
 
 ## Stop and remove
 
