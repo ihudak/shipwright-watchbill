@@ -173,6 +173,10 @@ alone:
 - **The state and the health** of the reporter: the sessions and projects it has seen, what each server
   has, and how each answers. No key. Those of a container or a Claude folder that has written nothing for
   7 days are removed; those of the running one stay until you disconnect the last server.
+- **Which Claude account was signed in when**, in that state, and only where a server gets everything: for
+  each account the hash, its name, its organization and its plan, from when to when it was signed in, and
+  when its seven days end. By this the reporter tells whose a session is, and says nothing where it is not
+  certain. At most the last 100 times and 20 ends of each account. No e-mail address and no token.
 
 A running reporter removes the snapshots, folders of changed files and marks a day after they were written
 last. Those of a running session stay, and so do the folders of changed files of a session that can be
