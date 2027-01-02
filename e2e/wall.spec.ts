@@ -250,7 +250,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
 
   await test.step('a card for each subscription, and a pressed one fades the sessions of the others, but none that needs its person', async () => {
     const strip = owner.getByRole('region', { name: 'Subscriptions' })
-    await expect(strip.getByRole('button')).toHaveText([/4 sessions compact early$/, 'Ana', 'Bookstore Ltd', 'Orchard Ltd'])
+    await expect(strip.getByRole('button')).toHaveText([/^\d sessions: size of compaction not known$/, /4 sessions compact early$/, 'Ana', 'Bookstore Ltd', 'Orchard Ltd'])
     await expect(strip).toContainText(/1 session: account not known.*5 hours 62%.*7 days 81%.*€425 of €1,000 monthly/)
     const places = () => grid.evaluateAll(all => all.map(card => card.getBoundingClientRect().toJSON()))
     const before = await places()

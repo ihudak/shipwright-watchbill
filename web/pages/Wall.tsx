@@ -2,13 +2,13 @@
 import { type ComponentType, useCallback, useEffect, useState } from 'react'
 import type { List, View } from '../../server/people.ts'
 import { useWall } from '../api.ts'
-import { earlyOf } from '../model/context.ts'
+import { earlyOf, unsizedOf } from '../model/context.ts'
 import { serverTime } from '../model/time.ts'
 import { Link } from '../router.tsx'
 import { Away } from '../views/Away.tsx'
 import { ByProject } from '../views/ByProject.tsx'
 import { Steps } from '../views/Connect.tsx'
-import { EarlyCount } from '../views/Early.tsx'
+import { EarlyCount, EarlySaid, UnsizedCount, useTitle } from '../views/Early.tsx'
 import { GridAndList } from '../views/GridAndList.tsx'
 import { NeedsMe } from '../views/NeedsMe.tsx'
 import { Paper } from '../views/Paper.tsx'
@@ -34,8 +34,10 @@ export function WallPage({ view, list, team, wish, keep }: PageProps) {
   const { wall, ahead, offline, reload } = useWall()
   const now = useNow(ahead)
   const [opened, setOpened] = useState<string>()
-  const [sought, setSought] = useState(false)
-  const found = useCallback(() => setSought(false), [])
+  const [sought, setSought] = useState<ViewProps['sought']>()
+  const found = useCallback(() => setSought(undefined), [])
+  const early = earlyOf(wall?.sessions ?? [], wish)
+  useTitle(early.size)
   if (!wall) return offline && <Away />
 
   const Chosen = VIEWS[view]
@@ -44,30 +46,32 @@ export function WallPage({ view, list, team, wish, keep }: PageProps) {
   if (opened !== undefined && !session) setOpened(undefined)
   const own = wall.sessions.some(s => s.mine)
   const told = wall.sessions.some(s => s.mine && s.details)
-  const early = earlyOf(wall.sessions, wish)
+  const unsized = unsizedOf(wall.sessions, now)
   const props: ViewProps = {
-    wall, now, early, list, sought, found, open: s => setOpened(keyOf(s)), choose: list => keep({ list }),
+    wall, now, early, unsized, list, ...(sought && { sought }), found, open: s => setOpened(keyOf(s)), choose: list => keep({ list }),
   }
-  const warning = (
-    <EarlyCount n={early.size} lead={() => {
-      keep({ list: 'context', ...(!WITH_LIST.includes(view) && { view: 'grid' }) })
-      setSought(true)
-    }} />
-  )
+  // To the first of these in the list by context, and where there is no list, to a view that has one.
+  const lead = (to: ViewProps['sought']) => () => {
+    keep({ list: 'context', ...(!WITH_LIST.includes(view) && { view: 'grid' }) })
+    setSought(to)
+  }
+  const warning = <EarlyCount n={early.size} lead={lead('early')} />
+  const quiet = <UnsizedCount n={unsized.size} lead={lead('unsized')} />
   return (
     <>
       {!own && <Connect again={wall.machines.length > 0} team={team} />}
       {(own || wall.machines.length > 0 || view === 'team') && (
         // Each card has room for a foot as soon as one of them has something to say there.
         <div className={[offline && 'past', wall.sessions.some(hasFoot) && 'footed'].filter(Boolean).join(' ')}>
+          <EarlySaid n={early.size} />
           {OWN.includes(view)
-            ? <Subscriptions wall={wall} now={now} warning={warning}>{dims => <Chosen {...props} dims={dims} />}</Subscriptions>
-            : <>{told && <div className="subhead">{warning}</div>}<Chosen {...props} /></>}
+            ? <Subscriptions wall={wall} now={now} quiet={quiet} warning={warning}>{dims => <Chosen {...props} dims={dims} />}</Subscriptions>
+            : <>{told && <div className="subhead">{quiet}{warning}</div>}<Chosen {...props} /></>}
         </div>
       )}
       {session && (
-        <SessionPanel key={opened} wall={wall} now={now} s={session} early={early.get(session)} reload={reload}
-          close={() => setOpened(undefined)} />
+        <SessionPanel key={opened} wall={wall} now={now} s={session} early={early.get(session)}
+          unsized={unsized.has(session)} wish={wish} reload={reload} close={() => setOpened(undefined)} />
       )}
       {offline && <Away since={wall.now} now={now} />}
     </>

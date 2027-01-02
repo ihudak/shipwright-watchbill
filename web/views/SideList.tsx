@@ -19,7 +19,7 @@ export function SideList({ wide = false, ...p }: ViewProps & { wide?: boolean })
   const { sought, found } = p
   useEffect(() => {
     if (!sought || list !== 'context') return
-    section.current!.querySelector('button')?.focus() // which also brings it in sight
+    section.current!.querySelector<HTMLElement>(`button.${sought}`)?.focus() // which also brings it in sight
     found()
   }, [sought, list, found])
   const more = (n: number | string) => `, ${n} nearly full`
@@ -55,8 +55,8 @@ function GoHereNext({ wide, ...p }: ViewProps & { wide: boolean }) {
 }
 
 function FullestContext(p: ViewProps) {
-  const { ranked, silent } = byContext(p.wall.sessions, p.early)
-  const { order, ...watch } = useStill(ranked)
+  const { ranked, silent } = byContext(p.wall.sessions, p.early, p.unsized)
+  const { order, ...watch } = useStill(ranked, p.sought !== undefined)
   return (
     <>
       <div className="q" {...watch}>{order.map(s => <ContextTile key={keyOf(s)} s={s} {...p} />)}</div>
@@ -74,13 +74,13 @@ const HOLD = 5000
 // The order of a list that follows numbers. It stays while the pointer is in the list, and for 5 seconds
 // after a key or a click there, so that nothing moves away from under a hand: what goes leaves, and what
 // comes stands last. A focus alone does not hold it, since it stays for hours where somebody clicked. It
-// goes with its entry.
-function useStill(ranked: WallSession[]) {
+// goes with its entry. anew: somebody asks for it, and nothing holds.
+function useStill(ranked: WallSession[], anew: boolean) {
   const [pointer, setPointer] = useState(false)
   const [touched, setTouched] = useState(0) // how many times, while the last one counts
   const last = useRef<string[]>([])
   const byKey = new Map(ranked.map(s => [keyOf(s), s]))
-  const kept = pointer || touched ? last.current.flatMap(key => byKey.get(key) ?? []) : []
+  const kept = !anew && (pointer || touched) ? last.current.flatMap(key => byKey.get(key) ?? []) : []
   const order = [...kept, ...ranked.filter(s => !kept.includes(s))]
   useEffect(() => { last.current = order.map(keyOf) })
   useEffect(() => {

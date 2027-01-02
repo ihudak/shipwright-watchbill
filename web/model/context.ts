@@ -17,15 +17,19 @@ const isOld = (s: WallSession): boolean => s.state === 'no-signal'
 const hasCrashed = (s: WallSession): boolean => s.state === 'stopped' && s.canDismiss
 
 // The fullest first, but before them those that Claude compacts too early, and those without a signal last:
-// what they said is old. silent: how many sessions do not say it. One that crashed has no context any more.
-export function byContext(sessions: WallSession[], early: Warnings = new Map()): { ranked: WallSession[]; silent: number } {
+// what they said is old. Those of which something is said of the size belong to it too, also where they do not
+// say how full they are. silent: how many do not. One that crashed has no context any more.
+export function byContext(
+  sessions: WallSession[], early: Warnings = new Map(), unsized: ReadonlySet<WallSession> = new Set(),
+): { ranked: WallSession[]; silent: number } {
   const own = sessions.filter(s => s.mine && !hasCrashed(s))
-  const ranked = own.filter(s => s.details?.contextPercent !== undefined || early.has(s))
+  const tells = (s: WallSession) => s.details?.contextPercent !== undefined
+  const ranked = own.filter(s => tells(s) || early.has(s) || unsized.has(s))
   const percent = (s: WallSession) => s.details!.contextPercent ?? -1
   return {
     ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || Number(early.has(b)) - Number(early.has(a))
       || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
-    silent: own.length - ranked.length,
+    silent: own.filter(s => !tells(s)).length,
   }
 }
 
@@ -87,16 +91,37 @@ export function earlyOf(sessions: WallSession[], wish?: number | null): Warnings
   }))
 }
 
+const ANSWERED = 2 * 60_000 // a session this old has had its first answer
+
+// The sessions of which nobody says at which size Claude compacts them. The status line says it, and stands in
+// the same settings as the size: so where somebody forgot the one, the other is missing too. Only where
+// another session of this person says it, or nobody would know of it anyway.
+export function unsizedOf(sessions: WallSession[], now: string): ReadonlySet<WallSession> {
+  const own = sessions.filter(s => s.mine && s.details)
+  const says = (s: WallSession) => compacting(s.details!) !== undefined
+  return new Set(own.some(says) ? own.filter(s => !says(s) && !isOld(s) && !hasCrashed(s) && byTime(now, s.startedAt) >= ANSWERED) : [])
+}
+export const UNSIZED = 'Size of compaction not known'
+
+const RESTS_FROM = 200_000
+
+// Whether Claude compacts it after an hour in which nobody writes, whatever size is set. By the documentation
+// that is so in sessions in which somebody sits, and not where Claude does not compact by itself.
+export const rests = ({ mine, state, kind, details: d }: WallSession): boolean =>
+  mine && (state === 'done' || state === 'needs-you') && kind !== 'background' && d?.autoCompact !== false
+  && (d?.tokensIn ?? 0) >= RESTS_FROM
+
 const [LEAST, MOST] = [100_000, 100_000_000] // Claude takes none that is smaller
 export const SIZE_RULE = 'Write a number of tokens from 100k to 100M, such as 1M, 400k or 1000000'
 
-// A size as a person types it: "1M", "400k", "1,000,000". null: nothing. undefined: no such size.
+// A size as a person types it: "1M", "400k", "1,000,000". null: nothing. undefined: no such size. A comma is one
+// between thousands: who means 1.5M by "1,5M" is asked, and gets no 15M.
 export function sizeFrom(text: string): number | null | undefined {
-  const plain = text.replace(/[\s,_]/g, '').toLowerCase()
+  const plain = text.replace(/\s/g, '').toLowerCase()
   if (!plain) return null
-  const [, number, unit] = /^(\d+(?:\.\d+)?)([km]?)$/.exec(plain) ?? []
+  const [, number, unit] = /^((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?)([km]?)$/.exec(plain) ?? []
   if (number === undefined) return
-  const size = Math.round(Number(number) * { '': 1, k: 1000, m: 1_000_000 }[unit as '' | 'k' | 'm'] * 1000) / 1000
+  const size = Math.round(Number(number.replaceAll(',', '')) * { '': 1, k: 1000, m: 1_000_000 }[unit as '' | 'k' | 'm'] * 1000) / 1000
   return Number.isInteger(size) && size >= LEAST && size <= MOST ? size : undefined
 }
 

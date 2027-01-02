@@ -1061,19 +1061,21 @@ describe('staying up to date', () => {
     expect(Stream.all).toHaveLength(3)
   })
 
-  test('a hidden page closes its stream and asks for nothing, and asks at once when it is shown', async () => {
+  test('a hidden page closes its stream, hardly asks, and asks at once when it is shown', async () => {
     await show()
     await Stream.last.open()
     await shown('hidden')
     expect(Stream.last.readyState).toBe(2)
     const n = walls()
     await act(async () => { dispatchEvent(new Event('online')) })
-    await pass(600_000)
+    await pass(299_000)
     expect(walls()).toBe(n)
+    await pass(302_000)
+    expect(walls()).toBe(n + 2) // for the title of its tab
     expect(Stream.all).toHaveLength(1)
     change()
     await shown('visible')
-    expect(walls()).toBe(n + 1)
+    expect(walls()).toBe(n + 3)
     expect(Stream.all).toHaveLength(2)
     expect(await screen.findAllByText('summary of fresh')).not.toHaveLength(0)
   })
@@ -1471,7 +1473,8 @@ describe('the list beside the wall', () => {
     sessions: [
       full('low', 3), full('busy', 96, on('orchard', 'ORCH-1', 'fix')), full('done', 85, { state: 'done' }),
       full('asks', 80, { state: 'needs-you', reason: 'Asks' }), full('stopped', 99, { state: 'stopped', reason: 'Usage limit' }),
-      full('none', undefined), full('nothing', undefined),
+      // Before their first answer, for as long as the test runs: of an older one it is said that nobody knows its size.
+      full('none', undefined, { startedAt: before(-60) }), full('nothing', undefined, { startedAt: before(-60) }),
     ],
   })
   const choice = (name: string | RegExp) => within(screen.getByRole('group', { name: 'List' })).getByRole('button', { name })
@@ -1526,7 +1529,7 @@ describe('the list beside the wall', () => {
     expect(list().map(text => text.replace(/^.*summary of /, ''))).toEqual([
       'asks 85% 170k of 200k Compact it soon: Claude does not do it by itself here. Opus 5.6',
       'works 84% 170k of 200k Claude does not compact by itself here',
-      'old 83% 166k Compact now, or let Claude do it?',
+      'old 83% 166k Compact now, or let Claude do it? Size of compaction not known',
     ])
   })
 
@@ -1711,31 +1714,166 @@ describe('where Claude compacts too early', () => {
     expect(textOf(cells[0]!)).toContain(WHY)
   })
 
+  const panel = () => screen.getByRole('dialog')
+  const advice = (name = 'Claude compacts early') => within(panel()).queryByRole('group', { name })
+  const LATER = 'For all that start later, in settings.json of its Claude folder: "autoCompactWindow": 1000000 Copy the line'
+    + ' A size that /autocompact has saved for one model, in "modelSettings", wins over it.'
+  const SAY = 'Which size you want, you can say in your profile .'
+
   test('the panel says what to do, and each line can be copied', async () => {
+    three({ ...at(400_000), state: 'done' })
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(advice()!)).toBe([`${SIGN} ${WHY}`, 'In that session: /autocompact 1000000 Copy the command', LATER, SAY].join(' '))
+    await user.click(within(panel()).getByRole('button', { name: 'Copy the command' }))
+    expect(await navigator.clipboard.readText()).toBe('/autocompact 1000000')
+    await user.click(within(panel()).getByRole('button', { name: 'Copy the line' }))
+    expect(await navigator.clipboard.readText()).toBe('"autoCompactWindow": 1000000')
+    expect(textOf(panel())).toContain('Context 10% 40k of 400k, Claude compacts near 400k')
+  })
+
+  test('of one that works it says that the command can wait', async () => {
     three()
     await show()
     await user.click(tile(/summary of early/))
-    const dialog = screen.getByRole('dialog')
-    const advice = () => textOf(within(dialog).getByRole('group', { name: 'Claude compacts early' }))
-    expect(advice()).toBe([`${SIGN} ${WHY}`, 'In that session: /autocompact 1000000 Copy the command',
-      'For all that start later, in settings.json of its Claude folder: "autoCompactWindow": 1000000 Copy the line'].join(' '))
-    await user.click(within(dialog).getByRole('button', { name: 'Copy the command' }))
-    expect(await navigator.clipboard.readText()).toBe('/autocompact 1000000')
-    await user.click(within(dialog).getByRole('button', { name: 'Copy the line' }))
-    expect(await navigator.clipboard.readText()).toBe('"autoCompactWindow": 1000000')
-    expect(textOf(dialog)).toContain('Context 10% 40k of 400k, Claude compacts near 400k')
+    expect(textOf(advice()!)).toContain('Copy the command Claude may take this only at the end of its turn. Press Esc first to have it at once. For all')
+  })
+
+  test('where the settings have the size already, it names no line for them', async () => {
+    three(at(400_000, { compactSet: 1_000_000 }))
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(advice()!)).toContain('Claude compacts near 400k, and 1M is set')
+    expect(textOf(advice()!)).toContain('Its settings already say 1M. It was started with another size (--autocompact, --settings), or your organization sets one.')
+    expect(textOf(advice()!)).not.toMatch(/autoCompactWindow|modelSettings/)
+  })
+
+  test('where the size is the one in the profile, it leads there', async () => {
+    three()
+    server.me.compactBelow = 2_000_000 // more than the model has
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(advice()!)).toContain('and you want 1M')
+    expect(textOf(advice()!)).toContain('You want at least 2M: change that in your profile .')
+    await user.click(within(panel()).getByRole('link', { name: 'profile' }))
+    expect(location.pathname).toBe('/profile')
   })
 
   test('the panel of one in a container names the folder of its group, and that of another says nothing of it', async () => {
-    three({ ...at(400_000, { compactSet: 1_000_000 }), container: { name: 'orchard-48213' } })
+    three({ ...at(400_000), container: { name: 'orchard-48213' } })
     await show()
     await user.click(tile(/summary of early/))
-    expect(textOf(screen.getByRole('dialog'))).toContain("in settings.json of the group's Claude folder:")
-    expect(textOf(screen.getByRole('dialog'))).toContain('Claude compacts near 400k, and 1M is set')
+    expect(textOf(panel())).toContain("in settings.json of the group's Claude folder:")
     await user.keyboard('{Escape}')
     await user.click(tile(/summary of good/))
-    expect(within(screen.getByRole('dialog')).queryByRole('group', { name: 'Claude compacts early' })).toBeNull()
-    expect(textOf(screen.getByRole('dialog'))).toContain('Claude compacts near 1M')
+    expect(advice()).toBeNull()
+    expect(textOf(panel())).toContain('Claude compacts near 1M')
+  })
+
+  test('the panel says that a conversation that rests is compacted too, and how to switch that off', async () => {
+    three({ ...at(1_000_000, { tokensIn: 250_000 }), state: 'done' })
+    await show()
+    await user.click(tile(/summary of early/))
+    expect(textOf(advice('Compaction at rest')!)).toBe('Claude also compacts a conversation that rests for about an hour. "idleCompaction": false Copy the setting in settings.json of its Claude folder switches that off.')
+    await user.click(within(panel()).getByRole('button', { name: 'Copy the setting' }))
+    expect(await navigator.clipboard.readText()).toBe('"idleCompaction": false')
+    await user.keyboard('{Escape}')
+    await user.click(tile(/summary of good/))
+    expect(advice('Compaction at rest')).toBeNull()
+  })
+
+  test('the way from the warning takes the first that is warned of, and sorts anew at once', async () => {
+    three(at(1_000_000))
+    server.me.list = 'context'
+    await show()
+    const keys = () => within(region('Context')).getAllByRole('button').map(b => /ORCH-\d/.exec(textOf(b))![0])
+    act(() => within(region('Context')).getAllByRole('button')[0]!.click()) // the order holds for 5 seconds now
+    await user.keyboard('{Escape}')
+    const sessions = server.wall.sessions.map(s => s.id === 'early' ? { ...s, details: at(400_000).details! } : s)
+    await change(sessions)
+    expect(keys()).toEqual(['ORCH-3', 'ORCH-2', 'ORCH-1'])
+    act(() => warning()!.click())
+    expect(keys()[0]).toBe('ORCH-2')
+    expect(textOf(document.activeElement!)).toContain('ORCH-2')
+  })
+
+  test('a screen reader and the title of the page say it when it comes, and the title lets go', async () => {
+    three(at(1_000_000))
+    await show()
+    const said = () => textOf(screen.getByRole('main').querySelector('[aria-live=polite]')!)
+    expect([said(), document.title]).toEqual(['', 'Watchbill'])
+    await change([session('a', 'mini', at(400_000)), session('b', 'mini', at(400_000)), session('c', 'mini', at(1_000_000))])
+    expect([said(), document.title]).toEqual(['Warning: 2 sessions compact early', `${SIGN} 2 · Watchbill`])
+    await user.click(screen.getByRole('link', { name: 'Keys' }))
+    expect(document.title).toBe('Watchbill')
+  })
+
+  test('a wall in the background asks every 5 minutes, so that the title of its tab is true', async () => {
+    three(at(1_000_000))
+    await show()
+    await shown('hidden')
+    const n = walls()
+    three()
+    await pass(299_000)
+    expect([walls(), document.title]).toEqual([n, 'Watchbill'])
+    await pass(2000)
+    expect([walls(), document.title]).toEqual([n + 1, `${SIGN} 1 · Watchbill`])
+    server.down = true
+    await pass(300_000)
+    server.down = false
+    three(at(1_000_000))
+    await pass(300_000)
+    expect([walls(), document.title]).toEqual([n + 3, 'Watchbill'])
+  })
+
+  // One that says its size, and two that do not: without the status line, and with one that does not know it.
+  const unsized = (startedAt = before(60)) => Object.assign(server.wall, {
+    sessions: [
+      session('good', 'mini', at(1_000_000)), session('bare', 'mini', { ...on('orchard', 'ORCH-2', 'fix'), startedAt, details: { folder: '/x' } }),
+      session('old', 'mini', { ...on('orchard', 'ORCH-3', 'fix'), startedAt, details: { contextPercent: 5, model: 'Opus 5.6' } }),
+    ],
+  })
+  const unknown = () => within(screen.getByRole('main')).queryByRole('button', { name: /size of compaction not known$/ })
+
+  test.each<[View, View]>([['grid', 'grid'], ['paper', 'grid'], ['needs-me', 'needs-me'], ['project', 'grid'], ['team', 'grid']])(
+    '%s: where nobody knows the size it says so quietly, and leads there', async (view, leads) => {
+      unsized()
+      await show(view)
+      expect([textOf(unknown()!), warning()]).toEqual(['2 sessions: size of compaction not known', null])
+      if (view !== 'needs-me') {
+        const foot = (text: RegExp) => textOf(tile(text).querySelector('.foot')!)
+        expect([foot(/summary of bare/), foot(/summary of old/), foot(/summary of good/)])
+          .toEqual(['compaction not known', '5% Opus 5.6 compaction not known', '10% Opus 5.6 · high'])
+        expect(tile(/summary of bare/).title.split('\n').at(-1)).toBe('Size of compaction not known')
+      }
+      await user.click(unknown()!)
+      expect([server.me.view, server.me.list]).toEqual([leads, 'context'])
+      const entries = within(region('Context')).getAllByRole('button')
+      expect(entries.map(b => /ORCH-\d/.exec(textOf(b))![0])).toEqual(['ORCH-1', 'ORCH-3', 'ORCH-2'])
+      expect(document.activeElement).toBe(entries[1])
+      expect(textOf(entries[2]!)).toContain('ORCH-2 · fix Size of compaction not known')
+      expect(textOf(region('Context'))).toContain("1 session tells no context: it needs Shipwright's status line")
+    })
+
+  test('the panel says what tells the size', async () => {
+    unsized()
+    await show()
+    await user.click(tile(/summary of bare/))
+    expect(textOf(advice('Size of compaction')!)).toBe("Nobody knows here near which size Claude compacts. Shipwright's status line says it. This puts it in: /workflows-core:statusline Copy the command It takes Claude Code 2.1.336 or a newer one.")
+    await user.keyboard('{Escape}')
+    await user.click(tile(/summary of good/))
+    expect(advice('Size of compaction')).toBeNull()
+  })
+
+  test('nothing of it where no session says a size, or before the first answer', async () => {
+    unsized(before(1))
+    await show()
+    expect(unknown()).toBeNull()
+    server.wall.now = before(-1) // a minute later
+    await change([...server.wall.sessions])
+    expect(unknown()).not.toBeNull()
+    await change(server.wall.sessions.slice(1))
+    expect([unknown(), screen.getByRole('main').querySelector('.unsized')]).toEqual([null, null])
   })
 
   test.each<View>(['grid', 'project', 'team'])("%s: where the server is not told the details there is no place for it", async (view) => {

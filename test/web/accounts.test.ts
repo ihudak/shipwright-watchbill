@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { type Account, accountsOf, found, goesOnAt, inWords } from '../../web/model/accounts.ts'
-import { byContext, compacting, contextStep, earlyOf, inWordsOf, nearlyFull, sizeFrom, sizeText, usedOf } from '../../web/model/context.ts'
+import { byContext, compacting, contextStep, earlyOf, inWordsOf, nearlyFull, rests, sizeFrom, sizeText, unsizedOf, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString() // from now
@@ -409,7 +409,7 @@ describe('where Claude compacts too early', () => {
     const [a, b, c, d, e] = [at(M, { contextPercent: 97 }), at(400 * K, { contextPercent: 3 }), at(400 * K, { contextPercent: 50 }),
       at(M, { contextPercent: 1 }, { state: 'no-signal' }), at(400 * K, { contextPercent: undefined })]
     const all = [a, b, c, d, e]
-    expect(byContext(all, earlyOf(all, M))).toEqual({ ranked: [c, b, e, a, d], silent: 0 })
+    expect(byContext(all, earlyOf(all, M))).toEqual({ ranked: [c, b, e, a, d], silent: 1 }) // e tells no context all the same
     expect(byContext(all)).toEqual({ ranked: [a, c, b, d], silent: 1 })
   })
 
@@ -417,6 +417,8 @@ describe('where Claude compacts too early', () => {
     ['1M', M], ['1 m', M], ['1.5M', 1_500_000], ['400k', 400 * K], ['400K', 400 * K], ['1000000', M], [' 1,000,000 ', M], ['', null], ['  ', null],
     ['100k', 100 * K], ['99k', undefined], ['400', undefined], ['100M', 100 * M], ['101M', undefined], ['much', undefined], ['-1M', undefined],
     ['1M tokens', undefined], ['0.1234567M', undefined],
+    // A comma is one between thousands, and nothing else.
+    ['1,5M', undefined], ['1,500k', 1_500_000], ['10,00000', undefined], ['1,0000,000', undefined], [',400k', undefined], ['1,000.5k', 1_000_500],
   ])('"%s" is a size of %s', (text, size) => {
     expect(sizeFrom(text)).toBe(size)
   })
@@ -426,4 +428,37 @@ describe('where Claude compacts too early', () => {
       expect([sizeText(size), sizeFrom(text)]).toEqual([text, size])
     expect(sizeText(null)).toBe('')
   })
+})
+
+describe('where nobody says at which size Claude compacts', () => {
+  const sized = (over: Partial<WallSession> = {}) => session({ compactAt: 1_000_000 }, over)
+  const none = (over: Partial<WallSession> = {}, details: Details = { folder: '/x' }) => session(details, over)
+  const said = (...sessions: WallSession[]) => sessions.map(s => unsizedOf(sessions, now).has(s))
+
+  test('it is said of a session where another of theirs says one', () => {
+    expect(said(sized(), none(), none({}, { contextPercent: 9, autoCompact: true }))).toEqual([false, true, true])
+    expect(said(session({ autoCompact: false }), none())).toEqual([false, true])
+    expect(said(none(), none())).toEqual([false, false])
+    expect(said(sized({ mine: false }), none())).toEqual([false, false])
+  })
+
+  test('but not before its first answer, and not where it crashed, or nothing is heard of it', () => {
+    expect(said(sized(), none({ startedAt: iso(-1.9) }), none({ startedAt: iso(-2) }))).toEqual([false, false, true])
+    expect(said(sized(), none({ state: 'stopped', canDismiss: true }), none({ state: 'no-signal' }), session(undefined))).toEqual([false, false, false, false])
+  })
+
+  test('in the list by context it stands by its fullness, and behind those that tell one where it tells none', () => {
+    const all = [sized({ state: 'no-signal' }), none(), none({}, { contextPercent: 40 }), session({ compactAt: 1_000_000, contextPercent: 3 })]
+    all[0]!.details!.contextPercent = 90
+    expect(byContext(all, new Map(), unsizedOf(all, now))).toEqual({ ranked: [all[2], all[3], all[1], all[0]], silent: 1 })
+  })
+})
+
+test('a conversation that rests is compacted too, from 200,000 tokens on', () => {
+  const at = (tokensIn: number | undefined, over: Partial<WallSession> = {}, more: Details = {}) =>
+    rests(session({ ...(tokensIn !== undefined && { tokensIn }), ...more }, { state: 'done', ...over }))
+  expect([at(200_000), at(900_000, { state: 'needs-you' }), at(199_999), at(undefined)]).toEqual([true, true, false, false])
+  // Not while it works, and not where Claude does not compact by itself, or nobody sits before it.
+  expect([at(300_000, { state: 'working' }), at(300_000, { state: 'stopped' }), at(300_000, { mine: false }),
+    at(300_000, {}, { autoCompact: false }), at(300_000, { kind: 'background' })]).toEqual([false, false, false, false, false])
 })

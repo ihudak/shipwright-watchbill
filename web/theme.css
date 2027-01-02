@@ -135,12 +135,14 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .fill { flex: 1 1 4.2rem; max-width: 9rem; display: flex; align-items: center; gap: .3rem; color: var(--ink); font-variant-numeric: tabular-nums }
 .fill .track { flex: 1; height: 4px }
 
-/* A warning: dark on the full yellow, which nothing else on the wall has as its ground. */
+/* A warning: dark on full yellow. Beside it only a sign has that as its ground, and in the small map the cell of
+   a session that needs its person. */
 .warns { background: var(--warn); color: var(--on-warn); font-weight: 700; border: 0; border-radius: 3px; padding: 0 .35em; white-space: nowrap }
 /* On a card it has its room first. What has none beside it goes to a second line, which does not show: first the
    bar, and then the percentage, which is never cut. So they are laid out from the right, after something
    without a width that holds the first line. Only where that is not enough the words go, and the size stays.
    ch is the width of a digit, so it holds in any font. */
+.card.unsized > .foot::before { content: ""; height: .95rem; margin-right: -.3rem } /* so that what has no room goes as a whole, also where it is alone */
 .card.early > .foot { container-type: inline-size; flex-wrap: nowrap }
 .card.early .fill { flex: 1 1 0; min-width: 0; height: .95rem; flex-flow: row-reverse wrap; align-content: flex-start; gap: 1rem 0; overflow: hidden }
 .card.early .fill::before { content: ""; order: -2; height: .95rem }
@@ -266,7 +268,9 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .subs { display: flex; flex-wrap: wrap; gap: .6rem; margin-bottom: 1rem }
 .subhead { flex: 0 0 100%; min-width: 0; display: flex; align-items: baseline; gap: .6rem; height: 1.3rem; margin-bottom: -.25rem; white-space: nowrap }
 .subhead h2 { font-size: .82rem; flex: none }
-.subhead .slot { min-width: 0 }
+.subhead .slot { min-width: 0; flex-shrink: 1000 }
+.subhead button.slot { border: 0; background: none; flex-shrink: 1; text-decoration: underline dotted; text-underline-offset: .2em }
+.subhead button.slot:hover { color: var(--ink) }
 .subhead .warns { flex: none; margin-left: auto; font-size: .8rem; line-height: 1.3rem; border-radius: 4px }
 /* In the views without cards for the subscriptions. */
 .subhead:not(.subs > *) { margin: -.35rem 0 .35rem }
@@ -484,6 +488,7 @@ legend { margin-bottom: .4rem }
 
 /* What to do where Claude compacts too early, in the panel */
 .advice { border: 1px solid var(--warn); border-left-width: 5px; border-radius: 6px; background: color-mix(in srgb, var(--warn) 12%, var(--card)); padding: .6rem .7rem; margin-top: .8rem; display: grid; gap: .35rem; grid-template-columns: minmax(0, 1fr) }
+.advice.quiet { border-color: var(--line); background: none; margin: .5rem 0 }
 .advice .copy { margin-bottom: .2rem }
 .advice button { font-size: .85rem }
 
@@ -500,6 +505,9 @@ legend { margin-bottom: .4rem }
   .qwrap { grid-template-columns: minmax(0, 1fr) }
 }
 @media (width < 700px) {
+  /* What is said of the sessions needs the whole line at the head. The names of the cards say what they are. */
+  .subs .subhead h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
+  .subhead .what, .subhead button.slot ~ .slot { display: none } /* there is no room for both */
   /* A line for each subscription. One that is pressed opens, and has a line for each of its limits. */
   .sub.open { --lines: 8.6rem }
   .sub.open .limits { grid-template-columns: minmax(0, 1fr); height: 6.15rem }

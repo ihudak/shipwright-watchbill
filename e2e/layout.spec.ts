@@ -305,9 +305,11 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
 
 test('the warning that Claude compacts too early moves nothing when it comes or goes, and is never cut', async ({ browser }) => {
   const { page, show, report, close } = await open(browser, 'screens')
-  const compacts = (early: (i: number) => boolean): Look => (i, now) => ({
+  // unsized: of every sixth session nothing is known but its folder, and of another its size is not.
+  const compacts = (early: (i: number) => boolean, unsized = false): Look => (i, now) => ({
     ...quietInProject(i, now), details: {
-      contextPercent: 97, contextWindow: 1_000_000, tokensIn: 388_000, compactAt: early(i) ? 400_000 : 1_000_000, model: 'Opus 5.6', effort: 'high',
+      ...(!(unsized && i % 6 === 2) && { contextPercent: 97, contextWindow: 1_000_000, tokensIn: 388_000, model: 'Opus 5.6', effort: 'high' }),
+      ...(!(unsized && i % 3 === 2) && { compactAt: early(i) ? 400_000 : 1_000_000 }),
       ...(i % 5 === 0 && NOBODY), // so that the line at the head is as full as can be
     },
   })
@@ -318,6 +320,7 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
       const stand = async (some: boolean) => {
         const warning = page.getByRole('button', { name: /compacts? early$/ })
         await expect(warning).toHaveCount(some ? 1 : 0)
+        await expect(page.getByRole('button', { name: /size of compaction not known$/ })).toHaveCount(some ? 1 : 0)
         const at: Record<string, unknown> = {}
         for (const font of FONTS) {
           await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
@@ -339,12 +342,21 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
             }))
             expect(marks.filter(whole => !whole), where).toEqual([])
             expect(marks.length > 0, where).toBe(some && view !== 'needs-me')
+            // And what is not known is said in full, or not at all.
+            const unknown = await page.locator('.card.unsized .foot').evaluateAll(feet => feet.map((foot) => {
+              const [own, words] = [foot.getBoundingClientRect(), foot.lastElementChild!.getBoundingClientRect()]
+              return words.top >= own.bottom ? 'not' : words.right <= own.right + 0.5 && words.left >= own.left - 0.5 ? 'full' : 'cut'
+            }))
+            expect(unknown, where).not.toContain('cut')
+            const head = await page.locator('.subhead button.slot').evaluateAll(all => all.map(e => e.scrollWidth > e.clientWidth))
+            if (font === 'system-ui') expect(head, where).toEqual(some ? [false] : []) // in a wide font the title has it
+            if (some && view !== 'needs-me' && width === 2560) expect(unknown, where).toContain('full')
           }
         }
         return at
       }
       const before = await stand(false)
-      await report(compacts(i => i % 3 === 1))
+      await report(compacts(i => i % 3 === 1, true))
       expect(await stand(true), view).toEqual(before)
       await report(compacts(() => false))
       expect(await stand(false), view).toEqual(before)
@@ -365,6 +377,7 @@ test('the warning leads to the list by context, also where that is far below', a
     await expect(first).toBeFocused()
     await expect(first).toBeInViewport({ ratio: 1 })
     await expect(first).toContainText('Claude compacts near 400k, and others of yours near 1M')
+    await expect(page).toHaveTitle(/^\u26A0\uFE0E 1 · Watchbill$/)
   } finally {
     await close()
   }

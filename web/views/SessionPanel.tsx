@@ -5,13 +5,13 @@ import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { lacksLimits, readingOf } from '../model/accounts.ts'
-import { compacting, contextStep, type Early, short, usedOf } from '../model/context.ts'
+import { compacting, contextStep, type Early, rests, short, usedOf } from '../model/context.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
 import { size } from '../model/size.ts'
 import { agoInWords, lasting, when } from '../model/time.ts'
 import { Dialog } from './Dialog.tsx'
-import { Advice } from './Early.tsx'
+import { Advice, RestAdvice, UnsizedAdvice } from './Early.tsx'
 import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { aboutOf, projectOf, reasonOf, workOf } from './SessionTile.tsx'
@@ -19,9 +19,10 @@ import { StateMeaning } from './State.tsx'
 import { HowLimits } from './Subscriptions.tsx'
 import { many } from './words.ts'
 
-type PanelProps = { wall: Wall; now: string; s: WallSession; early?: Early; close: () => void; reload: () => Promise<void> }
+// early: that Claude compacts it too early, by wish, the size in the profile, or by others. unsized: nobody knows it.
+type PanelProps = { wall: Wall; now: string; s: WallSession; early?: Early; unsized: boolean; wish: number | null; close: () => void; reload: () => Promise<void> }
 
-export function SessionPanel({ wall, now, s, early, close, reload }: PanelProps) {
+export function SessionPanel({ wall, now, s, early, unsized, wish, close, reload }: PanelProps) {
   return (
     <Dialog className="panel" labelledBy="panel-title" close={close}>
       <button type="button" className="x" onClick={close}>Close</button>
@@ -31,8 +32,8 @@ export function SessionPanel({ wall, now, s, early, close, reload }: PanelProps)
       {aboutOf(s) && <p>{aboutOf(s)}</p>}
       {!s.mine && <Person s={s} />}
       {s.canDismiss && <Dismiss s={s} done={reload} />}
-      {early && <Advice early={early} inContainer={s.container !== undefined} />}
-      <Facts wall={wall} now={now} s={s} />
+      {early && <Advice s={s} early={early} wish={wish} />}
+      <Facts wall={wall} now={now} s={s} unsized={unsized} />
     </Dialog>
   )
 }
@@ -70,7 +71,7 @@ function Dismiss({ s, done }: { s: WallSession; done: () => Promise<void> }) {
 
 type Row = [name: string, value: ReactNode]
 
-function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
+function Facts({ wall, now, s, unsized }: { wall: Wall; now: string; s: WallSession; unsized: boolean }) {
   const { epic, command, place, details: d = {} } = s
   const machine = wall.machines.find(m => m.id === s.machine)
   const part = place && partOf(place)
@@ -115,13 +116,15 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Tokens', joined(...([['in', d.tokensIn], ['out', d.tokensOut], ['window', d.contextWindow]] as const)
           .map(([name, n]) => n !== undefined && `${name} ${short(n)}`))],
       ]} />
-      {(d.contextPercent !== undefined || compacting(d) || limits.length > 0 || d.limitsAt || lacks) && (
+      {(d.contextPercent !== undefined || compacting(d) || unsized || rests(s) || limits.length > 0 || d.limitsAt || lacks) && (
         <section>
           <h3>Context and limits</h3>
           {d.contextPercent !== undefined ? (
             <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`}
               more={joined(usedOf(d), compacting(d))} />
           ) : compacting(d) && <p>{compacting(d)}</p>}
+          {unsized && <UnsizedAdvice />}
+          {rests(s) && <RestAdvice s={s} />}
           {limits.map((limit, i) => {
             const { label, percent, free, when, amount, period } = readingOf(limit, now)
             return <Fullness key={i} name={label} percent={percent} more={joined(amount && `${amount}${period}`,

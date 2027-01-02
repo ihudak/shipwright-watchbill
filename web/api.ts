@@ -124,9 +124,9 @@ const SILENCE = 60_000 // a stream that says nothing for this long is dead, thou
 
 // What the server said last, asked for again whenever it tells of a change. error: why the last try to
 // ask failed. reload: asks at once, and resolves when the answer is there, good or not. ask has to stay
-// the same function. A hidden page holds no stream and asks for nothing. Each use holds a stream, of
-// which a browser has few: one for a page.
-export function useLive<T>(ask: () => Promise<T>): Known<T> & { reload: () => Promise<void> } {
+// the same function. A hidden page holds no stream and asks for nothing, unless unseen says how soon to ask
+// there too. Each use holds a stream, of which a browser has few: one for a page.
+export function useLive<T>(ask: () => Promise<T>, unseen?: number): Known<T> & { reload: () => Promise<void> } {
   const [known, setKnown] = useState<Known<T>>({})
   const load = useRef(async () => {})
 
@@ -166,7 +166,14 @@ export function useLive<T>(ask: () => Promise<T>): Known<T> & { reload: () => Pr
         }
       } while (again && !ended && !hidden())
       asking = undefined
-      if (!ended && !hidden()) next = setTimeout(onTime, failed || down ? AGAIN : SAFETY)
+      if (ended) return
+      if (hidden()) rest()
+      else next = setTimeout(onTime, failed || down ? AGAIN : SAFETY)
+    }
+
+    function rest() {
+      clearTimeout(next)
+      if (unseen) next = setTimeout(() => { asking ??= askAll() }, unseen)
     }
 
     function onTime() {
@@ -226,21 +233,29 @@ export function useLive<T>(ask: () => Promise<T>): Known<T> & { reload: () => Pr
       stream?.close()
     }
 
-    const onVisibility = () => hidden() ? stop() : start()
+    const onVisibility = () => {
+      if (!hidden()) return start()
+      stop()
+      rest()
+    }
     const onOnline = () => void load.current()
     document.addEventListener('visibilitychange', onVisibility)
     addEventListener('online', onOnline)
-    if (!hidden()) start()
+    if (hidden()) rest()
+    else start()
     return () => {
       ended = true
       stop()
       document.removeEventListener('visibilitychange', onVisibility)
       removeEventListener('online', onOnline)
     }
-  }, [ask])
+  }, [ask, unseen])
 
   return { ...known, reload: useCallback(() => load.current(), []) }
 }
+
+// How soon a wall that nobody sees asks again: the title of its tab warns too.
+const UNSEEN = 5 * 60_000
 
 async function askWall() {
   const asked = Date.now()
@@ -250,6 +265,6 @@ async function askWall() {
 
 // ahead: of this browser's clock, see clockAhead. offline: the last try to ask failed.
 export function useWall() {
-  const { data, error, reload } = useLive(askWall)
+  const { data, error, reload } = useLive(askWall, UNSEEN)
   return { wall: data?.wall, ahead: data?.ahead ?? 0, offline: error !== undefined, reload }
 }

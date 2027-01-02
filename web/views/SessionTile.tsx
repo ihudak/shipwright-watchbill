@@ -4,7 +4,7 @@ import type { Place } from '../../contract/report.ts'
 import type { List } from '../../server/people.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { goesOnAt } from '../model/accounts.ts'
-import { compacting, contextStep, DECIDE_FROM, type Early, inWordsOf, usedOf, type Warnings } from '../model/context.ts'
+import { compacting, contextStep, DECIDE_FROM, type Early, inWordsOf, UNSIZED, usedOf, type Warnings } from '../model/context.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT, repoOf } from '../model/project.ts'
 import { again, ago, agoInWords } from '../model/time.ts'
@@ -14,10 +14,12 @@ import { Person } from './Person.tsx'
 import { signOf, StateWord, wordOf } from './State.tsx'
 
 // dims: whether something is picked that is not this session's. early: those that Claude compacts too early.
-// list: which one stands beside the wall. sought: somebody wants to see the list by context, until found.
+// unsized: those of which nobody says at which size it does. list: which one stands beside the wall. sought: of
+// which of these somebody wants to see the first, in the list by context, until found.
 export type ViewProps = {
   wall: Wall; now: string; open: (s: WallSession) => void; dims?: (s: WallSession) => boolean
-  early: Warnings; list: List; choose: (list: List) => void; sought: boolean; found: () => void
+  early: Warnings; unsized: ReadonlySet<WallSession>
+  list: List; choose: (list: List) => void; sought?: 'early' | 'unsized'; found: () => void
 }
 type TileProps = ViewProps & { s: WallSession; dim?: boolean } // dim: another repository is picked
 
@@ -80,13 +82,14 @@ function linesOf(s: WallSession, now: string): string[] {
 
 const machineOf = (wall: Wall, s: WallSession) => wall.machines.find(m => m.id === s.machine)?.name
 
-function Tile({ s, wall, now, open, dims, dim = dims?.(s), early, kind, lines, children }:
+function Tile({ s, wall, now, open, dims, dim = dims?.(s), early, unsized, kind, lines, children }:
   TileProps & { kind: string; lines: string[]; children: ReactNode }) {
   const state = [wordOf(s.state), agoInWords(s.since, now), s.place && placeName(s.place)].filter(Boolean).join(', ')
   // In full, since a tile can cut it.
   const title = [state, workOf(wall, s), ...whereIn(s).words, ...lines].join('\n')
+  const more = [dim && 'dim', early.has(s) && 'early', unsized.has(s) && 'unsized'].filter(Boolean)
   return (
-    <button type="button" className={`${kind} ${s.state}${dim ? ' dim' : ''}${early.has(s) ? ' early' : ''}`} title={title}
+    <button type="button" className={[kind, s.state, ...more].join(' ')} title={title}
       onClick={(e) => {
         e.currentTarget.focus() // Safari does not do this, and the panel gives the focus back
         open(s)
@@ -118,9 +121,9 @@ const Context = ({ percent }: { percent: number }) => (
 )
 
 // The last line of one's own cards. What has no room is not shown: the effort goes first, then the model. In
-// place of both stands the warning that Claude compacts the session too early.
-function Foot({ s, early: all }: TileProps) {
-  if (!hasFoot(s)) return null
+// place of both stands the warning that Claude compacts the session too early, and last that nobody knows it.
+function Foot({ s, early: all, unsized }: TileProps) {
+  if (!hasFoot(s) && !unsized.has(s)) return null
   const { contextPercent, model, effort } = s.details!
   const early = all.get(s)
   return (
@@ -130,6 +133,7 @@ function Foot({ s, early: all }: TileProps) {
         <>
           {model && <span>{model}</span>}
           {effort && <span>{model && '· '}{effort}</span>}
+          {unsized.has(s) && <span>compaction not known</span>}
         </>
       )}
     </span>
@@ -142,13 +146,13 @@ export const hasFoot = ({ mine, details: d }: WallSession): boolean =>
 const earlyWords = (early?: Early): string | undefined => early && inWordsOf(early)
 
 // The same in words, for the title, and what happens when the context is full.
-function footOf({ s, early }: TileProps): string[] {
+function footOf({ s, early, unsized }: TileProps): string[] {
   if (!s.mine || !s.details) return []
   const { contextPercent, model, effort } = s.details
   return [
     [contextPercent !== undefined && `context ${Math.floor(contextPercent)}%`, model, effort && `effort ${effort}`]
       .filter(Boolean).join(', '),
-    earlyWords(early.get(s)) ?? compacting(s.details),
+    earlyWords(early.get(s)) ?? compacting(s.details) ?? (unsized.has(s) && UNSIZED),
   ].filter(line => !!line) as string[]
 }
 
@@ -254,7 +258,7 @@ export function ContextTile(p: TileProps) {
   const decide = !warning && (contextPercent ?? 0) >= DECIDE_FROM && (s.state === 'done' || s.state === 'needs-you')
   const byHand = decide && autoCompact === false
   const question = byHand ? 'Compact it soon: Claude does not do it by itself here.' : decide && 'Compact now, or let Claude do it?'
-  const full = !warning && !byHand && compacting(details)
+  const full = !warning && !byHand && (compacting(details) ?? (p.unsized.has(s) && UNSIZED))
   return (
     <Tile {...p} kind="s next ctx" lines={[about, ...question ? [question] : [], ...footOf(p)]}>
       <span className="where">
