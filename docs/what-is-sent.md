@@ -17,7 +17,7 @@ The tables below say the same field by field, as the contract has it in
 not built, and nothing of it is sent.
 
 The program on your machine that sends the reports is the **reporter**. It is part of Shipwright, in the
-plugin `workflows-core` from version 1.215.0. The choice of what a team gets is made on your machine, and
+plugin `workflows-core` from version 1.216.0. The choice of what a team gets is made on your machine, and
 the server checks it: it refuses a report of scope `work` that holds a field marked *No* below.
 
 A team's server gets a session only where `.dev-workflows/project.yml` in the project's specs repository

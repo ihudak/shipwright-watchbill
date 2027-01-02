@@ -174,7 +174,7 @@ HTTP/2 over https; Caddy does it by itself.
 ## Your sessions on the wall
 
 The reporter, the program that sends your real sessions, is part of
-[Shipwright](https://github.com/ihudak/shipwright), in the plugin `workflows-core` from version 1.215.0.
+[Shipwright](https://github.com/ihudak/shipwright), in the plugin `workflows-core` from version 1.216.0.
 On each machine, with Claude Code and
 [that plugin installed](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/getting-started.md):
 
