@@ -95,7 +95,9 @@
         "uncommittedRemoved": 1,
         "contextPercent": 61,
         "contextWindow": 1000000,
-        "tokensIn": 610000,
+        "compactAt": 400000,
+        "autoCompact": true,
+        "tokensIn": 244000,
         "tokensOut": 11000,
         "costUsd": 4.2,
         "model": "Opus 5.6",
@@ -171,6 +173,9 @@
       "details": {
         "folder": "/home/ana/dev/orchard-app",
         "contextPercent": 70,
+        "contextWindow": 200000,
+        "autoCompact": false,
+        "tokensIn": 140000,
         "name": "S1D3P1 Onboarding screens, group 3"
       }
     },

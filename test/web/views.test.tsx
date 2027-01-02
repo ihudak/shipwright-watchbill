@@ -536,7 +536,7 @@ describe('the panel', () => {
   const full: Required<Details> = {
     folder: '/home/marko/dev/orchard', repo: 'orchard-tools', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
-    contextPercent: 61, contextWindow: 1_000_000, tokensIn: 610_000, tokensOut: 11_000, costUsd: 4.2,
+    contextPercent: 61, contextWindow: 1_000_000, compactAt: 400_000, autoCompact: true, tokensIn: 244_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
     accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(14),
     plan: 'Enterprise', limits: [
@@ -548,11 +548,11 @@ describe('the panel', () => {
   }
   // What the panel says of each field, and of no other. The id of the account is there to tell two apart,
   // and says nothing to a person.
-  const says: Record<Exclude<keyof Details, 'accountId'>, string[]> = {
+  const says: Record<Exclude<keyof Details, 'accountId' | 'compactAt' | 'autoCompact'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
-    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
+    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 244k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
     limits: ['5 hours 42% starts again 13:56', '7 days, Opus 93% shared by all', 'Budget 8% $42.42 of $500 monthly', 'tokens 3%'],

@@ -97,8 +97,10 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.uncommittedAdded` | Lines added and not committed | Yes | No |
 | `sessions[].details.uncommittedRemoved` | Lines removed and not committed | Yes | No |
 | `sessions[].details.contextPercent` | How full the context is | Yes | No |
-| `sessions[].details.contextWindow` | The size of the context | Yes | No |
-| `sessions[].details.tokensIn` | Tokens in | Yes | No |
+| `sessions[].details.contextWindow` | The size of the model's context | Yes | No |
+| `sessions[].details.compactAt` | The size near which Claude summarizes the conversation by itself | Yes | No |
+| `sessions[].details.autoCompact` | Whether Claude does that here | Yes | No |
+| `sessions[].details.tokensIn` | How many tokens stand in the context now | Yes | No |
 | `sessions[].details.tokensOut` | Tokens out | Yes | No |
 | `sessions[].details.costUsd` | Cost in US dollars | Yes | No |
 | `sessions[].details.model` | The model | Yes | No |

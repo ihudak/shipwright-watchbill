@@ -133,9 +133,12 @@ const Details = Type.Object({
   linesRemoved: Type.Optional(Count),
   uncommittedAdded: Type.Optional(Count),
   uncommittedRemoved: Type.Optional(Count),
+  // Of compactAt, or of contextWindow where Claude does not compact by itself, or is older than 2.1.336.
   contextPercent: Type.Optional(Percent),
-  contextWindow: Type.Optional(Count),
-  tokensIn: Type.Optional(Count),
+  contextWindow: Type.Optional(Count), // the model's
+  compactAt: Type.Optional(Count), // near this many tokens Claude summarizes the conversation by itself
+  autoCompact: Type.Optional(Type.Boolean()), // false where that is switched off
+  tokensIn: Type.Optional(Count), // what stands in the context now
   tokensOut: Type.Optional(Count),
   costUsd: Type.Optional(Amount),
   model: Type.Optional(Name),

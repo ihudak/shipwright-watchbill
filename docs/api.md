@@ -157,6 +157,20 @@ Text is cut before it is stored: to 200 characters, and addresses and servers to
 tabs become spaces, and other control characters are removed, as are the marks that turn the
 direction of text (U+202A to U+202E, U+2066 to U+2069).
 
+### The context
+
+- `sessions[].details.tokensIn`: how many tokens stand in the context now, and not how many were ever sent.
+- `sessions[].details.contextWindow`: the size of the model's context.
+- `sessions[].details.compactAt`: near this many tokens Claude summarizes the conversation by itself, which it
+  calls compacting. It is often less than `contextWindow`: 400,000 of 1,000,000. An estimate does.
+- `sessions[].details.autoCompact`: `false` where that is switched off, and else `true`. Leave it out where you
+  do not know it, and `compactAt` too.
+- `sessions[].details.contextPercent`: how full the context is, as Claude Code says it. That is a percentage of
+  `compactAt`. It is one of `contextWindow` where `autoCompact` is `false`, or Claude Code is older than 2.1.336.
+
+The pages show `tokensIn` of `compactAt`, or of `contextWindow` where `autoCompact` is `false`. Where you send
+neither, they show the tokens alone. They never work out tokens from the percentage.
+
 ### Usage limits
 
 `sessions[].details.limits` has an entry for each limit of the session's account:
