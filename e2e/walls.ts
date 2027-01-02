@@ -61,6 +61,22 @@ export const loudInPlace: Look = (i, now) => {
   return { ...does, details }
 }
 
+// Every third session on the first account, on the second, and on one that changes: what is told of it. Of a
+// fourth nothing is known but that it runs.
+export const NOBODY: Details = { accountId: undefined, account: undefined, organization: undefined, plan: undefined }
+export const accountsAre = (third: (now: number) => Details, all = false): Look => (i, now) => ({
+  ...quiet(i, now),
+  details: {
+    contextPercent: 1, ...limitsOf(0, now, 50),
+    ...(all || i % 3 === 2 ? { limits: undefined, limitsAt: undefined, ...NOBODY, ...third(now) } : ACCOUNTS[i % 3]),
+  },
+})
+// Two limits that end in so many minutes, or ended before.
+export const ending = (now: number, minutes: number): Details => ({
+  limitsAt: at(now, 1), limits: ['5h', '7d'].map(name => ({ name, percent: 100, resetsAt: at(now, -minutes) })),
+})
+export const ORCHARD = ACCOUNTS[1]!
+
 const LAMP = { id: '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01', name: 'Lantern and Bookshop', key: 'wbp_example-lantern' }
 const FULL = { cpu: 100, memory: 97, disk: 50 }
 

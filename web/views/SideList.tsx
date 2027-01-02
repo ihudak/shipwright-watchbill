@@ -1,5 +1,5 @@
 // What stands beside the wall: where to go next, or whose context is the fullest. Its person chooses.
-import { type FocusEvent, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import type { List } from '../../server/people.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { byContext } from '../model/context.ts'
@@ -56,20 +56,28 @@ function FullestContext(p: ViewProps) {
   )
 }
 
-// The order of a list that follows numbers. While the pointer or the focus is in it, it stays, so that
-// nothing moves away from under a hand: what goes leaves, and what comes stands last.
+const HOLD = 5000
+
+// The order of a list that follows numbers. It stays while the pointer is in the list, and for 5 seconds
+// after a key or a click there, so that nothing moves away from under a hand: what goes leaves, and what
+// comes stands last. A focus alone does not hold it, since it stays for hours where somebody clicked. It
+// goes with its entry.
 function useStill(ranked: WallSession[]) {
   const [pointer, setPointer] = useState(false)
-  const [focus, setFocus] = useState(false)
+  const [touched, setTouched] = useState(0) // how many times, while the last one counts
   const last = useRef<string[]>([])
   const byKey = new Map(ranked.map(s => [keyOf(s), s]))
-  const kept = pointer || focus ? last.current.flatMap(key => byKey.get(key) ?? []) : []
+  const kept = pointer || touched ? last.current.flatMap(key => byKey.get(key) ?? []) : []
   const order = [...kept, ...ranked.filter(s => !kept.includes(s))]
   useEffect(() => { last.current = order.map(keyOf) })
+  useEffect(() => {
+    if (!touched) return
+    const timer = setTimeout(() => setTouched(0), HOLD)
+    return () => clearTimeout(timer)
+  }, [touched])
+  const touch = () => setTouched(n => n + 1)
   return {
-    order,
-    onPointerEnter: () => setPointer(true), onPointerLeave: () => setPointer(false),
-    onFocus: () => setFocus(true),
-    onBlur: (e: FocusEvent) => { if (!e.currentTarget.contains(e.relatedTarget)) setFocus(false) },
+    order, onPointerEnter: () => setPointer(true), onPointerLeave: () => setPointer(false),
+    onClick: touch, onKeyDown: touch, onKeyUp: touch,
   }
 }

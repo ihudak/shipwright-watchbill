@@ -159,6 +159,9 @@ describe('when something starts again', () => {
     ['UTC', '2027-01-07T12:00:00Z', '7 Jan'], // a week ahead, the day of the week would be today's
     ['UTC', '2027-02-01T00:00:00Z', '1 Feb'],
     ['UTC', '2026-12-30T22:00:00Z', 'Wed 22:00'], // and where it has passed
+    // Within a week, and on a day of today's name.
+    ['UTC', '2027-01-07T02:13:00Z', 'Thu 7 Jan, 02:13'],
+    ['UTC', '2026-12-24T13:00:00Z', 'Thu 24 Dec, 13:00'],
   ])('in %s, %s is %s', (zone, at, said) => {
     vi.stubEnv('TZ', zone)
     expect(again(at, now)).toBe(said)

@@ -1444,25 +1444,61 @@ describe('the list beside the wall', () => {
     await pass(1000)
   }
 
-  test.each(['pointer', 'focus'])('its order follows the numbers, but never while the %s is in it', async (what) => {
+  const first = ['summary of stopped', 'ORCH-1', 'summary of done', 'summary of asks', 'summary of low']
+  const turned = first.toReversed()
+  const entry = () => region('Context').querySelector<HTMLElement>('button.s')!
+
+  test('its order follows the numbers, but never while the pointer is in it', async () => {
     sessions()
     server.me.list = 'context'
     await show()
-    const first = order()
-    const where = region('Context').querySelector<HTMLElement>('button.s')!
-    if (what === 'pointer') await user.hover(where)
-    else act(() => where.focus())
+    expect(order()).toEqual(first)
+    await user.hover(entry())
     await turn()
+    await pass(60_000)
     expect(order()).toEqual(first)
     expect(list()[0]).toContain('1%') // the numbers go on
     server.wall = { ...server.wall, sessions: [full('new', 100), ...server.wall.sessions.filter(s => s.id !== 'done')] }
     await Stream.last.tell('change')
     await pass(1000)
     expect(order()).toEqual([...first.filter(name => name !== 'summary of done'), 'summary of new']) // what comes stands last
-    if (what === 'pointer') await user.unhover(where)
-    else act(() => where.blur())
-    expect(order()[0]).toBe('summary of new')
-    expect(order().at(-1)).toBe('summary of stopped')
+    await user.unhover(entry())
+    expect(order()).toEqual(['summary of new', ...turned.filter(name => name !== 'summary of done')])
+  })
+
+  test.each(['key', 'click'])('nor for 5 seconds after the last %s in it; then the focus goes with its entry', async (what) => {
+    sessions()
+    server.me.list = 'context'
+    await show()
+    const from = entry()
+    const touch = async () => {
+      if (what === 'key') return user.keyboard('{Shift}')
+      act(() => from.click()) // as a finger does, with no pointer that stays
+      await user.keyboard('{Escape}')
+      expect(document.activeElement).toBe(from)
+    }
+    act(() => from.focus())
+    await touch()
+    await pass(3000)
+    await touch()
+    await turn()
+    await pass(3900)
+    expect(order()).toEqual(first)
+    await pass(200)
+    expect(order()).toEqual(turned)
+    expect(document.activeElement).toBe(from)
+    expect(textOf(from)).toContain('summary of stopped')
+  })
+
+  test('a focus alone holds nothing, and is not lost', async () => {
+    sessions()
+    server.me.list = 'context'
+    await show()
+    const from = entry()
+    act(() => from.focus())
+    await turn()
+    expect(order()).toEqual(turned)
+    expect(document.activeElement).toBe(from)
   })
 
   test('where the server is not told the details, there is no choice, whatever was chosen', async () => {
@@ -1492,7 +1528,8 @@ describe('the subscriptions', () => {
     sessions: details.map((d, i) => session(`s${i}`, i % 2 ? 'mini' : 'macbook', { ...at(1, 1, `P${i}`), ...(d && { details: d }) })),
   })
   const strip = () => screen.queryByRole('region', { name: 'Subscriptions' })
-  const cards = () => [...strip()!.querySelectorAll('.sub')].map(c => textOf(c))
+  const cards = () => [...strip()!.querySelectorAll('.sub:not(.gone)')].map(c => textOf(c))
+  const head = () => textOf(strip()!.querySelector('.subhead')!)
   const pick = (name: RegExp) => within(strip()!).getByRole('button', { name })
   const dimmed = () => [...new Set([...screen.getByRole('main').querySelectorAll('.dim')].map(b => /summary of (\w+)/.exec(textOf(b))![1]))].sort()
   beforeEach(() => vi.stubEnv('TZ', 'UTC'))
@@ -1502,10 +1539,11 @@ describe('the subscriptions', () => {
     sessions(max, team, max, { ...seat, limits: [{ name: 'usage', percent: 42.5, note: '$425.00 / $1000.00 monthly' }], limitsAt: before(1) }, undefined)
     await show(view)
     expect(cards()).toEqual([
-      'Bookstore Ltd Enterprise + Room left 1 session, 1 works Month $425 of $1000 , starts again 1 Jan',
+      'Bookstore Ltd Enterprise + Room left 1 session, 1 works $425 of $1000 monthly',
       'Marko Max – Filling up 2 sessions, 2 work · nearest to its limit 5 hours 62% , starts again 14:20 7 days 81% , starts again Sun 06:40',
       'Orchard Ltd Team + Room left 1 session, 1 works · as of 25 min ago 5 hours 5% , starts again 14:20 7 days 6% , starts again Sun 06:40',
     ])
+    expect(head()).toBe('Subscriptions')
     const main = screen.getByRole('main')
     expect(main.innerHTML.indexOf('class="subs')).toBeLessThan(main.innerHTML.search(/class="(matrix|cards|qwrap)/))
     expect([...strip()!.querySelectorAll('.limit')].map(e => /good|warn|crit/.exec(e.className)![0])).toEqual(['good', 'good', 'warn', 'good', 'good'])
@@ -1546,12 +1584,93 @@ describe('the subscriptions', () => {
   test('without any limit it says once where they come from, and a seat of an Enterprise what it needs', async () => {
     sessions({ ...max, limits: undefined }, { ...team, limits: undefined }, seat, { folder: '/x' })
     await show()
+    const needs = 'The amount of the month comes with WORKFLOWS_STATUSLINE_PLAN_USAGE=1'
     expect(cards()).toEqual([
-      'Bookstore Ltd Enterprise ? Limits not known 1 session, 1 works The amount of the month comes with WORKFLOWS_STATUSLINE_PLAN_USAGE=1',
+      // The style shows one of the two, and the whole is in the title.
+      `Bookstore Ltd Enterprise ? Limits not known 1 session, 1 works ${needs} Amount not known: how to get it`,
       "Marko Max ? Limits not known 1 session, 1 works Limits come with Shipwright's status line",
-      'Orchard Ltd Team ? Limits not known 1 session, 1 works', 'Account not known 1 session, 1 works',
+      'Orchard Ltd Team ? Limits not known 1 session, 1 works',
     ])
-    expect(within(strip()!).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([DOCS, DOCS])
+    expect(strip()!.querySelector<HTMLElement>('.limits p')!.title).toBe(needs)
+    expect(within(strip()!).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([DOCS, DOCS, DOCS])
+    await user.click(tile(/summary of s2/))
+    expect(textOf(screen.getByRole('dialog'))).toContain(needs)
+    await user.keyboard('{Escape}')
+    await user.click(tile(/summary of s0/))
+    expect(textOf(screen.getByRole('dialog'))).not.toContain(needs)
+  })
+
+  test('sessions of which neither account nor limits are known have no card, and a word at the head', async () => {
+    sessions(max, { folder: '/x' })
+    await show()
+    expect([head(), cards().length]).toEqual(['Subscriptions 1 session: account not known', 1])
+    cleanup()
+    sessions({ folder: '/x' }, { folder: '/x' })
+    await show()
+    expect([head(), cards()]).toEqual(['Subscriptions 2 sessions: account not known', ["Limits come with Shipwright's status line"]])
+  })
+
+  // What a change of the wall does to the strip.
+  const change = async (...details: Details[]) => {
+    server.wall = { ...server.wall, sessions: server.wall.sessions.map((s, i) => ({ ...s, details: details[i]! })) }
+    await Stream.last.tell('change')
+    await pass(1000)
+  }
+  const later = (minutes: number): Details => ({ limits: limits(10, 20).map(l => ({ ...l, resetsAt: before(-minutes) })), limitsAt: before(1) })
+
+  test('the place of a card that goes stays, until the page is out of sight', async () => {
+    const places = () => strip()!.querySelectorAll('.sub').length
+    sessions(max, later(3), { folder: '/x' })
+    await show()
+    expect([cards().length, places()]).toEqual([2, 2])
+    server.wall.now = before(-4) // its end passes
+    await change(max, later(3), { folder: '/x' })
+    expect([head(), cards().length, places()]).toEqual(['Subscriptions 2 sessions: account not known', 1, 2])
+    await change(max, later(300), { folder: '/x' }) // one that comes takes it
+    expect([cards().length, places()]).toEqual([2, 2])
+    await change(max, max, max)
+    expect([cards().length, places()]).toEqual([1, 2])
+    await shown('hidden')
+    await shown('visible')
+    expect([cards().length, places()]).toEqual([1, 1])
+  })
+
+  test('a pressed card holds while its account gets a name, its end shifts, and sessions come and go', async () => {
+    sessions(later(300), later(300), max)
+    await show()
+    const button = () => within(strip()!).getAllByRole('button', { pressed: true })
+    await user.click(pick(/Another/))
+    const pressed = button()[0]!
+    const holds = (name: string) => {
+      expect(button()).toEqual([pressed]) // the same one, and it keeps its focus
+      expect([textOf(pressed), document.activeElement === pressed]).toEqual([name, true])
+      expect(dimmed()).toEqual(['s2'])
+    }
+    await change(later(299.9), later(299.9), max)
+    holds('Another account')
+    await change({ ...team, ...later(299.9) }, later(299.9), max)
+    holds('Orchard Ltd')
+    await change({ ...team, ...later(900) }, { ...team, ...later(900) }, max)
+    holds('Orchard Ltd')
+    await user.click(pressed)
+    expect(within(strip()!).queryAllByRole('button', { pressed: true })).toEqual([])
+  })
+
+  test('each limit that was read long ago says when, and the card where all of them were', async () => {
+    const old = { ...max, limits: limits(62, 81).slice(1), limitsAt: before(25) }
+    sessions({ ...max, limits: limits(62, 81).slice(0, 1) }, old, team)
+    await show()
+    expect(cards()[0]).toContain('2 sessions, 2 work · 7 days as of 25 min ago · nearest to its limit')
+    expect(cards()[1]).toContain('1 session, 1 works · as of 25 min ago 5 hours')
+    expect(strip()!.querySelector<HTMLElement>('.limits')!.title).toBe('5 hours 62%, starts again 14:20\n7 days 81%, starts again Sun 06:40, as of 25 min ago')
+  })
+
+  test('two cards that read the same say what tells them apart', async () => {
+    const ana = { account: 'Ana', plan: 'Max' }
+    sessions({ ...ana, ...later(300) }, { ...ana, ...later(4500) }, max)
+    await show()
+    expect(cards()[0]).toContain('Ana Max + Room left seven days end 17:00 · 1 session, 1 works')
+    expect(cards()[1]).toContain('Ana Max + Room left seven days end Sun 15:00 · 1 session, 1 works')
   })
 
   test('one whose name is not known says when it comes', async () => {
@@ -1567,7 +1686,7 @@ describe('the subscriptions', () => {
     await show()
     const bars = [...strip()!.querySelectorAll<HTMLElement>('.limit')]
     expect(bars.map(b => textOf(b))).toEqual([
-      '5 hours 1% , starts again 14:20', '7 days 2% , starts again Sun 06:40', 'Month $5 of $100 , starts again 1 Jan',
+      '5 hours 1% , starts again 14:20', '7 days 2% , starts again Sun 06:40', '$5 of $100 monthly',
       '7 days, Sonnet 91% , starts again Sun 06:40',
     ])
     expect(strip()!.querySelector<HTMLElement>('.limits')!.title.split('\n')).toHaveLength(5)

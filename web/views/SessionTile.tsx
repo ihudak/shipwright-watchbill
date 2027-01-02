@@ -18,8 +18,7 @@ export type ViewProps = {
 }
 type TileProps = ViewProps & { s: WallSession; dim?: boolean } // dim: another repository is picked
 
-// Two people can have a session of the same id.
-export const keyOf = (s: WallSession): string => `${s.person.id} ${s.id}`
+export { keyOf } from '../model/place.ts'
 
 export const projectOf = (wall: Wall, s: WallSession): string | undefined =>
   s.project && (wall.projects.find(p => p.id === s.project)?.name ?? s.project)

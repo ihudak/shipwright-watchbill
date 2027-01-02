@@ -55,14 +55,19 @@ async function makeKey(page: Page, name: string): Promise<string> {
 
 // How well one color is read on another. Each as a browser gives it: rgb(35, 35, 37), or
 // color(srgb 0.3 0.2 0.1) for a mix of colors.
+// What is behind a color that lets some of it through is mixed in.
 function contrast(text: string, behind: string): number {
-  const light = (color: string) => {
-    const numbers = color.match(/[\d.]+/g)!.map(Number).slice(0, 3)
-    const [r, g, b] = numbers.map(n => (color.startsWith('color') ? n : n / 255))
+  const parts = (color: string) => {
+    const [r, g, b, strength = 1] = color.match(/[\d.]+/g)!.map(Number)
+    return { strength, rgb: [r!, g!, b!].map(n => (color.startsWith('color') ? n : n / 255)) }
+  }
+  const back = parts(behind).rgb
+  const light = ({ strength, rgb }: ReturnType<typeof parts>) => {
+    const [r, g, b] = rgb.map((n, i) => n * strength + back[i]! * (1 - strength))
       .map(n => (n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4))
     return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
   }
-  const [low, high] = [light(text), light(behind)].sort((a, b) => a - b)
+  const [low, high] = [light(parts(text)), light(parts(behind))].sort((a, b) => a - b)
   return (high! + 0.05) / (low! + 0.05)
 }
 
@@ -131,6 +136,17 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     expect(ratios.length).toBeGreaterThan(3)
     expect(Math.min(...ratios)).toBeGreaterThanOrEqual(4.5)
     await owner.emulateMedia({ colorScheme: 'light' })
+  })
+
+  await test.step('the empty part of the bar of a context can be seen on a card of any color', async () => {
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await owner.emulateMedia({ colorScheme })
+      const colors = await owner.locator('main button.s:has(.track)').evaluateAll(cards => cards.map(card =>
+        [card.className, getComputedStyle(card.querySelector('.track')!).backgroundColor, getComputedStyle(card).backgroundColor] as const))
+      for (const state of ['needs-you', 'stopped', 'done', 'working'])
+        expect(colors.some(([name]) => name.includes(state)), state).toBe(true)
+      for (const [name, track, behind] of colors) expect(contrast(track, behind), `${colorScheme}, ${name}`).toBeGreaterThan(1.3)
+    }
   })
 
   await test.step('every view shows them', async () => {
@@ -216,8 +232,8 @@ test('from an empty server to a wall that two people look at', async ({ browser 
 
   await test.step('a card for each subscription, and a pressed one fades the sessions of the others, but none that needs its person', async () => {
     const strip = owner.getByRole('region', { name: 'Subscriptions' })
-    await expect(strip.getByRole('button')).toHaveText(['Ana', 'Bookstore Ltd', 'Orchard Ltd', 'Account not known'])
-    await expect(strip).toContainText(/5 hours 62%.*7 days 81%.*Month \$425 of \$1000/)
+    await expect(strip.getByRole('button')).toHaveText(['Ana', 'Bookstore Ltd', 'Orchard Ltd'])
+    await expect(strip).toContainText(/1 session: account not known.*5 hours 62%.*7 days 81%.*\$425 of \$1000 monthly/)
     const places = () => grid.evaluateAll(all => all.map(card => card.getBoundingClientRect().toJSON()))
     const before = await places()
     await strip.getByRole('button', { name: 'Bookstore Ltd' }).click()

@@ -12,6 +12,9 @@ type Row = { machine: WallMachine; screens: number[]; desktops: WallSession[][];
 
 const NARROWEST = 1.1
 
+// Two people can have a session of the same id.
+export const keyOf = (s: WallSession): string => `${s.person.id} ${s.id}`
+
 // Numbers sort as numbers, and upper and lower case count the same.
 const natural = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 

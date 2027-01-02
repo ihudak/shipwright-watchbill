@@ -1,13 +1,14 @@
 // Above the wall: a card for each Claude account that one's own sessions use, and how near it is to its
 // limits. A pressed one dims the sessions of the others, and moves none. Nothing of it is stored, and
 // nobody else has any of it.
-import { type ReactNode, useState } from 'react'
+import { type ReactNode, useEffect, useState } from 'react'
 import { level } from '../../contract/load.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
-import { type Account, accountsOf, type Limit } from '../model/accounts.ts'
+import { type Account, accountsOf, found, inWords, isSeat, lacksAmount, type Limit } from '../model/accounts.ts'
+import { keyOf } from '../model/place.ts'
 import { when } from '../model/time.ts'
 import { Sign } from './State.tsx'
-import { many } from './words.ts'
+import { listed, many } from './words.ts'
 
 const DOCS = 'https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/statusline.md'
 const SIGNS = { good: '+', warn: '–', crit: '!', unknown: '?' } // as the machines have them
@@ -16,30 +17,70 @@ const OLD = 10 * 60_000 // a reading that says when it was made
 type Props = { wall: Wall; now: string; children: (dims: (s: WallSession) => boolean) => ReactNode }
 
 export function Subscriptions({ wall, now, children }: Props) {
-  const [picked, setPicked] = useState<string>()
-  const accounts = accountsOf(wall.sessions, now)
-  const chosen = accounts.find(a => a.key === picked)
-  // One whose last session has gone lets go, or cards would stay dimmed with nothing to press.
-  if (picked !== undefined && !chosen) setPicked(undefined)
+  const { accounts, unknown } = accountsOf(wall.sessions, now)
+  const [chosen, press] = usePressed(accounts)
+  const places = usePlaces(accounts.length)
   const none = accounts.every(a => !a.limits.length)
-  const first = accounts.find(a => !isSeat(a))
+  const first = accounts.find(a => !isSeat(a.plan))
   return (
     <>
-      {accounts.length > 0 && (
+      {accounts.length + unknown.length > 0 && (
         <section className="subs" aria-label="Subscriptions">
-          {accounts.map(a => (
-            <Card key={a.key} a={a} now={now} pressed={a === chosen} tell={none && a === first}
-              press={() => setPicked(a === chosen ? undefined : a.key)} />
-          ))}
+          {/* A line that is always there: what comes and goes on it moves nothing. */}
+          <div className="subhead">
+            <h2>Subscriptions</h2>
+            {unknown.length > 0 && <span className="slot">{many(unknown.length, 'session')}: account not known</span>}
+          </div>
+          {accounts.map((a) => {
+            const pressed = a === chosen?.account
+            const key = pressed ? chosen!.key : a.key
+            return <Card key={key} a={a} now={now} pressed={pressed} tell={none && a === first} press={() => press(key, a)} />
+          })}
+          {!accounts.length && <div className="sub unknown"><p><FromStatusLine /></p></div>}
+          {Array.from({ length: places - Math.max(1, accounts.length) }, (_, i) => <div key={i} className="sub gone" />)}
         </section>
       )}
-      {children(s => chosen !== undefined && !chosen.sessions.includes(s))}
+      {children(s => chosen !== undefined && !chosen.account.sessions.includes(s))}
     </>
   )
 }
 
-// A seat of an Enterprise has a budget for the month alone.
-const isSeat = ({ plan }: Account): boolean => /enterprise/i.test(plan ?? '')
+// What is pressed is the account of some sessions, and it is found by any of them: it can get a name, and
+// its end can shift by seconds. key: that of the card when it was pressed, so that it stays the same one.
+type Pressed = { key: string; sessions: string[] }
+
+function usePressed(accounts: Account[]) {
+  const [pressed, setPressed] = useState<Pressed>()
+  const account = pressed && found(accounts, new Set(pressed.sessions))
+  const press = (key: string, a: Account) =>
+    setPressed(a === account ? undefined : { key, sessions: a.sessions.map(keyOf) })
+  // One whose last session has gone lets go, or cards would stay dimmed with nothing to press.
+  if (pressed && !account) setPressed(undefined)
+  // Those that came to it since hold it too, once the first ones have gone.
+  else if (pressed && account!.sessions.map(keyOf).join() !== pressed.sessions.join())
+    setPressed({ key: pressed.key, sessions: account!.sessions.map(keyOf) })
+  return [account && { key: pressed.key, account }, press] as const
+}
+
+// How many cards there is room for. The place of one that has gone stays free, or the whole wall would move.
+// One is there from the start. While nobody sees the page, what is free goes.
+function usePlaces(cards: number): number {
+  const [most, setMost] = useState(1)
+  if (cards > most) setMost(cards)
+  useEffect(() => {
+    const tidy = () => { if (document.visibilityState === 'hidden') setMost(1) }
+    document.addEventListener('visibilitychange', tidy)
+    return () => document.removeEventListener('visibilitychange', tidy)
+  }, [])
+  return Math.max(cards, most)
+}
+
+const FromStatusLine = () => <>Limits come with <a href={DOCS}>Shipwright's status line</a></>
+
+const SETTING = 'WORKFLOWS_STATUSLINE_PLAN_USAGE=1'
+const AMOUNT = 'The amount of the month comes with'
+// Why a seat of an Enterprise says no amount.
+export const HowAmount = () => <>{AMOUNT} <a href={DOCS}>{SETTING}</a></>
 
 // tell: where the limits come from.
 type CardProps = { a: Account; now: string; pressed: boolean; press: () => void; tell: boolean }
@@ -47,28 +88,40 @@ type CardProps = { a: Account; now: string; pressed: boolean; press: () => void;
 function Card({ a, now, pressed, press, tell }: CardProps) {
   const uses = a.using
     ? `${many(a.using, 'session')}, ${a.working || 'none'} ${a.working < 2 ? 'works' : 'work'}` : 'no session now'
-  const old = a.at !== undefined && Date.parse(now) - Date.parse(a.at) > OLD && `as of ${when(a.at, now)}`
   const more = [
-    uses, a.nearest && 'nearest to its limit', old, a.unnamed && 'Its name comes with the next session that you start on it',
+    a.apart, uses, oldOf(a.limits, now), a.nearest && 'nearest to its limit',
+    a.unnamed && 'Its name comes with the next session that you start on it',
   ].filter(Boolean).join(' · ')
-  const blank = a.key === 'unknown'
+  const title = a.limits.map(l => inWords(l) + (isOld(l, now) ? `, as of ${when(l.at!, now)}` : '')).join('\n')
   return (
-    <div className={`sub ${a.level}${blank && !tell ? ' none' : ''}${pressed ? ' open' : ''}`}>
+    <div className={`sub ${a.level}${pressed ? ' open' : ''}`}>
       <div className="whose">
-        <button type="button" aria-pressed={pressed} onClick={press}><b title={a.name}>{a.name}</b></button>
+        <button type="button" aria-pressed={pressed} onClick={press}><b title={[a.name, a.apart].filter(Boolean).join(', ')}>{a.name}</b></button>
         {a.plan && <span className="chip cut">{a.plan}</span>}
-        {/* Of an account that is not known there is nothing to say but how many use it. */}
-        {!blank && <Sign sign={SIGNS[a.level]} color={a.level}><span>{a.verdict}</span></Sign>}
+        <Sign sign={SIGNS[a.level]} color={a.level}><span>{a.verdict}</span></Sign>
       </div>
       <div className="slot cut" title={more}>{more}</div>
-      <div className="limits" title={a.limits.map(inWords).join('\n') || undefined}>
+      <div className="limits" title={title || undefined}>
         {barsOf(a.limits).map(l => <Bar key={l.label} limit={l} />)}
-        {isSeat(a) && !a.limits.some(l => l.label === 'Month') ? (
-          <p>The amount of the month comes with <a href={DOCS}>WORKFLOWS_STATUSLINE_PLAN_USAGE=1</a></p>
-        ) : tell && <p>Limits come with <a href={DOCS}>Shipwright's status line</a></p>}
+        {lacksAmount(a.plan, a.limits.map(l => l.label)) ? (
+          // The whole sentence where there is room for it, and else what leads to it. The panel has it too.
+          <p title={`${AMOUNT} ${SETTING}`}>
+            <span className="whole"><HowAmount /></span>
+            <span className="brief">Amount not known: <a href={DOCS}>how to get it</a></span>
+          </p>
+        ) : tell && <p><FromStatusLine /></p>}
       </div>
     </div>
   )
+}
+
+const isOld = ({ at }: Limit, now: string): boolean => at !== undefined && Date.parse(now) - Date.parse(at) > OLD
+
+// "as of 25 min ago" where that is so of every limit, and else of which.
+function oldOf(limits: Limit[], now: string): string {
+  const read = limits.filter(l => l.at !== undefined)
+  return [...Map.groupBy(read.filter(l => isOld(l, now)), l => when(l.at!, now))]
+    .map(([ago, old]) => `${old.length < read.length ? `${listed(old.map(l => l.label))} ` : ''}as of ${ago}`).join(', ')
 }
 
 const PLACES = 4
@@ -80,25 +133,13 @@ function barsOf(limits: Limit[]): Limit[] {
   return [...limits.slice(0, PLACES - 1), rest.reduce((a, b) => (b.percent ?? 0) > (a.percent ?? 0) ? b : a)]
 }
 
-const saidOf = ({ percent, amount, free }: Limit): string =>
-  amount ?? (percent === undefined || free ? '' : `${Math.floor(percent)}%`)
-
-const inWords = (l: Limit): string => [[l.label, saidOf(l)].filter(Boolean).join(' '), l.words, l.note && `(${l.note})`]
-  .filter(Boolean).join(', ')
-
-// The number is cut and not rounded, as that of a machine's load.
-function Bar({ limit: l }: { limit: Limit }) {
-  const [, again, time] = /^starts (again )?(.*)$/.exec(l.words) ?? [undefined, undefined, l.words]
-  const said = saidOf(l)
-  return (
-    <div className={`limit ${l.percent === undefined ? 'unknown' : level('memory', l.percent)}`}>
-      <span className="words">
-        {l.label}{said && <b> {said}</b>}
-        {time && (
-          <span>, {again && <><span className="starts">starts </span><span className="again">{again}</span></>}{time}</span>
-        )}
-      </span>
-      <span className="track"><u style={{ width: `${Math.floor(l.percent ?? 0)}%` }} /></span>
-    </div>
-  )
-}
+// Where there is little room, "starts again" goes word by word, and the time stays.
+const Bar = ({ limit: { percent, lead, strong, tail } }: { limit: Limit }) => (
+  <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
+    <span className="words">
+      {lead}{strong && <b>{lead && ' '}{strong}</b>}
+      <span>{tail.split(/(starts |again )/).map((part, i) => i % 2 ? <span key={i} className={part.trim()}>{part}</span> : part)}</span>
+    </span>
+    <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
+  </div>
+)

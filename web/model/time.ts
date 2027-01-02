@@ -58,13 +58,15 @@ export function until(at: string, now: string): string {
     ? clock : { ...clock, day: 'numeric', month: 'short' })
 }
 
-export const dayOf = (at: string): string => new Date(at).toLocaleString('en-GB', { day: 'numeric', month: 'short' })
+const day: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
 
-// When something starts again, or did: "14:20" today, "Thu 09:00" within a week, else "1 Feb".
+// When something starts again, or did: "14:20" today, "Thu 09:00" within a week, and "1 Feb" else. On the day
+// of today's name it is "Sat 9 Jan, 02:13", or it would read as today.
 export function again(at: string, now: string): string {
   const [then, today] = [new Date(at), new Date(now)]
-  const time = then.toLocaleString('en-GB', clock)
+  const write = (options: Intl.DateTimeFormatOptions) => then.toLocaleString('en-GB', options)
+  const time = write(clock)
   if (then.toDateString() === today.toDateString()) return time
-  if (Math.abs(byTime(at, now)) >= 7 * DAY) return dayOf(at)
-  return `${then.toLocaleString('en-GB', { weekday: 'short' })} ${time}`
+  if (Math.abs(byTime(at, now)) >= 7 * DAY) return write(day)
+  return `${write({ weekday: 'short' })} ${then.getDay() === today.getDay() ? `${write(day)}, ` : ''}${time}`
 }

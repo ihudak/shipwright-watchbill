@@ -3,7 +3,9 @@
 import { type Browser, expect, type Page, test } from '@playwright/test'
 import type { Wall } from '../server/wall.ts'
 import { serve } from './server.ts'
-import { loud, loudInPlace, type Look, quiet, quietInProject, type WallName, WALLS } from './walls.ts'
+import {
+  accountsAre, ending, loud, loudInPlace, type Look, NOBODY, ORCHARD, quiet, quietInProject, type WallName, WALLS,
+} from './walls.ts'
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
 const REM = 16
@@ -212,6 +214,77 @@ for (const name of Object.keys(WALLS) as WallName[])
       await close()
     }
   })
+
+// What becomes known of an account, and what is no longer so, moves nothing below the subscriptions.
+test('the wall stands while accounts come, go, get a name, and pass an end', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  const names = (...more: string[]) => ['Ana', ...more]
+  const BOOKSTORE = { accountId: 'c2d95e8f01b6a734', organization: 'Bookstore Ltd', plan: 'Enterprise' }
+  // Each with the cards that then stand there, and whether some sessions have none.
+  const all: [string, Look, string[], boolean][] = [
+    ['it has limits and no name', accountsAre(now => ending(now, 900)), names('Orchard Ltd', 'Another account'), false],
+    ['nothing is known of it', accountsAre(() => ({})), names('Orchard Ltd'), true],
+    ['it is a new one', accountsAre(now => ending(now, 800)), names('Orchard Ltd', 'Another account'), false],
+    ['it gets a name', accountsAre(now => ({ ...ending(now, 800), ...BOOKSTORE })), names('Bookstore Ltd', 'Orchard Ltd'), false],
+    ['its end has passed', accountsAre(now => ending(now, -1)), names('Orchard Ltd'), true],
+    ['it is one of the others', accountsAre(now => ({ ...ending(now, 300), ...ORCHARD })), names('Orchard Ltd'), false],
+  ]
+  const nobody: typeof all = [
+    ['nothing is known of any', accountsAre(() => NOBODY, true), [], true],
+    ['one has come', accountsAre(now => ending(now, 900), true), ['Another account'], false],
+    ['and has gone', accountsAre(now => ending(now, -1), true), [], true],
+  ]
+  try {
+    for (const view of ['grid', 'paper', 'needs-me'] as const) for (const steps of [all, nobody]) {
+      await report(steps[0]![1])
+      await show(view)
+      const strip = page.getByRole('region', { name: 'Subscriptions' })
+      let before: unknown
+      for (const [doing, look1, cards, some] of steps) {
+        await report(look1)
+        await expect(strip.getByRole('button'), doing).toHaveText(cards)
+        await expect(strip.getByText('account not known')).toHaveCount(some ? 1 : 0)
+        const at: Record<string, unknown> = {}
+        for (const font of FONTS) {
+          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 950 })
+            const { machines, every, list, cut } = await look(page)
+            expect(cut, `${doing}, ${width}, ${font}`).toEqual([])
+            at[`${width}, ${font}`] = { machines: machines.map(m => m.top), every, list: list?.top }
+          }
+        }
+        before ??= at
+        expect(at, `${view}: ${doing}`).toEqual(before)
+      }
+    }
+  } finally {
+    await close()
+  }
+})
+
+test('the list by context sorts anew after a click in it, and the focus goes with its entry', async ({ browser }) => {
+  const { page, wall, show, report, close } = await open(browser, 'screens')
+  const filled = (of: (i: number) => number): Look => (i, now) => ({ ...quiet(i, now), details: { contextPercent: of(i) } })
+  try {
+    await report(filled(i => 90 - i))
+    await show('grid')
+    await page.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Context' }).click()
+    const entries = page.getByRole('region', { name: 'Context' }).getByRole('button')
+    await expect(entries.first()).toContainText('90%')
+    await entries.first().click()
+    await page.keyboard.press('Escape')
+    await page.mouse.move(0, 0)
+    await report(filled(i => 10 + i))
+    await expect(entries.first()).toContainText('10%') // it holds
+    await expect(entries.first()).toBeFocused()
+    await expect(entries.last()).toContainText('10%', { timeout: 8000 })
+    await expect(entries.last()).toBeFocused()
+    await expect(entries.first()).toContainText(`${9 + wall.sessions.length}%`)
+  } finally {
+    await close()
+  }
+})
 
 // First the machines go below each other, then the desktops of a screen, and the sessions last.
 function paperGivesWay({ machines }: Seen, where: string) {
