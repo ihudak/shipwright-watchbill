@@ -135,13 +135,16 @@ function barsOf(limits: Limit[]): Limit[] {
   return [...limits.slice(0, PLACES - 1), rest.reduce((a, b) => (b.percent ?? 0) > (a.percent ?? 0) ? b : a)]
 }
 
-// Where there is little room, "starts again" goes word by word, and "monthly" before something else: the time
-// stays, and that it is used up.
-const Bar = ({ limit: { percent, lead, strong, tail } }: { limit: Limit }) => (
+// Its sentences stand over each other, the whole one on top. One that does not fit goes to a second line, which
+// does not show, and then the next one is seen: see theme.css. Only the whole one is there for a screen reader.
+const Bar = ({ limit: { percent, said } }: { limit: Limit }) => (
   <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
     <span className="words">
-      {lead}{strong && <b>{lead && ' '}{strong}</b>}
-      <span>{tail.split(/(starts |again | monthly(?=,))/).map((part, i) => i % 2 ? <span key={i} className={part.trim()}>{part}</span> : part)}</span>
+      {said.map(({ lead, strong, tail }, i) => (
+        <span key={i} className="fit" aria-hidden={i > 0 || undefined}>
+          <span><span>{lead}</span>{strong && <b>{lead && ' '}{strong}</b>}<span>{tail}</span></span>
+        </span>
+      )).reverse()}
     </span>
     <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
   </div>

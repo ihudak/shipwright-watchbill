@@ -4,7 +4,7 @@ import { type Browser, expect, type Page, test } from '@playwright/test'
 import type { Wall } from '../server/wall.ts'
 import { serve } from './server.ts'
 import {
-  accountsAre, ending, loud, loudInPlace, type Look, NOBODY, ORCHARD, quiet, quietInProject, type WallName, WALLS,
+  accountsAre, ending, freed, loud, loudInPlace, type Look, NOBODY, ORCHARD, quiet, quietInProject, type WallName, WALLS,
 } from './walls.ts'
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
@@ -76,7 +76,7 @@ const look = (page: Page) => page.evaluate(() => {
 
   // Whatever holds something on the wall, and every text that is never shortened.
   const whole = '.sub, .limit, .mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .card > *, .top > *'
-  const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2'
+  const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2, .limit .words, .counts > *'
   const cut = all(main, `${whole}, ${texts}`).filter(seen).flatMap((e) => {
     const own = e.getBoundingClientRect()
     const name = `${e.className || e.tagName} ${e.textContent!.slice(0, 30)}`
@@ -227,6 +227,116 @@ for (const name of Object.keys(WALLS) as WallName[])
       await close()
     }
   })
+
+// What one can read of the line of a limit: its words as far as they are seen, and which of them are cut. hole: an
+// empty place between two of them.
+const readLimits = (page: Page) => page.locator('.limit .words').evaluateAll(all => all.filter(e => e.getBoundingClientRect().width > 0).map((line) => {
+  // Of several sentences over each other, the last that fits covers the others.
+  const fits = [...line.querySelectorAll('.fit')]
+  const from = fits.findLast((e, i) => !i || e.firstElementChild!.getBoundingClientRect().top < e.getBoundingClientRect().bottom - 2) ?? line
+  const text = document.createTreeWalker(from, NodeFilter.SHOW_TEXT)
+  const seen: { word: string; left: number; right: number }[] = []
+  const cut: string[] = []
+  for (let node = text.nextNode(); node; node = text.nextNode())
+    for (const { 0: word, index } of node.nodeValue!.matchAll(/\S+/g)) {
+      const range = document.createRange()
+      range.setStart(node, index)
+      range.setEnd(node, index + word.length)
+      const { left, right, top } = range.getBoundingClientRect()
+      let whole = true
+      let gone = right === left
+      for (let up = node.parentElement!; ; up = up.parentElement!) {
+        const room = up.getBoundingClientRect()
+        if (getComputedStyle(up).overflowX !== 'visible') {
+          gone ||= top >= room.bottom - 2 || left >= room.right
+          whole &&= right <= room.right + 0.5 && left >= room.left - 0.5
+        }
+        if (up === line) break
+      }
+      if (gone) continue
+      if (!whole) cut.push(word)
+      seen.push({ word, left, right })
+    }
+  seen.sort((a, b) => a.left - b.left)
+  const hole = seen.some((w, i) => i > 0 && w.left - seen[i - 1]!.right > (/^[,.]/.test(w.word) ? 1 : 8))
+  return { said: seen.map(w => w.word).join(' ').replaceAll(' ,', ','), cut, hole }
+}))
+
+for (const [what, does, said] of [
+  ['starts again', loud, /^(5 hours|7 days|(7 days, )?(Opus|Sonnet)) \d+%, ((starts )?again )?((\w{3} )?\d+ \w{3},? |\w{3} )?\d\d:\d\d$|^\$10,000 of \$10,000( monthly)?$/],
+  ['has started again', freed, /^5 hours 1%, ((starts )?again )?\d\d:\d\d$|^7 days, not known$|^(5 hours|7 days|(7 days, )?Opus), free( again)?( since)? (\w{3} )?\d\d:\d\d$|^(7 days, )?Sonnet 100%, ((starts )?again )?(\w{3} )?\d+ \w{3},? \d\d:\d\d$/],
+] as const)
+  test(`the line of a limit that ${what} is a whole sentence at every width and in every font`, async ({ browser }) => {
+    const { page, show, report, close } = await open(browser, 'screens')
+    try {
+      await report(does)
+      await show('grid')
+      await page.locator('.sub button').first().click() // on a phone it is open then
+      const widths = Array.from({ length: 227 }, (_, i) => 340 + i * 10)
+        .filter((w, i) => i % 5 === 0 || (w >= 850 && w <= 1030) || (w >= 1260 && w <= 1520))
+      for (const font of FONTS) {
+        await inFont(page, font)
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 950 })
+          const lines = await readLimits(page)
+          expect(lines.length).toBeGreaterThan(3)
+          // An amount with a time can be cut in its middle, and the time not.
+          const isWhole = (l: typeof lines[number]) => l.said.startsWith('€1,042')
+            ? /\d\d:\d\d$/.test(l.said) && !l.cut.some(word => word.includes(':')) : !l.cut.length && !l.hole && said.test(l.said)
+          expect(lines.filter(l => !isWhole(l)), `${width}, ${font}`).toEqual([])
+        }
+      }
+    } finally {
+      await close()
+    }
+  })
+
+test('the long name of a model gives way, and how full it is and the time do not', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    await report((i, now) => ({ ...loud(i, now), details: { limitsAt: new Date(now).toISOString(), limits: [
+      { name: '5h', window: '5h', percent: 1 },
+      { name: '7d', window: '7d', model: 'Opus with a name that is longer than any card', percent: 88, resetsAt: new Date(now + 10_000 * 60_000).toISOString() },
+    ] } }))
+    await show('grid')
+    for (const font of FONTS) for (const width of [860, 1300, 1706]) {
+      await inFont(page, font)
+      await page.setViewportSize({ width, height: 950 })
+      const lines = (await readLimits(page)).filter(l => l.said.includes('Opus'))
+      expect(lines.length).toBeGreaterThan(0)
+      for (const { said, cut } of lines) {
+        expect(said, `${width}, ${font}`).toMatch(/Opus .*88%, .*\d\d:\d\d$/)
+        expect(cut.filter(word => /\d/.test(word)), `${width}, ${font}`).toEqual([])
+      }
+    }
+  } finally {
+    await close()
+  }
+})
+
+// A browser scrolls to what it finds, also inside a box whose rest does not show.
+test('a search in the page moves no line of a limit', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  try {
+    for (const does of [loud, freed]) {
+      await report(does)
+      await show('grid')
+      for (const width of [390, 860, 1300, 1706]) {
+        await page.setViewportSize({ width, height: 950 })
+        const before = await readLimits(page)
+        for (const words of ['starts again', 'free again', 'Sonnet', '97%', 'of €5,000'])
+          await page.evaluate((text) => {
+            getSelection()!.removeAllRanges()
+            // Each place where it stands, and from the last one on again.
+            for (let i = 0; i < 60; i++) (window as unknown as { find: (...of: unknown[]) => boolean }).find(text, false, false, true)
+          }, words)
+        expect(await readLimits(page), `${width}`).toEqual(before)
+      }
+    }
+  } finally {
+    await close()
+  }
+})
 
 // What becomes known of an account, and what is no longer so, moves nothing below the subscriptions.
 test('the wall stands while accounts come, go, get a name, and pass an end', async ({ browser }) => {
@@ -579,11 +689,11 @@ test('no text moves a card by project and by team either', async ({ browser }) =
         const at: Record<string, Box[]> = {}
         for (const font of FONTS) {
           await inFont(page, font)
-          for (const width of WIDTHS) {
+          for (const width of [320, ...WIDTHS]) {
             await page.setViewportSize({ width, height: 950 })
             const { every, lost, sideways, cut } = await look(page)
             expect([lost, sideways], `${view}, ${width}, ${font}`).toEqual([[], []])
-            expect(cut.filter(text => text.startsWith('s card')), `${view}, ${width}`).toEqual([])
+            expect(cut.filter(text => /^(s card|st )/.test(text)), `${view}, ${width}, ${font}`).toEqual([])
             at[`${width}, ${font}`] = every
           }
         }

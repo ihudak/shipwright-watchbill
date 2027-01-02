@@ -105,11 +105,11 @@ const ANSWERED = 2 * 60_000 // a session this old has had its first answer
 // unsized: the sessions of which nobody says at which size Claude compacts them. The status line says it, and
 // stands in the same settings as the size: so where somebody forgot the one, the other is missing too.
 // later: those that say it with their next answer. Both only where another session of this person says it, or
-// nobody would know of it anyway.
+// will, or nobody would know of it anyway.
 export function sizesOf(sessions: WallSession[], now: string): { unsized: ReadonlySet<WallSession>; later: ReadonlySet<WallSession> } {
   const own = sessions.filter(s => s.mine && s.details)
   const says = (s: WallSession) => compacting(s.details!) !== undefined
-  const open = own.some(says) ? own.filter(s => hasLine(s) && !says(s) && !isOld(s) && !hasCrashed(s)) : []
+  const open = own.some(s => says(s) || saysLater(s)) ? own.filter(s => hasLine(s) && !says(s) && !isOld(s) && !hasCrashed(s)) : []
   return {
     unsized: new Set(open.filter(s => !saysLater(s) && byTime(now, s.startedAt) >= ANSWERED)),
     later: new Set(open.filter(saysLater)),

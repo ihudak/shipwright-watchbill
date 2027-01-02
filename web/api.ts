@@ -120,7 +120,7 @@ export function useMe(): Answer<Me> & { set: (me: Me) => void } {
 export type Start = { setup: boolean; google: boolean; microsoft: boolean }
 export const askStart = () => call<Start>('GET', '/start')
 
-type Known<T> = { data?: T; error?: ApiError }
+type Known<T> = { data?: T; error?: ApiError; signedOut?: true } // signedOut: found by a page that nobody looks at
 
 const SAFETY = 60_000 // how soon to ask again while the stream is up, in case it lost a change
 const SILENCE = 60_000 // a stream that says nothing for this long is dead, though it may look open
@@ -166,7 +166,7 @@ export function useLive<T>(ask: (unseen: boolean) => Promise<T>, unseen?: number
           if (!ended) setKnown({ data })
         } catch (error) {
           failed = true
-          if (!ended && !isSignedOut(error)) setKnown(last => ({ ...last, error: error as ApiError }))
+          if (!ended) setKnown(last => ({ ...last, ...(isSignedOut(error) ? { signedOut: true } : { error: error as ApiError }) }))
         }
       } while (again && !ended && !hidden())
       asking = undefined
@@ -269,6 +269,6 @@ async function askWall(unseen: boolean) {
 
 // ahead: of this browser's clock, see clockAhead. offline: the last try to ask failed.
 export function useWall() {
-  const { data, error, reload } = useLive(askWall, UNSEEN)
-  return { wall: data?.wall, ahead: data?.ahead ?? 0, offline: error !== undefined, reload }
+  const { data, error, signedOut = false, reload } = useLive(askWall, UNSEEN)
+  return { wall: data?.wall, ahead: data?.ahead ?? 0, offline: error !== undefined, signedOut, reload }
 }
