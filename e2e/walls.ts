@@ -58,6 +58,17 @@ export const loud: Look = (i, now) => ({
   },
 })
 
+// Limits that have started again, of the whole and of one model, and a full one with a date. And money beside a plan.
+export const freed: Look = (i, now) => ({
+  ...quiet(i, now), details: {
+    contextPercent: 1, limitsAt: at(now, 1), limits: i % 3 === 2 ? [
+      { name: '5h', window: '5h', percent: 1, resetsAt: at(now, -60) },
+      { name: 'spend', window: 'month', percent: 20, spent: 1042.42, budget: 5000, currency: 'EUR', resetsAt: at(now, -5000) },
+    ] : ([['5h', -30], ['7d', -1000], ['7d', -1000, 'Opus'], ['7d', 10_000, 'Sonnet']] as const)
+      .map(([window, ends, model]) => ({ name: window, window, ...(model && { model }), percent: 100, resetsAt: at(now, -ends) })),
+  },
+})
+
 // The same, where each keeps to its repository: a new one gets a button in the head of a project. Some are done,
 // so that the head counts all three.
 export const loudInPlace: Look = (i, now) => {

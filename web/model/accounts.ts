@@ -8,11 +8,11 @@ import { keyOf } from './place.ts'
 import { again, byTime } from './time.ts'
 
 // percent: undefined where it is not known, and 0 where the end has passed and nothing newer is known.
-// lead, strong, tail: what is said of it, as one sentence, of which a part can be empty. at: when it was read
-// last, where that says how old the number is.
-export type Limit = {
-  key: string; label: string; percent?: number; lead: string; strong: string; tail: string; at?: string
-}
+// said: what is said of it, the whole sentence first, and then shorter ones for where there is less room. at: when
+// it was read last, where that says how old the number is.
+export type Limit = { key: string; label: string; percent?: number; said: Sentence[]; at?: string }
+// strong: how full it is. Each part can be empty.
+export type Sentence = { lead: string; strong: string; tail: string }
 // using: how many of the sessions run. nearest: of all accounts, to what stops all work on it. unnamed: its
 // limits are known, and not whose they are. apart: what tells it from another that reads the same.
 export type Account = {
@@ -21,7 +21,8 @@ export type Account = {
   nearest?: true; unnamed?: true; apart?: string
 }
 
-export const inWords = ({ lead, strong, tail }: Limit): string => [lead, strong].filter(Boolean).join(' ') + tail
+const wordsOf = ({ lead, strong, tail }: Sentence): string => [lead, strong].filter(Boolean).join(' ') + tail
+export const inWords = ({ said }: Limit): string => wordsOf(said[0]!)
 
 type Given = NonNullable<Details['limits']>[number]
 type Kind = Pick<Given, 'name' | 'window' | 'model'>
@@ -121,23 +122,48 @@ function limitsOf(sessions: WallSession[], now: string): Known[] {
 function limitOf(kind: Kind, readings: Reading[], decides: boolean, now: string): Known {
   const { window, model } = kind
   const label = labelOf(kind)
-  const known = { key: limitKey(kind), label, window, model, decides, lead: label, strong: '' }
-  if (!readings.length) return { ...known, tail: ', not known' }
+  const known = { key: limitKey(kind), label, window, model, decides }
+  if (!readings.length) return { ...known, said: sentences(kind, '', [', not known']) }
   const held = holding(readings, now)
   const { resetsAt } = held[0]!
   const { percent, free, when, amount, period } = readingOf(held[0]!, now)
-  if (free) return { ...known, resetsAt, percent, tail: `, free again since ${when}` }
-
-  // It says so itself that it is used up, since the verdict does not. Without a window nobody knows what that means.
-  const full = percent >= 100 && !decides && window !== undefined
+  if (free) return { ...known, resetsAt, percent, said: freeSince(kind, when!) }
   return {
     ...known, resetsAt, percent, at: held.map(r => r.at).sort(byTime).at(-1)!,
-    // The amount of a month says by itself what it is.
-    lead: amount && window === MONTH && !model ? '' : full && !amount ? modelOf(kind) ?? label : label,
-    strong: amount ?? (full ? 'used up' : `${Math.floor(percent)}%`),
-    tail: (amount ? `${period}${full ? ', used up' : ''}` : '') + (when ? `${full ? ' until' : ', starts again'} ${when}` : ''),
+    said: sentences(kind, amount ?? `${Math.floor(percent)}%`, when
+      ? [`${amount ? period : ''}, starts again ${when}`, `, starts again ${when}`, `, again ${when}`, ...timesOf(when).map(t => `, ${t}`)]
+      : [amount ? period : '', '']),
   }
 }
+
+// Before a date the day of the week can go, and then the comma: "Sat 9 Jan, 02:13", "9 Jan, 02:13", "9 Jan 02:13".
+function timesOf(when: string): string[] {
+  const date = when.replace(/^\w{3} (?=\d+ )/, '')
+  return [when, date, date.replace(',', '')]
+}
+// Where the model's name says which limit it is, the window can go: "7 days, Opus", "Opus".
+const leadsOf = (kind: Kind): string[] => [labelOf(kind), modelOf(kind) ?? labelOf(kind)]
+
+// The same with one tail after the other, and then with the shorter name. The amount of a month says by itself
+// what it is.
+function sentences(kind: Kind, strong: string, tails: string[]): Sentence[] {
+  const bare = strong.includes(' of ') && kind.window === MONTH && !kind.model
+  const [long, short] = bare ? ['', ''] : leadsOf(kind)
+  return different([
+    ...tails.map(tail => ({ lead: long!, strong, tail })),
+    ...tails.slice(-3).map(tail => ({ lead: short!, strong, tail })),
+  ])
+}
+// The window goes before "since", or "7 days, free Wed 14:25" would sound like a time to come.
+function freeSince(kind: Kind, when: string): Sentence[] {
+  const [long, short] = leadsOf(kind)
+  return different([
+    { lead: long!, strong: '', tail: `, free again since ${when}` },
+    ...[long!, short!].map(lead => ({ lead, strong: '', tail: `, free since ${when}` })),
+    ...timesOf(when).map(time => ({ lead: short!, strong: '', tail: `, free ${time}` })),
+  ])
+}
+const different = (all: Sentence[]): Sentence[] => all.filter((one, i) => i === all.findIndex(other => wordsOf(other) === wordsOf(one)))
 
 // Whether a session has an account of which no limit is known. Another way of paying has none.
 export const lacksLimits = ({ accountId, plan, limits }: Details): boolean => !limits?.length && !!(accountId || plan)

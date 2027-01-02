@@ -303,23 +303,18 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
   .sub .whole { display: inline }
   .sub .brief { display: none }
 }
-.limit .words { display: flex; height: 1rem; line-height: 1rem; white-space: nowrap; overflow: hidden; color: var(--ink2); font-variant-numeric: tabular-nums }
-/* "7 days, Opus 97%, starts again Sat 9 Jan, 02:13". The time has its room first, whatever the font. What has
-   none beside it goes to a second line, which does not show: "starts", then "again", then the day of the week
-   before a date, and then "7 days" before a model. So these are laid out from the right, after something
-   without a width that holds the first line. */
-.limit .lead { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
-.limit :is(.lead.two, .rest) { display: flex; flex-flow: row-reverse wrap; justify-content: flex-end; height: 1rem; min-width: min-content; overflow: hidden }
-.limit .rest { flex: 1 1 0 }
-.limit .rest::before { content: ""; order: -1; height: 1rem }
-.limit .rest > *, .limit .keep > b { margin-left: .28em }
-.limit .lead.two > :first-child { order: 1; margin-right: .28em }
-.limit .lead.two > :last-child { max-width: 12ch; overflow: hidden; text-overflow: ellipsis }
-.limit .keep { flex: none }
-.limit .keep.amount { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis }
-.limit .lead:empty + .keep > b { margin-left: 0 }
-/* Where these never fit, they leave no hole either. ch is the width of a digit, so it holds in any font. */
-@container (width < 54ch) { .limit .less { display: none } }
+/* A limit says what it has room for, in any font. Its sentences stand over each other, the shortest below and the
+   whole one on top, each with the ground of the card, so that it covers those below it. One that does not fit goes
+   to a second line, since something without a width holds the first, and the second does not show. The shortest
+   stays where it is, and is the only one that can be cut: before its end, where the time stands. */
+.limit .words { display: grid; grid-template-columns: minmax(0, 1fr); height: 1rem; line-height: 1rem; overflow: hidden; white-space: nowrap; color: var(--ink2); font-variant-numeric: tabular-nums }
+.limit .fit { grid-area: 1 / 1; min-width: 0; height: 1rem; display: flex; flex-wrap: wrap; overflow: hidden }
+.limit .fit:not(:first-child)::before { content: ""; height: 1rem }
+.limit .fit > span { flex: 1 0 auto; background: var(--card) }
+.limit .fit:first-child > span { flex: 1 1 0; min-width: 0; display: flex; white-space: pre }
+.limit .fit:first-child > span > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis }
+.limit .fit:first-child > span > :last-child { flex: none }
+.limit .fit[aria-hidden] { user-select: none }
 .limit b { color: var(--ink) }
 /* The budget of a seat stands alone. */
 .limit:only-child { grid-column: 1 / -1 }
@@ -542,7 +537,6 @@ legend { margin-bottom: .4rem }
   /* A line for each subscription. One that is pressed opens, and has a line for each of its limits. */
   .sub.open { --lines: 8.6rem }
   .sub.open .limits { grid-template-columns: minmax(0, 1fr); height: 6.15rem }
-  .sub.open .limit .less { display: inline }
   .sub:not(.open) { --lines: 1.3rem }
   .sub:not(.open) > :not(.whose, p) { display: none }
   /* Between the place and the state there is no room for the work, which has a folder to show. */

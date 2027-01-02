@@ -135,42 +135,17 @@ function barsOf(limits: Limit[]): Limit[] {
   return [...limits.slice(0, PLACES - 1), rest.reduce((a, b) => (b.percent ?? 0) > (a.percent ?? 0) ? b : a)]
 }
 
-// The line of a limit in its parts. lead: which one it is, and keep: how full. more: words that go where there
-// is no room, the first of them first. last: the time, or what stands in its place, which is never cut.
-function partsOf({ lead, strong, tail }: Limit) {
-  const more: string[] = []
-  let last = tail.replace(/^,? /, '')
-  const take = (part: RegExp) => {
-    const found = part.exec(last)?.[0]
-    if (found === undefined) return
-    more.push(found.trim())
-    last = last.slice(found.length)
-  }
-  // "used up until Sun 03:43": the bar is red, and the time says the rest.
-  const until = strong === 'used up' && last.startsWith('until ')
-  if (until) more.push(strong)
-  for (const part of [/^monthly(, |$)/, /^used up (?=until)/, /^until /, /^starts /, /^again /, /^[A-Z][a-z]{2} (?=\d+ [A-Z])/]) take(part)
-  return { lead: lead.split(', '), keep: until ? '' : strong, comma: last !== '' && tail !== '' && !until ? ',' : '', more, last }
-}
-
-function Bar({ limit }: { limit: Limit }) {
-  const { percent } = limit
-  const { lead, keep, comma, more, last } = partsOf(limit)
-  const space = keep && ' ' // the style sets its own, and who copies the line gets these
-  return (
-    <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
-      <span className="words">
-        {lead[1] === undefined ? <span className="lead">{lead[0] && lead[0] + space}</span> : (
-          <span className="lead two"><span className="less">{lead[0]}, </span><span>{lead.slice(1).join(', ') + space}</span></span>
-        )}
-        <span className={keep.includes(' of ') ? 'keep amount' : 'keep'}>{keep && <b>{keep}</b>}{comma}{' '}</span>
-        <span className="rest">
-          {more.map((word, i) => <span key={word} style={{ order: more.length - i }}>{word === 'used up' ? <b>{word}</b> : word} </span>)}
-          {last.startsWith('free again ')
-            ? <span>free <span className="less">again</span> {last.slice('free again '.length)}</span> : last && <span>{last}</span>}
+// Its sentences stand over each other, the whole one on top. One that does not fit goes to a second line, which
+// does not show, and then the next one is seen: see theme.css. Only the whole one is there for a screen reader.
+const Bar = ({ limit: { percent, said } }: { limit: Limit }) => (
+  <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
+    <span className="words">
+      {said.map(({ lead, strong, tail }, i) => (
+        <span key={i} className="fit" aria-hidden={i > 0 || undefined}>
+          <span><span>{lead}{strong && <b>{lead && ' '}{strong}</b>}</span><span>{tail}</span></span>
         </span>
-      </span>
-      <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
-    </div>
-  )
-}
+      )).reverse()}
+    </span>
+    <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
+  </div>
+)

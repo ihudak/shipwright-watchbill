@@ -4,7 +4,7 @@ import { type Browser, expect, type Page, test } from '@playwright/test'
 import type { Wall } from '../server/wall.ts'
 import { serve } from './server.ts'
 import {
-  accountsAre, ending, loud, loudInPlace, type Look, NOBODY, ORCHARD, quiet, quietInProject, type WallName, WALLS,
+  accountsAre, ending, freed, loud, loudInPlace, type Look, NOBODY, ORCHARD, quiet, quietInProject, type WallName, WALLS,
 } from './walls.ts'
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
@@ -228,37 +228,68 @@ for (const name of Object.keys(WALLS) as WallName[])
     }
   })
 
-test('the time at which a limit starts again is whole at every width and in every font', async ({ browser }) => {
-  const { page, show, report, close } = await open(browser, 'screens')
-  try {
-    await report(loud) // four limits, full ones too
-    await show('grid')
-    await page.locator('.sub button').first().click() // on a phone it is open then
-    for (const font of FONTS) {
-      await inFont(page, font)
-      for (let width = 340; width <= 2600; width += 45) {
-        await page.setViewportSize({ width, height: 950 })
-        const limits = await page.locator('.limit .words').evaluateAll(all => all.filter(words =>
-          words.getBoundingClientRect().width > 0 && /\d:\d\d$/.test(words.textContent!)).map((words) => {
-          // Where the last characters of its time are, and how far one can see.
-          const range = document.createRange()
-          const text = document.createTreeWalker(words, NodeFilter.SHOW_TEXT)
-          let last = text.nextNode()!
-          for (let node: Node | null = last; node; node = text.nextNode()) last = node
-          range.setStart(last, Math.max(0, last.nodeValue!.length - 5))
-          range.setEnd(last, last.nodeValue!.length)
-          const [end, room] = [range.getBoundingClientRect(), words.getBoundingClientRect()]
-          const whole = end.right <= room.right + 0.5 && end.left >= room.left && end.top < room.bottom - 2
-          return { said: words.textContent!, whole }
-        }))
-        expect(limits.length).toBeGreaterThan(3)
-        expect(limits.filter(l => !l.whole).map(l => l.said), `${width}, ${font}`).toEqual([])
+// What one can read of the line of a limit: its words as far as they are seen, and which of them are cut. hole: an
+// empty place between two of them.
+const readLimits = (page: Page) => page.locator('.limit .words').evaluateAll(all => all.filter(e => e.getBoundingClientRect().width > 0).map((line) => {
+  // Of several sentences over each other, the last that fits covers the others.
+  const fits = [...line.querySelectorAll('.fit')]
+  const from = fits.findLast((e, i) => !i || e.firstElementChild!.getBoundingClientRect().top < e.getBoundingClientRect().bottom - 2) ?? line
+  const text = document.createTreeWalker(from, NodeFilter.SHOW_TEXT)
+  const seen: { word: string; left: number; right: number }[] = []
+  const cut: string[] = []
+  for (let node = text.nextNode(); node; node = text.nextNode())
+    for (const { 0: word, index } of node.nodeValue!.matchAll(/\S+/g)) {
+      const range = document.createRange()
+      range.setStart(node, index)
+      range.setEnd(node, index + word.length)
+      const { left, right, top } = range.getBoundingClientRect()
+      let whole = true
+      let gone = right === left
+      for (let up = node.parentElement!; ; up = up.parentElement!) {
+        const room = up.getBoundingClientRect()
+        if (getComputedStyle(up).overflowX !== 'visible') {
+          gone ||= top >= room.bottom - 2 || left >= room.right
+          whole &&= right <= room.right + 0.5 && left >= room.left - 0.5
+        }
+        if (up === line) break
       }
+      if (gone) continue
+      if (!whole) cut.push(word)
+      seen.push({ word, left, right })
     }
-  } finally {
-    await close()
-  }
-})
+  seen.sort((a, b) => a.left - b.left)
+  const hole = seen.some((w, i) => i > 0 && w.left - seen[i - 1]!.right > (/^[,.]/.test(w.word) ? 1 : 8))
+  return { said: seen.map(w => w.word).join(' ').replaceAll(' ,', ','), cut, hole }
+}))
+
+for (const [what, does, said] of [
+  ['starts again', loud, /^(5 hours|7 days|(7 days, )?(Opus|Sonnet)) \d+%, ((starts )?again )?((\w{3} )?\d+ \w{3},? |\w{3} )?\d\d:\d\d$|^\$10,000 of \$10,000( monthly)?$/],
+  ['has started again', freed, /^5 hours 1%, ((starts )?again )?\d\d:\d\d$|^7 days, not known$|^(5 hours|7 days|(7 days, )?Opus), free( again)?( since)? (\w{3} )?\d\d:\d\d$|^(7 days, )?Sonnet 100%, ((starts )?again )?(\w{3} )?\d+ \w{3},? \d\d:\d\d$/],
+] as const)
+  test(`the line of a limit that ${what} is a whole sentence at every width and in every font`, async ({ browser }) => {
+    const { page, show, report, close } = await open(browser, 'screens')
+    try {
+      await report(does)
+      await show('grid')
+      await page.locator('.sub button').first().click() // on a phone it is open then
+      const widths = Array.from({ length: 227 }, (_, i) => 340 + i * 10)
+        .filter((w, i) => i % 5 === 0 || (w >= 850 && w <= 1030) || (w >= 1260 && w <= 1520))
+      for (const font of FONTS) {
+        await inFont(page, font)
+        for (const width of widths) {
+          await page.setViewportSize({ width, height: 950 })
+          const lines = await readLimits(page)
+          expect(lines.length).toBeGreaterThan(3)
+          // An amount with a time can be cut in its middle, and the time not.
+          const isWhole = (l: typeof lines[number]) => l.said.startsWith('€1,042')
+            ? /\d\d:\d\d$/.test(l.said) && !l.cut.some(word => word.includes(':')) : !l.cut.length && !l.hole && said.test(l.said)
+          expect(lines.filter(l => !isWhole(l)), `${width}, ${font}`).toEqual([])
+        }
+      }
+    } finally {
+      await close()
+    }
+  })
 
 // What becomes known of an account, and what is no longer so, moves nothing below the subscriptions.
 test('the wall stands while accounts come, go, get a name, and pass an end', async ({ browser }) => {

@@ -203,17 +203,35 @@ describe('the limits of an account', () => {
     expect(of(session(max(all)))[0]!.verdict).toBe('Limits not known')
   })
 
+  test('what there is less room for it says in shorter sentences, and the time is in each of them', () => {
+    const week = 7 * 24 * 60
+    const said = (...limits: Given[]) => of(session(max(limits)))[0]!.limits.at(-1)!.said.map(({ lead, strong, tail }) => `${lead}|${strong}|${tail}`)
+    expect(said(limit('7d-opus', 97, week - 60))).toEqual([
+      '7 days, Opus|97%|, starts again Sat 9 Jan, 11:00', '7 days, Opus|97%|, again Sat 9 Jan, 11:00', '7 days, Opus|97%|, Sat 9 Jan, 11:00',
+      '7 days, Opus|97%|, 9 Jan, 11:00', '7 days, Opus|97%|, 9 Jan 11:00',
+      'Opus|97%|, Sat 9 Jan, 11:00', 'Opus|97%|, 9 Jan, 11:00', 'Opus|97%|, 9 Jan 11:00',
+    ])
+    expect(said(limit('7d', 100, 60))).toEqual(['7 days|100%|, starts again 13:00', '7 days|100%|, again 13:00', '7 days|100%|, 13:00'])
+    expect(said(limit('7d-opus', 97, -1000))).toEqual([
+      '7 days, Opus||, free again since Fri 19:20', '7 days, Opus||, free since Fri 19:20', 'Opus||, free since Fri 19:20', 'Opus||, free Fri 19:20',
+    ])
+    expect(said(limit('month', 42, 60, [425, 1000, 'EUR']))).toEqual([
+      '|€425 of €1,000| monthly, starts again 13:00', '|€425 of €1,000|, starts again 13:00', '|€425 of €1,000|, again 13:00', '|€425 of €1,000|, 13:00',
+    ])
+    expect(said(limit('month', 42, undefined, [425, 1000, 'EUR']))).toEqual(['|€425 of €1,000| monthly', '|€425 of €1,000|'])
+  })
+
   test('a model is the same with other capital letters, and is shown with a capital first one', () => {
     const week = (model: string, percent: number) => session(max([{ name: 'x', window: '7d', model, percent, resetsAt: iso(3000) }]))
     expect(bars(of(week('opus', 12), week('Opus', 14), week('OPUS', 13))[0])).toEqual(['7 days, Opus 14%, starts again Mon 14:00'])
-    expect(bars(of(week('sonnet', 100))[0])).toEqual(['Sonnet used up until Mon 14:00'])
+    expect(bars(of(week('sonnet', 100))[0])).toEqual(['7 days, Sonnet 100%, starts again Mon 14:00'])
   })
 
   test('a limit of one model says which, whatever its window', () => {
     const of1 = (window: '5h' | 'month', percent: number) =>
       bars(of(session(max([{ name: 'x', window, model: 'Opus', percent, resetsAt: iso(60) }])))[0]!)
     expect([of1('5h', 9), of1('5h', 100), of1('month', 9)].flat())
-      .toEqual(['5 hours, Opus 9%, starts again 13:00', 'Opus used up until 13:00', 'Budget, Opus 9%, starts again 13:00'])
+      .toEqual(['5 hours, Opus 9%, starts again 13:00', '5 hours, Opus 100%, starts again 13:00', 'Budget, Opus 9%, starts again 13:00'])
   })
 
   test('each limit says when it was read last, and the last word where no time is given', () => {
@@ -233,7 +251,7 @@ describe('the limits of an account', () => {
   test('only what stops all work decides: a full week of one model, or extra money, does not', () => {
     const [one] = of(session(max([limit('5h', 10, 60), limit('7d', 20, 3000), OPUS, EXTRA])))
     expect(one).toMatchObject({ level: 'good', verdict: 'Room left' })
-    expect(bars(one).slice(2)).toEqual(['$50 of $50 monthly, used up', 'Opus used up until Sun 21:20'])
+    expect(bars(one).slice(2)).toEqual(['$50 of $50 monthly', '7 days, Opus 100%, starts again Sun 21:20'])
     expect(one!.limits.slice(2).map(l => l.percent)).toEqual([100, 100]) // the bars stay red
     // A seat with neither of the two has its budget alone to go by.
     expect(of(session({ accountId: TEAM, plan: 'Enterprise', limits: [EXTRA] }))[0]).toMatchObject({ level: 'crit', verdict: 'Used up' })
