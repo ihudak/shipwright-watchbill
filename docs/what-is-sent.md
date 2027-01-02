@@ -20,8 +20,7 @@ The program on your machine that sends the reports is the **reporter**. It is pa
 plugin `workflows-core`, in a version that has the command `/workflows-core:watchbill`. The choice of what a team gets is made on your machine, and
 the server checks it: it refuses a report of scope `work` that holds a field marked *No* below.
 
-A team's server gets a session only where `.dev-workflows/project.yml` in the project's specs repository
-names that server. A later version of Shipwright writes that file.
+A team's server gets a session only where `.dev-workflows/project.yml` in the project's specs repository names that server. [`/workflows-core:project`](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/project.md) writes that file, on any git host.
 
 The person is not a field: the server knows who it is from the API key.
 
