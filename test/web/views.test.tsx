@@ -347,11 +347,14 @@ describe('what a session is about', () => {
   describe('a usage limit', () => {
     afterEach(() => vi.unstubAllEnvs())
     type Limits = NonNullable<Details['limits']>
-    const full = (resetsAt?: string, name = '5 h') => ({ name, percent: 100, ...(resetsAt && { resetsAt }) })
+    const full = (resetsAt?: string, window: '5h' | '7d' = '5h', model?: string) =>
+      ({ name: 'its name', window, percent: 100, ...(model && { model }), ...(resetsAt && { resetsAt }) })
     test.each<[string, string, Limits | undefined, string]>([
-      ['the time where the reader is', 'Usage limit', [{ name: '7 d', percent: 63, resetsAt: before(-9000) }, full(before(-540))], 'Usage limit until 22:00'],
-      ['the later of two', 'Usage limit', [full(before(-540)), full('2027-01-04T09:00:00Z', '7 d')], 'Usage limit until 4 Jan, 10:00'],
-      ['none that is full', 'Usage limit', [{ name: '5 h', percent: 99.9, resetsAt: before(-540) }], 'Usage limit'],
+      ['the time where the reader is', 'Usage limit', [{ name: '7 d', window: '7d', percent: 63, resetsAt: before(-9000) }, full(before(-540))], 'Usage limit until 22:00'],
+      ['the later of two', 'Usage limit', [full(before(-540)), full('2027-01-04T09:00:00Z', '7d')], 'Usage limit until Mon 10:00'],
+      ['not that of a full week of one model', 'Usage limit', [full(before(-540)), full('2027-01-04T09:00:00Z', '7d', 'Opus')], 'Usage limit until 22:00'],
+      ['that week where nothing else is full', 'Usage limit', [full('2027-01-04T09:00:00Z', '7d', 'Opus')], 'Usage limit until Mon 10:00'],
+      ['none that is full', 'Usage limit', [{ name: '5 h', window: '5h', percent: 99.9, resetsAt: before(-540) }], 'Usage limit'],
       ['one without an end', 'Usage limit', [full()], 'Usage limit'],
       ['an end before it stopped', 'Usage limit', [full(before(38))], 'Usage limit'], // of an earlier limit
       ['an end that has passed since', 'Usage limit', [full(before(10))], 'Usage limit until 12:50'],
@@ -476,6 +479,8 @@ describe('team', () => {
 })
 
 describe('the panel', () => {
+  beforeEach(() => vi.stubEnv('TZ', 'UTC'))
+  afterEach(() => vi.unstubAllEnvs())
   const dialog = () => screen.getByRole('dialog')
 
   test.each<View>(['grid', 'paper', 'needs-me', 'project', 'team'])(
@@ -533,7 +538,9 @@ describe('the panel', () => {
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
     accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(14),
     plan: 'Enterprise', limits: [
-      { name: '5h', percent: 42, resetsAt: before(-116.5) }, { name: '7d-opus', percent: 93, note: 'shared by all' },
+      { name: '5h', window: '5h', percent: 42, resetsAt: before(-116.5) },
+      { name: '7d-opus', window: '7d', model: 'Opus', percent: 93, note: 'shared by all' },
+      { name: 'usage', window: 'month', percent: 8, spentUsd: 42.42, limitUsd: 500 }, { name: 'tokens', percent: 3 },
     ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', title: 'Login fails at night',
     runningMs: 9_000_000,
   }
@@ -546,7 +553,7 @@ describe('the panel', () => {
     contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
-    limits: ['5 hours 42% resets in 1 h 56 min', '7 days, Opus 93% shared by all'],
+    limits: ['5 hours 42% starts again 13:56', '7 days, Opus 93% shared by all', 'Budget 8% $42 of $500 monthly', 'tokens 3%'],
     organization: ['Orchard Ltd'], limitsAt: ['as of 14 min ago'],
     claudeVersion: ['Claude Code 2.1.358'], shipwrightVersion: ['Shipwright 1.212.1'], name: ['Name S1D1P10 later on'],
     title: ["Claude's title Login fails at night"],
@@ -586,12 +593,12 @@ describe('the panel', () => {
   test('a command that has ended, and a limit that was reset since', async () => {
     Object.assign(server.wall.sessions[0]!, {
       ...on('orchard', 'ORCH-010-03', 'fix', { endedAt: before(8) }),
-      details: { limits: [{ name: '5 h', percent: 100, resetsAt: before(1) }], thinking: false },
+      details: { limits: [{ name: '5 h', window: '5h', percent: 100, resetsAt: before(1) }], thinking: false },
     })
     await show()
     await user.click(tile(/w-two/))
     expect(textOf(dialog())).toContain('Command /fix, ended 8 min ago')
-    expect(textOf(dialog())).toContain('5 hours 100% was reset since')
+    expect(textOf(dialog())).toContain('5 hours 0% free again since 11:59')
     expect(textOf(dialog())).toContain('thinking off')
   })
 
@@ -1119,7 +1126,7 @@ describe('the repository and the folder', () => {
     e.textContent, e.getAttribute('title'), e.querySelector('strong')?.textContent,
   ])
 
-  test.each<View>(ALL)('%s: once where the folder ends with it, else both, the repository first', async (view) => {
+  test.each<View>(ALL)('%s: once where it is the name of the folder, else both, the repository first', async (view) => {
     four()
     await show(view)
     expect([chips('ORCH-1'), folders('ORCH-1')]).toEqual([
@@ -1139,8 +1146,13 @@ describe('the repository and the folder', () => {
 
   // A second clone is called orchard-app-4: its name holds the repository's, and both would be cut.
   test.each<[string, string, string, [string[], string, string | undefined]]>([
-    ['begins with it', 'orchard-app', '/workspace/orchard-app-4', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
-    ['begins with it, and a slash', 'orchard-app', '/workspace/orchard-app-4/', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
+    ['is it and a number', 'orchard-app', '/workspace/orchard-app-4', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
+    ['is it and a number, after a dot', 'orchard-app', '/workspace/orchard-app.12', [[], '/workspace/orchard-app.12', 'orchard-app.12']],
+    ['is it and a number, after a line', 'orchard-app', '/workspace/orchard-app_3', [[], '/workspace/orchard-app_3', 'orchard-app_3']],
+    ['is another name that begins with it', 'bookstore', '/srv/bookstore-api', [['bookstore'], '/srv/bookstore-api', undefined]],
+    ['is another name with a number', 'bookstore', '/srv/bookstore-api-4', [['bookstore'], '/srv/bookstore-api-4', undefined]],
+    ['goes on after the number', 'bookstore', '/srv/bookstore-2-old', [['bookstore'], '/srv/bookstore-2-old', undefined]],
+    ['is it and a number, and a slash', 'orchard-app', '/workspace/orchard-app-4/', [[], '/workspace/orchard-app-4', 'orchard-app-4']],
     ['holds it elsewhere', 'orchard-app', '/srv/my-orchard-app', [['orchard-app'], '/srv/my-orchard-app', undefined]],
     ['is shorter', 'orchard-app', '/srv/orchard', [['orchard-app'], '/srv/orchard', undefined]],
     ['has it in a folder above', 'orchard-app', '/srv/orchard-app/web', [['orchard-app'], '/srv/orchard-app/web', undefined]],
@@ -1530,7 +1542,11 @@ describe('the list beside the wall', () => {
 describe('the subscriptions', () => {
   const MAX = '5c1e9a0b7d42f386'
   const limits = (five: number, seven: number) => [
-    { name: '5h', percent: five, resetsAt: before(-140) }, { name: '7d', percent: seven, resetsAt: before(-4000) }]
+    { name: '5h', window: '5h' as const, percent: five, resetsAt: before(-140) },
+    { name: '7d', window: '7d' as const, percent: seven, resetsAt: before(-4000) },
+  ]
+  const month = (spentUsd: number, limitUsd: number) =>
+    ({ name: 'usage', window: 'month' as const, percent: spentUsd / limitUsd * 100, spentUsd, limitUsd })
   const max: Details = { accountId: MAX, account: 'Marko', plan: 'Max', limits: limits(62, 81), limitsAt: before(1) }
   const team: Details = { accountId: '00ff9a0b7d42f386', organization: 'Orchard Ltd', plan: 'Team', limits: limits(5, 6), limitsAt: before(25) }
   const seat: Details = { accountId: '77ff9a0b7d42f386', organization: 'Bookstore Ltd', plan: 'Enterprise' }
@@ -1546,7 +1562,7 @@ describe('the subscriptions', () => {
   afterEach(() => vi.unstubAllEnvs())
 
   test.each<View>(['grid', 'paper', 'needs-me'])('%s: a card for each, with its limits in words, above the wall', async (view) => {
-    sessions(max, team, max, { ...seat, limits: [{ name: 'usage', percent: 42.5, note: '$425.00 / $1000.00 monthly' }], limitsAt: before(1) }, undefined)
+    sessions(max, team, max, { ...seat, limits: [month(425, 1000)], limitsAt: before(1) }, undefined)
     await show(view)
     expect(cards()).toEqual([
       'Bookstore Ltd Enterprise + Room left 1 session, 1 works $425 of $1000 monthly',
@@ -1591,23 +1607,26 @@ describe('the subscriptions', () => {
   })
 
   const DOCS = 'https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/statusline.md'
-  test('without any limit it says once where they come from, and a seat of an Enterprise what it needs', async () => {
-    sessions({ ...max, limits: undefined }, { ...team, limits: undefined }, seat, { folder: '/x' })
+  test('without any limit it says where they come from, but not of another way of paying', async () => {
+    sessions({ ...max, limits: undefined }, team, seat, { account: 'Bedrock' })
     await show()
-    const needs = 'The amount of the month comes with WORKFLOWS_STATUSLINE_PLAN_USAGE=1'
+    const whole = "Limits come with Shipwright's status line, the budget of an Enterprise seat with WORKFLOWS_STATUSLINE_PLAN_USAGE=1"
+    // The style shows one of the two, and the whole is in the title.
+    const said = whole.replace('line,', 'line ,') // the end of a link
+    const hint = `${said} Limits: how to get them`
     expect(cards()).toEqual([
-      // The style shows one of the two, and the whole is in the title.
-      `Bookstore Ltd Enterprise ? Limits not known 1 session, 1 works ${needs} Amount not known: how to get it`,
-      "Marko Max ? Limits not known 1 session, 1 works Limits come with Shipwright's status line",
-      'Orchard Ltd Team ? Limits not known 1 session, 1 works',
+      'Bedrock ? Limits not known 1 session, 1 works',
+      `Bookstore Ltd Enterprise ? Limits not known 1 session, 1 works ${hint}`,
+      `Marko Max ? Limits not known 1 session, 1 works ${hint}`,
+      expect.stringContaining('Orchard Ltd Team + Room left'),
     ])
-    expect(strip()!.querySelector<HTMLElement>('.limits p')!.title).toBe(needs)
-    expect(within(strip()!).getAllByRole('link').map(a => a.getAttribute('href'))).toEqual([DOCS, DOCS, DOCS])
-    await user.click(tile(/summary of s2/))
-    expect(textOf(screen.getByRole('dialog'))).toContain(needs)
-    await user.keyboard('{Escape}')
-    await user.click(tile(/summary of s0/))
-    expect(textOf(screen.getByRole('dialog'))).not.toContain(needs)
+    expect(strip()!.querySelector<HTMLElement>('.limits p')!.title).toBe(whole)
+    expect(new Set(within(strip()!).getAllByRole('link').map(a => a.getAttribute('href')))).toEqual(new Set([DOCS]))
+    for (const [name, told] of [[/summary of s2/, true], [/summary of s1/, false], [/summary of s3/, false]] as const) {
+      await user.click(tile(name))
+      expect(textOf(screen.getByRole('dialog')).includes(said), String(name)).toBe(told)
+      await user.keyboard('{Escape}')
+    }
   })
 
   test('sessions of which neither account nor limits are known have no card, and a word at the head', async () => {
@@ -1617,7 +1636,7 @@ describe('the subscriptions', () => {
     cleanup()
     sessions({ folder: '/x' }, { folder: '/x' })
     await show()
-    expect([head(), cards()]).toEqual(['Subscriptions 2 sessions: account not known', ["Limits come with Shipwright's status line"]])
+    expect([head(), cards()]).toEqual(['Subscriptions 2 sessions: account not known', [expect.stringContaining("Limits come with Shipwright's status line")]])
   })
 
   // What a change of the wall does to the strip.
@@ -1691,8 +1710,8 @@ describe('the subscriptions', () => {
   })
 
   test('with many limits four bars stand there, the last one being the fullest of the rest', async () => {
-    const week = (name: string, percent: number) => ({ name, percent, resetsAt: before(-4000) })
-    sessions({ ...max, limits: [...limits(1, 2), week('7d-opus', 30), week('7d-sonnet', 91), { name: 'usage', percent: 5, note: '$5.00 / $100.00 monthly' }] })
+    const week = (model: string, percent: number) => ({ name: 'week', window: '7d' as const, model, percent, resetsAt: before(-4000) })
+    sessions({ ...max, limits: [...limits(1, 2), week('Opus', 30), week('Sonnet', 91), month(5, 100)] })
     await show()
     const bars = [...strip()!.querySelectorAll<HTMLElement>('.limit')]
     expect(bars.map(b => textOf(b))).toEqual([

@@ -165,7 +165,7 @@ describe('the simulator', { timeout: 30_000 }, () => {
     const stopped = all.filter(s => s.reason?.startsWith('Usage limit'))
     expect(stopped.length).toBeGreaterThan(0)
     for (const s of stopped)
-      expect(s.details!.limits!.filter(l => l.percent === 100 && l.resetsAt! > s.since).map(l => l.name)).toEqual(['5h'])
+      expect(s.details!.limits!.filter(l => l.percent === 100 && l.resetsAt! > s.since).map(l => l.window)).toEqual(['5h'])
     expect(new Set(stopped.map(s => s.reason))).toEqual(new Set(['Usage limit']))
   })
 
@@ -178,7 +178,8 @@ describe('the simulator', { timeout: 30_000 }, () => {
     for (const [account, machines] of on) expect(machines.size, account).toBeGreaterThanOrEqual(account.startsWith('undefined') ? 1 : 2)
     const all = sessionsOf(reports).map(s => s.details!)
     expect(all.filter(d => !d.accountId && !d.limits)).toHaveLength(1)
-    expect(all.find(d => d.plan === 'Enterprise')!.limits).toEqual([{ name: 'usage', percent: expect.any(Number), note: expect.stringMatching(/^\$\d+\.\d\d \/ \$1000\.00 monthly$/) }])
+    expect(all.find(d => d.plan === 'Enterprise')!.limits).toEqual([{ name: 'usage', window: 'month', percent: expect.any(Number), spentUsd: expect.any(Number), limitUsd: 1000 }])
+    for (const d of all) for (const l of d.limits ?? []) expect(l.window).toBeDefined()
     const contexts = all.map(d => d.contextPercent!)
     expect([Math.min(...contexts), Math.max(...contexts)]).toEqual([3, 97])
   })

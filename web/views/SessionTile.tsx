@@ -3,10 +3,11 @@ import { Fragment, type ReactNode } from 'react'
 import type { Place } from '../../contract/report.ts'
 import type { List } from '../../server/people.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
+import { goesOnAt } from '../model/accounts.ts'
 import { contextStep, DECIDE_FROM, usedOf } from '../model/context.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT, repoOf } from '../model/project.ts'
-import { ago, agoInWords, byTime, until } from '../model/time.ts'
+import { again, ago, agoInWords } from '../model/time.ts'
 import { NO_MACHINE } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { signOf, StateWord, wordOf } from './State.tsx'
@@ -32,14 +33,18 @@ export const workOf = (wall: Wall, s: WallSession): string =>
 export const aboutOf = ({ summary, details }: WallSession): string | undefined =>
   summary.trim() || details?.title?.trim()
 
+// What a second clone has after the repository's name: bookstore-api-4, bookstore-api.2, bookstore-api_3.
+const isClone = (folder: string, repo: string): boolean =>
+  folder.startsWith(repo) && /^([-._]\d+)?$/.test(folder.slice(repo.length))
+
 // Where a session works: its repository, and of one's own also the folder it was started in, as the
-// status line shows it. Where the last part of the folder begins with the repository, as that of a second
-// clone does, the folder stands alone, with that part set off. Of another's the page is not told the folder.
+// status line shows it. Where the last part of the folder is the repository's name, or that of a second
+// clone, the folder stands alone, with that part set off. Of another's the page is not told the folder.
 function whereIn(s: WallSession) {
   const repo = repoOf(s)
   const folder = s.details?.folder ? shortFolder(s.details.folder) : undefined
   const last = folder === undefined ? '' : lastPart(folder)
-  const inFolder = repo !== undefined && folder !== undefined && last.startsWith(repo)
+  const inFolder = repo !== undefined && folder !== undefined && isClone(last, repo)
   const at = inFolder ? folder.lastIndexOf(last) : 0
   return {
     inFolder,
@@ -58,14 +63,11 @@ function whereIn(s: WallSession) {
   }
 }
 
-// Why a session waits for its person or has stopped. To a usage limit that names no end comes the one of
-// the limit that is full, the later of two: the reporter may run in a container, which does not know the
-// time zone of its person. An end before the session stopped is that of an earlier limit.
+// Why a session waits for its person or has stopped. To a usage limit comes when it ends: the reporter may
+// run in a container, which does not know the time zone of its person.
 export function reasonOf({ reason, since, details }: WallSession, now: string): string | undefined {
-  if (reason !== 'Usage limit') return reason
-  const ends = (details?.limits ?? []).flatMap(({ percent, resetsAt }) => percent >= 100 && resetsAt ? [resetsAt] : [])
-  const end = ends.sort(byTime).at(-1)
-  return end !== undefined && byTime(since, end) < 0 ? `${reason} until ${until(end, now)}` : reason
+  const end = reason === 'Usage limit' && goesOnAt(details?.limits ?? [], since)
+  return end ? `${reason} until ${again(end, now)}` : reason
 }
 
 // That comes first, then what it is about.

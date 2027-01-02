@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // The pages for setup, signing in, people, keys, projects and the profile, against the real routes.
-import { act, cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { act, cleanup, configure, render, screen, waitFor, within } from '@testing-library/react'
 import { type UserEvent, userEvent } from '@testing-library/user-event'
 import type { FastifyInstance } from 'fastify'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
@@ -22,6 +22,11 @@ const GOOGLE = { GOOGLE_CLIENT_ID: 'id', GOOGLE_CLIENT_SECRET: 'secret' }
 const MICROSOFT = { MICROSOFT_CLIENT_ID: 'id', MICROSOFT_CLIENT_SECRET: 'secret', MICROSOFT_TENANT: 'consumers' }
 const PASSWORD = 'correct horse battery'
 const EVIL = '<img src=x onerror=alert(1)>'
+
+// Each wait ends as soon as it has what it waits for, so a slow machine makes a test slow, and not red: making
+// the admin alone takes a second where much else runs.
+configure({ asyncUtilTimeout: 30_000 })
+vi.setConfig({ testTimeout: 60_000 })
 
 let app: FastifyInstance
 let db: Db

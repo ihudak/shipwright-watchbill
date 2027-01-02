@@ -270,8 +270,8 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .sub a { position: relative; color: var(--ink) }
 .sub .whole { display: none }
 @container (width >= 29rem) {
-  .limits > p:first-child > .whole { display: inline }
-  .limits > p:first-child > .brief { display: none }
+  .sub .whole { display: inline }
+  .sub .brief { display: none }
 }
 .limit .words { display: block; height: 1rem; line-height: 1rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink2); font-variant-numeric: tabular-nums }
 .limit b { color: var(--ink) }

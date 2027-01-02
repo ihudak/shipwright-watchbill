@@ -6,7 +6,7 @@ import { goHereNext } from '../../web/model/next.ts'
 import { breaksOf, inOrder, layOut, partOf, placeName, shortFolder, withoutMachine } from '../../web/model/place.ts'
 import { ownProjects, teamProjects } from '../../web/model/project.ts'
 import { freeOf, size } from '../../web/model/size.ts'
-import { ago, agoInWords, again, clockAhead, lasting, serverTime, until, when } from '../../web/model/time.ts'
+import { ago, agoInWords, again, clockAhead, lasting, serverTime, when } from '../../web/model/time.ts'
 
 const NOW = Date.parse('2026-12-31T12:00:00.000Z')
 const iso = (seconds: number) => new Date(NOW + seconds * 1000).toISOString() // seconds from now
@@ -135,26 +135,13 @@ describe('sizes', () => {
   ])('%d bytes that are full by %d %%: %s', (total, percent, said) => expect(freeOf(total, percent)).toBe(said))
 })
 
-describe('until when', () => {
-  afterEach(() => vi.unstubAllEnvs())
-  // In the time zone of the person who looks, and with the day where it is another one there.
-  test.each<[string, string, string]>([
-    ['UTC', '2026-12-31T21:00:00Z', '21:00'],
-    ['Europe/Berlin', '2026-12-31T21:00:00Z', '22:00'],
-    ['Europe/Berlin', '2026-12-31T23:30:00Z', '1 Jan, 00:30'],
-    ['America/New_York', '2026-12-31T23:30:00Z', '18:30'],
-    ['UTC', '2027-01-04T09:05:00Z', '4 Jan, 09:05'],
-  ])('in %s, %s is %s', (zone, at, said) => {
-    vi.stubEnv('TZ', zone)
-    expect(until(at, now)).toBe(said)
-  })
-})
-
 describe('when something starts again', () => {
   afterEach(() => vi.unstubAllEnvs())
   test.each<[string, string, string]>([
     ['UTC', '2026-12-31T14:20:00Z', '14:20'],
+    ['Europe/Berlin', '2026-12-31T21:00:00Z', '22:00'], // in the time zone of the person who looks
     ['Europe/Berlin', '2026-12-31T23:30:00Z', 'Fri 00:30'], // tomorrow there
+    ['America/New_York', '2026-12-31T23:30:00Z', '18:30'],
     ['UTC', '2027-01-06T09:00:00Z', 'Wed 09:00'],
     ['UTC', '2027-01-07T12:00:00Z', '7 Jan'], // a week ahead, the day of the week would be today's
     ['UTC', '2027-02-01T00:00:00Z', '1 Feb'],

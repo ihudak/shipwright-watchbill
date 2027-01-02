@@ -24,8 +24,10 @@ const ACCOUNTS: Details[] = [
 const limitsOf = (i: number, now: number, percent: number): Details => ({
   limitsAt: at(now, 1),
   limits: i % 3 === 2
-    ? [{ name: 'usage', percent, note: `$${percent * 100}.00 / $10000.00 monthly` }]
-    : ['5h', '7d', '7d-opus', '7d-sonnet'].map((name, n) => ({ name, percent: Math.max(0, percent - n), resetsAt: at(now, n ? -5000 : -200) })),
+    ? [{ name: 'usage', window: 'month', percent, spentUsd: percent * 100, limitUsd: 10_000 }]
+    : ([['5h'], ['7d'], ['7d', 'Opus'], ['7d', 'Sonnet']] as const).map(([window, model], n) => ({
+      name: window, window, ...(model && { model }), percent: Math.max(0, percent - n), resetsAt: at(now, n ? -5000 : -200),
+    })),
 })
 
 export const usual: Look = (i, now) => ({
@@ -73,7 +75,7 @@ export const accountsAre = (third: (now: number) => Details, all = false): Look 
 })
 // Two limits that end in so many minutes, or ended before.
 export const ending = (now: number, minutes: number): Details => ({
-  limitsAt: at(now, 1), limits: ['5h', '7d'].map(name => ({ name, percent: 100, resetsAt: at(now, -minutes) })),
+  limitsAt: at(now, 1), limits: (['5h', '7d'] as const).map(window => ({ name: window, window, percent: 100, resetsAt: at(now, -minutes) })),
 })
 export const ORCHARD = ACCOUNTS[1]!
 

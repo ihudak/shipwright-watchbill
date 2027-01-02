@@ -316,18 +316,21 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     const minutes = (now - begun) / MINUTE
     if (plan === 'Enterprise') {
       const spent = Math.min(999, 425 + minutes / 20)
-      return [{ name: 'usage', percent: spent / 10, note: `$${spent.toFixed(2)} / $1000.00 monthly` }]
+      return [{ name: 'usage', window: 'month', percent: spent / 10, spentUsd: Number(spent.toFixed(2)), limitUsd: 1000 }]
     }
     const { five, seven } = ACCOUNTS[plan]
     // The first five hours end 116 minutes after the start, and the first seven days three days after it.
-    const window = (length: number, left: number, used: number, name: string) => {
+    const limit = (length: number, left: number, used: number, window: '5h' | '7d'): Limits[number] => {
       const n = Math.max(0, Math.ceil((minutes - left) / length))
       const inThis = n ? minutes - left - (n - 1) * length : minutes
-      return { name, percent: Math.min(99, (n ? 0 : used) + inThis * 60 / length / 10), resetsAt: iso(begun + (left + n * length) * MINUTE) }
+      return {
+        name: window, window, percent: Math.min(99, (n ? 0 : used) + inThis * 60 / length / 10),
+        resetsAt: iso(begun + (left + n * length) * MINUTE),
+      }
     }
-    const hours = window(300, 116, five, '5h')
+    const hours = limit(300, 116, five, '5h')
     if (slots.some(s => s.plan === plan && s.reason === 'Usage limit')) hours.percent = 100
-    return [hours, window(7 * 24 * 60, 3 * 24 * 60, seven, '7d')]
+    return [hours, limit(7 * 24 * 60, 3 * 24 * 60, seven, '7d')]
   }
 
   const placed = ({ machine, desktop, i, named }: Slot): boolean => named && (names === 'all'

@@ -106,8 +106,9 @@ least once a minute: after two minutes without one, the server shows the session
   session reads it, so what a person does in the session without such a command never changes it: that
   could be the name of a private repository.
 - `sessions[].details.repo`: the repository in which the agent makes its changes now, by the same rules.
-  Only the session's person sees it, and their cards show it in place of `repo`, set off in
-  `details.folder` where the folder ends with it.
+  Only the session's person sees it, and their cards show it in place of `repo`. Where the last part of
+  `details.folder` is its name, or its name and a number such as `bookstore-api-4`, they show the folder
+  alone, with that part set off; else both.
 - `sessions[].reason`: why the session waits for its person or has stopped, such as
   `Wants permission to run a command`. Only its person sees it. Send it in no other field.
 
@@ -134,7 +135,7 @@ An end counts only for a session that this reporter still has. One that stands i
 running. Where one report ends a session twice, the later end counts.
 
 Reporters of one person that give the same `machine.name` share one card. What the machine is (`name`,
-`os`, `cores` and `memoryBytes`) comes from a reporter on the machine itself where there ever was one, also
+`os`, `arch`, `cores` and `memoryBytes`) comes from a reporter on the machine itself where there ever was one, also
 after its goodbye, and else from the container that was heard last. So always send `machine.container`
 from inside a container. The load comes from the reporter on the machine itself while it is heard, and
 else from the one that was heard last. What is free is worked out from that reporter's own sizes, so send
@@ -160,7 +161,8 @@ direction of text (U+202A to U+202E, U+2066 to U+2069).
 
 `sessions[].details.limits` has an entry for each limit of the session's account:
 
-- `name` and `note`: texts for a person. The pages show them, and read nothing out of them.
+- `name` and `note`: texts for a person, out of which the pages read nothing. They show the name where there is
+  no `window`, and the note in the panel of the session: what the other fields do not say.
 - `window`: what the limit is of: `5h` for five hours, `7d` for seven days, `month` for a month. Without it
   the pages show the name and the percentage, and conclude nothing.
 - `model`: the name of the model, such as `Opus`, where the limit is that of one model alone.

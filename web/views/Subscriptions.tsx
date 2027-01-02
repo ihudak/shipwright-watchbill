@@ -4,7 +4,7 @@
 import { type ReactNode, useEffect, useState } from 'react'
 import { level } from '../../contract/load.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
-import { type Account, accountsOf, found, inWords, isSeat, lacksAmount, type Limit } from '../model/accounts.ts'
+import { type Account, accountsOf, found, inWords, lacksLimits, type Limit } from '../model/accounts.ts'
 import { keyOf } from '../model/place.ts'
 import { when } from '../model/time.ts'
 import { Sign } from './State.tsx'
@@ -20,8 +20,6 @@ export function Subscriptions({ wall, now, children }: Props) {
   const { accounts, unknown } = accountsOf(wall.sessions, now)
   const [chosen, press] = usePressed(accounts)
   const places = usePlaces(accounts.length)
-  const none = accounts.every(a => !a.limits.length)
-  const first = accounts.find(a => !isSeat(a.plan))
   return (
     <>
       {accounts.length + unknown.length > 0 && (
@@ -34,9 +32,9 @@ export function Subscriptions({ wall, now, children }: Props) {
           {accounts.map((a) => {
             const pressed = a === chosen?.account
             const key = pressed ? chosen!.key : a.key
-            return <Card key={key} a={a} now={now} pressed={pressed} tell={none && a === first} press={() => press(key, a)} />
+            return <Card key={key} a={a} now={now} pressed={pressed} press={() => press(key, a)} />
           })}
-          {!accounts.length && <div className="sub unknown"><p><FromStatusLine /></p></div>}
+          {!accounts.length && <div className="sub unknown"><NoLimits /></div>}
           {Array.from({ length: places - Math.max(1, accounts.length) }, (_, i) => <div key={i} className="sub gone" />)}
         </section>
       )}
@@ -75,17 +73,22 @@ function usePlaces(cards: number): number {
   return Math.max(cards, most)
 }
 
-const FromStatusLine = () => <>Limits come with <a href={DOCS}>Shipwright's status line</a></>
+const [FROM, LINE, SEAT] = ['Limits come with', "Shipwright's status line",
+  'the budget of an Enterprise seat with WORKFLOWS_STATUSLINE_PLAN_USAGE=1']
+// Where limits come from.
+export const HowLimits = () => <>{FROM} <a href={DOCS}>{LINE}</a>, {SEAT}</>
 
-const SETTING = 'WORKFLOWS_STATUSLINE_PLAN_USAGE=1'
-const AMOUNT = 'The amount of the month comes with'
-// Why a seat of an Enterprise says no amount.
-export const HowAmount = () => <>{AMOUNT} <a href={DOCS}>{SETTING}</a></>
+// The whole sentence where there is room for it, and else what leads to it. The panel has it too.
+const NoLimits = () => (
+  <p title={`${FROM} ${LINE}, ${SEAT}`}>
+    <span className="whole"><HowLimits /></span>
+    <span className="brief">Limits: <a href={DOCS}>how to get them</a></span>
+  </p>
+)
 
-// tell: where the limits come from.
-type CardProps = { a: Account; now: string; pressed: boolean; press: () => void; tell: boolean }
+type CardProps = { a: Account; now: string; pressed: boolean; press: () => void }
 
-function Card({ a, now, pressed, press, tell }: CardProps) {
+function Card({ a, now, pressed, press }: CardProps) {
   const uses = a.using
     ? `${many(a.using, 'session')}, ${a.working || 'none'} ${a.working < 2 ? 'works' : 'work'}` : 'no session now'
   const more = [
@@ -102,14 +105,8 @@ function Card({ a, now, pressed, press, tell }: CardProps) {
       </div>
       <div className="slot cut" title={more}>{more}</div>
       <div className="limits" title={title || undefined}>
-        {barsOf(a.limits).map(l => <Bar key={l.label} limit={l} />)}
-        {lacksAmount(a.plan, a.limits.map(l => l.label)) ? (
-          // The whole sentence where there is room for it, and else what leads to it. The panel has it too.
-          <p title={`${AMOUNT} ${SETTING}`}>
-            <span className="whole"><HowAmount /></span>
-            <span className="brief">Amount not known: <a href={DOCS}>how to get it</a></span>
-          </p>
-        ) : tell && <p><FromStatusLine /></p>}
+        {barsOf(a.limits).map(l => <Bar key={l.key} limit={l} />)}
+        {!a.limits.length && a.sessions.some(s => lacksLimits(s.details!)) && <NoLimits />}
       </div>
     </div>
   )

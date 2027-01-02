@@ -13,20 +13,23 @@ export function contextStep(percent: number): 'low' | 'some' | 'much' | 'full' {
   return shown < 20 ? 'low' : shown < 70 ? 'some' : shown < 90 ? 'much' : 'full'
 }
 
-// The fullest first. silent: how many sessions do not say it. One that crashed has no context any more.
+const isOld = (s: WallSession): boolean => s.state === 'no-signal'
+
+// The fullest first, and those without a signal last: what they said is old. silent: how many sessions do not
+// say it. One that crashed has no context any more.
 export function byContext(sessions: WallSession[]): { ranked: WallSession[]; silent: number } {
   const own = sessions.filter(s => s.mine && !(s.state === 'stopped' && s.canDismiss))
   const ranked = own.filter(s => s.details?.contextPercent !== undefined)
   const percent = (s: WallSession) => s.details!.contextPercent!
   return {
-    ranked: ranked.sort((a, b) => percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
+    ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
     silent: own.length - ranked.length,
   }
 }
 
 // How many of them are so full that their person decides now, or soon will.
 export const nearlyFull = (sessions: WallSession[]): number =>
-  byContext(sessions).ranked.filter(s => s.details!.contextPercent! >= DECIDE_FROM).length
+  byContext(sessions).ranked.filter(s => !isOld(s) && s.details!.contextPercent! >= DECIDE_FROM).length
 
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const short = (n: number): string => compact.format(n).replace('K', 'k') // 610k, 1M

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
-import { type Account, accountsOf, found, inWords } from '../../web/model/accounts.ts'
+import { type Account, accountsOf, found, goesOnAt, inWords } from '../../web/model/accounts.ts'
 import { byContext, contextStep, nearlyFull, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
@@ -17,9 +17,14 @@ const session = (details: Details | undefined, over: Partial<WallSession> = {}):
 })
 const MAX = '5c1e9a0b7d42f386'
 const TEAM = '00ff9a0b7d42f386'
-const limit = (name: string, percent: number, ends?: number, note?: string) =>
-  ({ name, percent, ...(ends !== undefined && { resetsAt: iso(ends) }), ...(note && { note }) })
-const max = (limits?: ReturnType<typeof limit>[], at = -1, more: Details = {}): Details =>
+// What a limit is of. Its name is a text for a person, and must lead nobody to anything.
+const WHAT = { '5h': { window: '5h' }, '7d': { window: '7d' }, '7d-opus': { window: '7d', model: 'Opus' }, month: { window: 'month' } } as const
+type Given = NonNullable<Details['limits']>[number]
+const limit = (what: keyof typeof WHAT, percent: number, ends?: number, money?: [spent: number, all: number]): Given => ({
+  name: '7d usage', ...WHAT[what], percent, ...(ends !== undefined && { resetsAt: iso(ends) }),
+  ...(money && { spentUsd: money[0], limitUsd: money[1] }), note: '$1.00 / $2.00 monthly',
+})
+const max = (limits?: Given[], at = -1, more: Details = {}): Details =>
   ({ accountId: MAX, account: 'Ana', plan: 'Max', ...(limits && { limits, limitsAt: iso(at) }), ...more })
 const of = (...sessions: WallSession[]) => accountsOf(sessions, now).accounts
 const unknown = (...sessions: WallSession[]) => accountsOf(sessions, now).unknown
@@ -69,13 +74,13 @@ describe('the accounts', () => {
     expect(all[0]!.key).toBe(`id ${MAX}`)
   })
 
-  const budget = (note: string, more: Details = {}) => session({ limits: [limit('usage', 40, undefined, `${note} monthly`)], ...more })
+  const budget = (spent: number, all: number, more: Details = {}) => session({ limits: [limit('month', 40, undefined, [spent, all])], ...more })
 
   test('what is left is a card for each end, and for each size of a budget where there is nothing else', () => {
     const rest = [session({ folder: '/x' }), session({ account: 'Ana', plan: 'Max' })]
     const all = [
-      ...rest, seven(5000), seven(4000), seven(5000.5), budget('$400.00 / $1000.00'), budget('$410.00 / $1000.00', { limitsAt: iso(1) }),
-      budget('$4.00 / $50.00'), session({ limits: [limit('5h', 5, 60)] }), session({ limits: [limit('5h', 6, 60.2)] }),
+      ...rest, seven(5000), seven(4000), seven(5000.5), budget(400, 1000), budget(410, 1000, { limitsAt: iso(1) }),
+      budget(4, 50), session({ limits: [limit('5h', 5, 60)] }), session({ limits: [limit('5h', 6, 60.2)] }),
     ]
     expect(of(...all).map(a => [a.name, a.sessions.length, bars(a).at(-1)])).toEqual([
       ['Another account', 2, '$410 of $1000 monthly'], ['Another account', 1, '$4 of $50 monthly'],
@@ -88,11 +93,11 @@ describe('the accounts', () => {
   })
 
   test('an end that has passed puts nothing together, and of itself makes no card', () => {
-    const week = (more: Details = {}) => session({ limits: [limit('7d', 20, -5), limit('usage', 3, undefined, '$3.00 / $10.00 monthly')], ...more })
+    const week = (more: Details = {}) => session({ limits: [limit('7d', 20, -5), limit('month', 3, undefined, [3, 10])], ...more })
     const all = [week(), week({ accountId: MAX, account: 'Ana' }), week()]
     expect(names(of(...all))).toEqual([['Ana', undefined, 1]])
     expect(unknown(...all)).toEqual([all[0], all[2]])
-    const month = session({ limits: [limit('spend', 3, -5, '$3.00 / $10.00 monthly')] })
+    const month = session({ limits: [limit('month', 3, -5, [3, 10])] })
     expect(unknown(month)).toEqual([month])
   })
 
@@ -107,7 +112,7 @@ describe('the accounts', () => {
     expect(of(ana(4000), ana(2640), session(max())).map(a => [a.name, a.apart])).toEqual([
       ['Ana', undefined], ['Ana', 'seven days end Mon 08:00'], ['Ana', 'seven days end Tue 06:40'],
     ])
-    expect(of(seven(4000), budget('$4.00 / $50.00'), session({ limits: [limit('5h', 5, 60)] })).map(a => a.apart))
+    expect(of(seven(4000), budget(4, 50), session({ limits: [limit('5h', 5, 60)] })).map(a => a.apart))
       .toEqual(['$50 monthly', 'five hours end 13:00', 'seven days end Tue 06:40'])
     expect(of(seven(4000))[0]!.apart).toBeUndefined()
   })
@@ -125,11 +130,11 @@ describe('the accounts', () => {
 
 describe('the limits of an account', () => {
   const OPUS = limit('7d-opus', 100, 2000) // Sunday 21:20
-  const EXTRA = limit('usage', 100, undefined, '$50.00 / $50.00 monthly')
+  const EXTRA = limit('month', 100, undefined, [50, 50])
 
   test('in words, in an order that does not change with the numbers', () => {
     const [one] = of(session(max([
-      limit('usage', 42.5, undefined, '$425.00 / $1000.00 monthly'), limit('7d-opus', 12, 2000), limit('7d', 81.9, 2700), limit('5h', 62, 140),
+      limit('month', 42.5, undefined, [425, 1000]), limit('7d-opus', 12, 2000), limit('7d', 81.9, 2700), limit('5h', 62, 140),
     ])))
     expect(bars(one)).toEqual([
       '5 hours 62%, starts again 14:20', '7 days 81%, starts again Mon 09:00', '$425 of $1000 monthly',
@@ -137,12 +142,11 @@ describe('the limits of an account', () => {
     ])
   })
 
-  test.each([
-    ['$42.42 / $500.00 monthly', '$42 of $500 monthly'], ['$999.99 / $1000 monthly', '$999 of $1000 monthly'],
-    ['EUR 5.00 / EUR 80.00 weekly', 'EUR 5 of EUR 80 weekly'], ['$5.00 / $80.00', '$5 of $80'], ['as you like', 'Budget 8%'],
-  ])('the note %s is %s: what is spent is cut, and not rounded, and no end is made up', (note, said) => {
-    expect(bars(of(session(max([limit('spend', 8, undefined, note)])))[0])).toEqual([said])
-    expect(bars(of(session(max([limit('spend', 8, 60, note)])))[0])).toEqual([`${said}, starts again 13:00`])
+  test.each<[[number, number] | undefined, string]>([
+    [[42.42, 500], '$42 of $500 monthly'], [[999.99, 1000], '$999 of $1000 monthly'], [undefined, 'Budget 8%'],
+  ])('a budget of %j is %s: what is spent is cut, and not rounded, and no end is made up', (money, said) => {
+    expect(bars(of(session(max([limit('month', 8, undefined, money)])))[0])).toEqual([said])
+    expect(bars(of(session(max([limit('month', 8, 60, money)])))[0])).toEqual([`${said}, starts again 13:00`])
   })
 
   test('of readings with the same end the highest counts, of different ends the latest', () => {
@@ -152,15 +156,15 @@ describe('the limits of an account', () => {
   })
 
   test('of readings without an end the newest counts: last month does not beat this one', () => {
-    const month = (percent: number, note: string, at: number) => session(max([limit('usage', percent, undefined, note)], at))
+    const month = (percent: number, money: [number, number], at: number) => session(max([limit('month', percent, undefined, money)], at))
     const of1 = (...sessions: WallSession[]) => of(...sessions)[0]!
-    expect(bars(of1(month(97, '$970.00 / $1000.00 monthly', -3 * 24 * 60), month(0.4, '$4.00 / $1000.00 monthly', -2)))).toEqual(['$4 of $1000 monthly'])
-    expect(bars(of1(month(100, '$500.00 / $500.00 monthly', -50), month(51, '$510.00 / $1000.00 monthly', -2)))).toEqual(['$510 of $1000 monthly'])
-    expect(bars(of1(month(40, '$400.00 / $1000.00 monthly', -2), month(41, '$410.00 / $1000.00 monthly', -2)))).toEqual(['$410 of $1000 monthly'])
+    expect(bars(of1(month(97, [970, 1000], -3 * 24 * 60), month(0.4, [4, 1000], -2)))).toEqual(['$4 of $1000 monthly'])
+    expect(bars(of1(month(100, [500, 500], -50), month(51, [510, 1000], -2)))).toEqual(['$510 of $1000 monthly'])
+    expect(bars(of1(month(40, [400, 1000], -2), month(41, [410, 1000], -2)))).toEqual(['$410 of $1000 monthly'])
     // One whose end has passed gives way to a newer one that tells none, and one that still holds does not.
-    const ends = (minutes: number) => session(max([limit('usage', 97, minutes, '$97.00 / $100.00 monthly')], -60))
-    expect(bars(of1(ends(-10), month(4, '$4.00 / $100.00 monthly', -2)))).toEqual(['$4 of $100 monthly'])
-    expect(bars(of1(ends(60), month(4, '$4.00 / $100.00 monthly', -2)))).toEqual(['$97 of $100 monthly, starts again 13:00'])
+    const ends = (minutes: number) => session(max([limit('month', 97, minutes, [97, 100])], -60))
+    expect(bars(of1(ends(-10), month(4, [4, 100], -2)))).toEqual(['$4 of $100 monthly'])
+    expect(bars(of1(ends(60), month(4, [4, 100], -2)))).toEqual(['$97 of $100 monthly, starts again 13:00'])
   })
 
   test('where the end has passed it is empty and says since when, until a newer reading comes', () => {
@@ -171,14 +175,30 @@ describe('the limits of an account', () => {
 
   test('five hours and seven days have their place also while one of them is not known, but not on a seat without them', () => {
     expect(bars(of(session(max([limit('7d', 30, 3000)])))[0])).toEqual(['5 hours, not known', '7 days 30%, starts again Mon 14:00'])
-    expect(bars(of(session({ accountId: TEAM, plan: 'Enterprise', limits: [limit('usage', 4, undefined, '$4.00 / $100.00 monthly')] }))[0]))
+    expect(bars(of(session({ accountId: TEAM, plan: 'Enterprise', limits: [limit('month', 4, undefined, [4, 100])] }))[0]))
       .toEqual(['$4 of $100 monthly'])
     expect(of(session(max()))[0]!.limits).toEqual([])
   })
 
-  test('names with a space, and one that nobody knows here', () => {
-    expect(bars(of(session(max([limit('5 h', 1, 60), limit('7 d', 2, 60), limit('tokens', 3)])))[0]))
-      .toEqual(['5 hours 1%, starts again 13:00', '7 days 2%, starts again 13:00', 'tokens 3%'])
+  test('without a window the name and the percentage stand there, and nothing is concluded', () => {
+    const named = (name: string, more: object = {}): Given => ({ name, percent: 100, ...more })
+    const all = [named('5 hours'), named('7d'), named('usage', { note: '$5.00 / $5.00 monthly' }), named('extra money', { spentUsd: 50.5, limitUsd: 50 })]
+    const [one] = of(session(max([...all, limit('5h', 1, 60)])))
+    expect(bars(one)).toEqual([
+      '5 hours 1%, starts again 13:00', '7 days, not known', '5 hours 100%', '7d 100%', 'extra money $50 of $50', 'usage 100%',
+    ])
+    expect(one!.verdict).toBe('Room left')
+    expect(new Set(one!.limits.map(l => l.key)).size).toBe(6)
+    // Nor is a session put on a card by them.
+    expect(of(session({ limits: all.map(l => ({ ...l, resetsAt: iso(4000) })) }))).toEqual([])
+    expect(of(session(max(all)))[0]!.verdict).toBe('Limits not known')
+  })
+
+  test('a limit of one model says which, whatever its window', () => {
+    const of1 = (window: '5h' | 'month', percent: number) =>
+      bars(of(session(max([{ name: 'x', window, model: 'Opus', percent, resetsAt: iso(60) }])))[0]!)
+    expect([of1('5h', 9), of1('5h', 100), of1('month', 9)].flat())
+      .toEqual(['5 hours, Opus 9%, starts again 13:00', 'Opus used up until 13:00', 'Budget, Opus 9%, starts again 13:00'])
   })
 
   test('each limit says when it was read last, and the last word where no time is given', () => {
@@ -205,11 +225,9 @@ describe('the limits of an account', () => {
     expect(of(session(max([OPUS])))[0]).toMatchObject({ level: 'unknown', verdict: 'Limits not known' })
   })
 
-  test.each<[string | undefined, string]>([
-    ['Enterprise', 'Used up'], [undefined, 'Used up'], ['Max', 'Limits not known'], ['Team', 'Limits not known'],
-  ])('on the plan %s a full budget alone means: %s', (plan, verdict) => {
+  test.each(['Enterprise', 'Max', undefined])('a full month decides where there is nothing else, also on the plan %s, which is a text for a person', (plan) => {
     const [one] = of(session({ accountId: TEAM, ...(plan && { plan }), limits: [EXTRA] }))
-    expect([one!.verdict, bars(one)]).toEqual([verdict, [`$50 of $50 monthly${verdict === 'Used up' ? '' : ', used up'}`]])
+    expect([one!.verdict, bars(one)]).toEqual(['Used up', ['$50 of $50 monthly']])
   })
 
   test('where both that decide are full, the later end counts', () => {
@@ -222,7 +240,7 @@ describe('the limits of an account', () => {
   })
 
   test('the nearest to a limit is marked by what decides, where there are two to compare', () => {
-    const team = (percent: number, ...more: ReturnType<typeof limit>[]) =>
+    const team = (percent: number, ...more: Given[]) =>
       session({ accountId: TEAM, organization: 'Orchard Ltd', limits: [limit('5h', percent, 60), ...more] })
     const nearest = (...sessions: WallSession[]) => of(...sessions).filter(a => a.nearest).map(a => a.name)
     expect(nearest(session(max([limit('5h', 10, 60), limit('7d', 50, 3000)])), team(40))).toEqual(['Ana'])
@@ -230,6 +248,22 @@ describe('the limits of an account', () => {
     expect(nearest(session(max([limit('5h', 96, 60)])), team(40, OPUS, EXTRA))).toEqual(['Ana'])
     expect(nearest(session(max([limit('5h', 40, 60)])), team(40))).toEqual(['Ana'])
     expect(nearest(team(99), session(max()))).toEqual([])
+  })
+})
+
+describe('a session that a limit stopped goes on', () => {
+  const since = iso(-30)
+  test.each<[string, Given[], number | undefined]>([
+    ['at the end of the five hours, and not of a full week of one model', [limit('5h', 100, 60), limit('7d', 50, 900), limit('7d-opus', 100, 3000)], 60],
+    ['at the later end of two that stop all work', [limit('7d', 100, 900), limit('5h', 100, 60)], 900],
+    ['at the end of the week of its model, where nothing else is full', [limit('5h', 99, 60), limit('7d-opus', 100, 3000)], 3000],
+    ['at the end of its month, where it has neither of the two', [limit('month', 100, 5000)], 5000],
+    ['nobody knows when, where one of those that stop it has no end', [limit('5h', 100), limit('7d', 100, 900)], undefined],
+    ['nobody knows when, where only extra money is full', [limit('5h', 9, 60), limit('month', 100, 5000)], undefined],
+    ['nobody knows when, where no window is told', [{ name: '5h', percent: 100, resetsAt: iso(60) }], undefined],
+    ['not at an end from before it stopped', [limit('5h', 100, -40), limit('7d-opus', 100, 3000)], 3000],
+  ])('%s', (_, limits, minutes) => {
+    expect(goesOnAt(limits, since)).toBe(minutes === undefined ? undefined : iso(minutes))
   })
 })
 
@@ -277,6 +311,12 @@ describe('the context', () => {
     expect(nearlyFull([full(79.9), full(80), full(97, { state: 'working' }), full(99, { state: 'stopped' }), full(undefined),
       full(99, { mine: false }), full(99, { state: 'stopped', canDismiss: true })])).toBe(3)
     expect(nearlyFull([full(12)])).toBe(0)
+  })
+
+  test('one without a signal stands at the end, and is not nearly full: what it says is old', () => {
+    const [a, b, c, d] = [full(99, { state: 'no-signal' }), full(81), full(3), full(40, { state: 'no-signal' })]
+    expect(byContext([a, b, c, d]).ranked).toEqual([b, c, a, d])
+    expect(nearlyFull([a, b, c, d])).toBe(1)
   })
 
   test("the steps are the status line's, by the number that is shown", () => {

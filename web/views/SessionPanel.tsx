@@ -4,7 +4,7 @@ import { level } from '../../contract/load.ts'
 import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
-import { labelOf, lacksAmount } from '../model/accounts.ts'
+import { lacksLimits, readingOf } from '../model/accounts.ts'
 import { contextStep, short } from '../model/context.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
@@ -15,7 +15,7 @@ import { Bar } from './MachineLoad.tsx'
 import { Person } from './Person.tsx'
 import { aboutOf, projectOf, reasonOf, workOf } from './SessionTile.tsx'
 import { StateMeaning } from './State.tsx'
-import { HowAmount } from './Subscriptions.tsx'
+import { HowLimits } from './Subscriptions.tsx'
 import { many } from './words.ts'
 
 type PanelProps = { wall: Wall; now: string; s: WallSession; close: () => void; reload: () => Promise<void> }
@@ -73,7 +73,7 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
   const machine = wall.machines.find(m => m.id === s.machine)
   const part = place && partOf(place)
   const limits = d.limits ?? []
-  const lacks = lacksAmount(d.plan, limits.map(l => labelOf(l.name)))
+  const lacks = lacksLimits(d)
   return (
     <>
       <Section name="Where" rows={[
@@ -117,11 +117,13 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         <section>
           <h3>Context and limits</h3>
           {d.contextPercent !== undefined && <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`} />}
-          {limits.map((limit, i) => (
-            <Fullness key={i} name={labelOf(limit.name)} percent={limit.percent} more={moreOf(limit, now)} />
-          ))}
+          {limits.map((limit, i) => {
+            const { label, percent, free, when, amount, period } = readingOf(limit, now)
+            return <Fullness key={i} name={label} percent={percent} more={joined(amount && `${amount}${period}`,
+              when && `${free ? 'free again since' : 'starts again'} ${when}`, limit.note)} />
+          })}
           {d.limitsAt && <span className="slot">Limits as of {when(d.limitsAt, now)}</span>}
-          {lacks && <p><HowAmount /></p>}
+          {lacks && <p><HowLimits /></p>}
         </section>
       )}
       <Section name="Session" rows={[
@@ -161,8 +163,3 @@ const Fullness = ({ name, percent, color = level('memory', percent), more }: Ful
     {more && <span className="slot">{more}</span>}
   </div>
 )
-
-function moreOf({ resetsAt, note }: NonNullable<Details['limits']>[number], now: string): string {
-  const left = resetsAt === undefined ? undefined : Date.parse(resetsAt) - Date.parse(now)
-  return joined(left !== undefined && (left > 0 ? `resets in ${lasting(left)}` : 'was reset since'), note)
-}

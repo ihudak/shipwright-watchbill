@@ -51,16 +51,9 @@ export const dateAndTime = (at: string): string => calendar.format(new Date(at))
 
 const clock: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 
-// The time of day where the reader is, "21:00", and with the day where that is not today: "4 Jan, 09:05".
-export function until(at: string, now: string): string {
-  const [then, today] = [new Date(at), new Date(now)]
-  return then.toLocaleString('en-GB', then.toDateString() === today.toDateString()
-    ? clock : { ...clock, day: 'numeric', month: 'short' })
-}
-
 const day: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }
 
-// When something starts again, or did: "14:20" today, "Thu 09:00" within a week, and "1 Feb" else. On the day
+// When something starts again, or did, where the reader is: "14:20" today, "Thu 09:00" within a week, and "1 Feb" else. On the day
 // of today's name it is "Sat 9 Jan, 02:13", or it would read as today.
 export function again(at: string, now: string): string {
   const [then, today] = [new Date(at), new Date(now)]
