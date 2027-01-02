@@ -34,8 +34,17 @@ export const nearlyFull = (sessions: WallSession[]): number =>
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const short = (n: number): string => compact.format(n).replace('K', 'k') // 610k, 1M
 
-// "192k of 200k"
-export function usedOf({ contextPercent, contextWindow }: Details): string | undefined {
-  if (contextPercent === undefined || contextWindow === undefined) return
-  return `${short(contextPercent / 100 * contextWindow)} of ${short(contextWindow)}`
+// "384k of 400k": what stands in the context, and of how much. Claude Code's percentage is one of the size near
+// which Claude compacts, and in older versions of the model's whole context: so no tokens are worked out from
+// it, and where nobody says which size counts, the tokens stand alone.
+export function usedOf({ tokensIn, contextWindow, compactAt, autoCompact }: Details): string | undefined {
+  if (tokensIn === undefined) return
+  const size = autoCompact === false ? contextWindow : compactAt
+  return size ? `${short(tokensIn)} of ${short(size)}` : short(tokensIn)
+}
+
+// What happens when it is full, where that is known.
+export function compacting({ compactAt, autoCompact }: Details): string | undefined {
+  if (autoCompact === false) return 'Claude does not compact by itself here'
+  return compactAt ? `Claude compacts at ${short(compactAt)}` : undefined
 }

@@ -236,15 +236,16 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .next .m { margin: 0 }
 .wide .next { display: grid; grid-template-columns: 8.5rem minmax(0, 1fr) auto; gap: .2rem .8rem; align-items: center; padding: .55rem .7rem }
 .wide .next .where small { display: block; margin: 0 }
-/* By context: four lines each, so that none moves another. */
+/* By context: five lines each, so that none moves another. A question may take the last two. */
 .s.next.ctx { display: flex; align-items: stretch; gap: .15rem; padding: .45rem .6rem }
 .ctx > * { flex: none; height: 1rem }
 .ctx .where { height: 1.15rem; display: flex; align-items: center; gap: .3rem; white-space: nowrap; overflow: hidden }
 .ctx .where b { min-width: 0; overflow: hidden; text-overflow: ellipsis }
 .ctx .where small { display: inline; flex: none }
 .ctx .end { margin-left: auto }
-.ctx .decide { color: var(--ink2) }
-.ctx .decide strong { color: var(--ink) }
+.ctx .says { height: 2rem; line-height: 1rem; overflow: hidden; color: var(--ink2) }
+.ctx .says > * { display: block }
+.ctx .says strong { color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical }
 
 /* The subscriptions, above the wall. The line at the head and each card have their height from the start,
    whatever is known: whose it is, who uses it, and four places for its limits. */

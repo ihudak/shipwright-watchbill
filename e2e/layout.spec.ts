@@ -303,6 +303,42 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
   }
 })
 
+test('in the list by context each entry has the same height, and no question is cut', async ({ browser }) => {
+  const { page, show, report, close } = await open(browser, 'screens')
+  const more = { contextWindow: 1_000_000, tokensIn: 384_500, model: 'Opus 5.6 with a long context', effort: 'medium' }
+  const kinds = [{ ...more, compactAt: 400_000 }, { ...more, autoCompact: false }, { ...more, compactAt: 400_000, autoCompact: true }, {}]
+  try {
+    await report((i, now) => ({ ...quiet(i, now), details: { contextPercent: i % 2 ? 90 : 40, ...kinds[(i >> 1) % 4] } }))
+    await show('grid')
+    await page.getByRole('group', { name: 'List' }).getByRole('button', { name: /^Context/ }).click()
+    const list = page.getByRole('region', { name: 'Context' })
+    await expect(list.getByText('Compact it soon: Claude does not do it by itself here.').first()).toBeVisible()
+    await expect(list.getByText('Claude compacts at 400k').first()).toBeVisible()
+    for (const view of ['grid', 'needs-me'] as const) {
+      await show(view)
+      await expect(list.getByRole('button').first()).toBeVisible()
+      for (const font of FONTS) for (const width of WIDTHS) {
+        await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+        await page.setViewportSize({ width, height: 950 })
+        const seen = await list.getByRole('button').evaluateAll(all => all.map((entry) => {
+          const question = entry.querySelector('strong')
+          const [own, room] = [question?.getBoundingClientRect(), entry.querySelector('.says')!.getBoundingClientRect()]
+          return {
+            height: Math.round(entry.getBoundingClientRect().height),
+            cut: own !== undefined && (own.bottom > room.bottom + 1 || question!.scrollWidth > question!.clientWidth + 1
+              || question!.scrollHeight > question!.clientHeight + 2),
+          }
+        }))
+        expect(new Set(seen.map(e => e.height)).size, `${view}, ${width}, ${font}`).toBe(1)
+        // In the widest font it can take three lines. The title has it.
+        if (font !== 'monospace') expect(seen.filter(e => e.cut), `${view}, ${width}, ${font}`).toEqual([])
+      }
+    }
+  } finally {
+    await close()
+  }
+})
+
 // First the machines go below each other, then the desktops of a screen, and the sessions last.
 function paperGivesWay({ machines }: Seen, where: string) {
   for (const m of machines) {

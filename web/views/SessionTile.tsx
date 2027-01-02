@@ -4,7 +4,7 @@ import type { Place } from '../../contract/report.ts'
 import type { List } from '../../server/people.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { goesOnAt } from '../model/accounts.ts'
-import { contextStep, DECIDE_FROM, usedOf } from '../model/context.ts'
+import { compacting, contextStep, DECIDE_FROM, usedOf } from '../model/context.ts'
 import { lastPart, partOf, placeName, shortFolder } from '../model/place.ts'
 import { NO_PROJECT, repoOf } from '../model/project.ts'
 import { again, ago, agoInWords } from '../model/time.ts'
@@ -228,23 +228,30 @@ export function TeamTile(p: TileProps) {
   )
 }
 
-// In the list by context. Each entry has the same lines, so that none moves another.
+// In the list by context. Each entry has the same height, so that none moves another. Of what comes last, a
+// question, what happens when the context is full, and the model, two lines are shown.
 export function ContextTile(p: TileProps) {
   const { s, wall } = p
-  const { contextPercent = 0, model, effort } = s.details ?? {}
+  const details = s.details ?? {}
+  const { contextPercent = 0, model, effort, autoCompact } = details
   const about = s.epic ? workOf(wall, s) : aboutOf(s) ?? workOf(wall, s)
   // One that works cannot be asked now, and one that has stopped does not answer.
   const decide = contextPercent >= DECIDE_FROM && (s.state === 'done' || s.state === 'needs-you')
+  const byHand = decide && autoCompact === false
+  const question = byHand ? 'Compact it soon: Claude does not do it by itself here.' : decide && 'Compact now, or let Claude do it?'
+  const full = !byHand && compacting(details)
   return (
-    <Tile {...p} kind="s next ctx" lines={[about, ...footOf(s)]}>
+    <Tile {...p} kind="s next ctx" lines={[about, question, full, ...footOf(s)].filter(line => !!line) as string[]}>
       <span className="where">
         <b>{machineOf(wall, s) ?? NO_MACHINE}</b> {s.place && <small>{placeName(s.place)}</small>}
         <span className="end"><StateWord state={s.state} /><When {...p} /></span>
       </span>
       <span className="cut">{about}</span>
-      <span className="foot"><Context percent={contextPercent} /><span>{usedOf(s.details!)}</span></span>
-      <span className="cut decide">
-        {decide ? <strong>Compact now, or let Claude do it?</strong> : [model, effort].filter(Boolean).join(' · ')}
+      <span className="foot"><Context percent={contextPercent} /><span>{usedOf(details)}</span></span>
+      <span className="says">
+        {question && <strong>{question}</strong>}
+        {full && <span className="cut">{full}</span>}
+        {(model || effort) && <span className="cut">{[model, effort].filter(Boolean).join(' · ')}</span>}
       </span>
     </Tile>
   )

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { type Account, accountsOf, found, goesOnAt, inWords } from '../../web/model/accounts.ts'
-import { byContext, contextStep, nearlyFull, usedOf } from '../../web/model/context.ts'
+import { byContext, compacting, contextStep, nearlyFull, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString() // from now
@@ -339,9 +339,18 @@ describe('the context', () => {
       .toEqual(['low', 'low', 'some', 'some', 'much', 'much', 'full', 'full'])
   })
 
-  test('how much that is', () => {
-    expect(usedOf({ contextPercent: 96, contextWindow: 200_000 })).toBe('192k of 200k')
-    expect(usedOf({ contextPercent: 9.55, contextWindow: 1_000_000 })).toBe('95.5k of 1M')
-    expect(usedOf({ contextPercent: 9 })).toBeUndefined()
+  // The percentage is one of either size, by the version of Claude Code, so nothing is worked out from it.
+  const context = { contextPercent: 96, contextWindow: 1_000_000, tokensIn: 384_000 }
+  test.each<[string, Details, string | undefined, string | undefined]>([
+    ['of the size at which Claude compacts', { ...context, compactAt: 400_000, autoCompact: true }, '384k of 400k', 'Claude compacts at 400k'],
+    ['the same where only that size is told', { ...context, compactAt: 400_000 }, '384k of 400k', 'Claude compacts at 400k'],
+    ['of the whole window where it does not', { ...context, autoCompact: false }, '384k of 1M', 'Claude does not compact by itself here'],
+    ['whatever size is told then', { ...context, compactAt: 400_000, autoCompact: false }, '384k of 1M', 'Claude does not compact by itself here'],
+    ['alone where nobody says which', context, '384k', undefined],
+    ['alone where the size is not known', { ...context, autoCompact: true }, '384k', undefined],
+    ['alone where the window is not known', { tokensIn: 95_500, autoCompact: false }, '95.5k', 'Claude does not compact by itself here'],
+    ['nothing where no tokens are told', { contextPercent: 96, contextWindow: 1_000_000, compactAt: 400_000 }, undefined, 'Claude compacts at 400k'],
+  ])('how much that is: %s', (_, details, used, what) => {
+    expect([usedOf(details), compacting(details)]).toEqual([used, what])
   })
 })

@@ -536,7 +536,7 @@ describe('the panel', () => {
   const full: Required<Details> = {
     folder: '/home/marko/dev/orchard', repo: 'orchard-tools', addedFolders: ['/srv/specs', '/srv/docs'], branch: 'fix/ORCH-010-03',
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
-    contextPercent: 61, contextWindow: 1_000_000, compactAt: 400_000, autoCompact: true, tokensIn: 244_000, tokensOut: 11_000, costUsd: 4.2,
+    contextPercent: 61, contextWindow: 1_000_000, compactAt: 400_000, autoCompact: false, tokensIn: 244_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
     accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(14),
     plan: 'Enterprise', limits: [
@@ -548,11 +548,12 @@ describe('the panel', () => {
   }
   // What the panel says of each field, and of no other. The id of the account is there to tell two apart,
   // and says nothing to a person.
-  const says: Record<Exclude<keyof Details, 'accountId' | 'compactAt' | 'autoCompact'>, string[]> = {
+  const says: Record<Exclude<keyof Details, 'accountId'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
-    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 244k'], tokensOut: ['out 11k'],
+    contextPercent: ['Context 61%'], contextWindow: ['window 1M'], compactAt: ['Claude compacts at 400k'],
+    autoCompact: ['Claude does not compact by itself here'], tokensIn: ['in 244k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
     limits: ['5 hours 42% starts again 13:56', '7 days, Opus 93% shared by all', 'Budget 8% $42.42 of $500 monthly', 'tokens 3%'],
@@ -590,6 +591,13 @@ describe('the panel', () => {
     ]) expect(textOf(dialog())).toContain(text)
     expect(textOf(dialog())).not.toContain('Claude Code')
     expect(within(dialog()).queryByRole('heading', { name: 'Context and limits' })).toBeNull()
+  })
+
+  test('how much of the context that is, and what happens when it is full', async () => {
+    server.wall.sessions[0]!.details = { contextPercent: 61, contextWindow: 1_000_000, tokensIn: 244_000, compactAt: 400_000, autoCompact: true }
+    await show()
+    await user.click(tile(/w-two/))
+    expect(textOf(dialog())).toContain('Context and limits Context 61% 244k of 400k, Claude compacts at 400k')
   })
 
   test('a command that has ended, and a limit that was reset since', async () => {
@@ -1455,7 +1463,8 @@ describe('the foot of a card', () => {
 describe('the list beside the wall', () => {
   const full = (id: string, contextPercent: number | undefined, more: Partial<WallSession> = {}) => session(id, 'mini', {
     ...at(1, 1, `P1 ${id}`),
-    details: { folder: '/home/marko/x', ...(contextPercent !== undefined && { contextPercent, contextWindow: 200_000, model: 'Opus 5.6', effort: 'high' }) },
+    details: { folder: '/home/marko/x', ...(contextPercent !== undefined && {
+      contextPercent, contextWindow: 1_000_000, tokensIn: contextPercent * 4000, compactAt: 400_000, model: 'Opus 5.6', effort: 'high' }) },
     ...more,
   })
   const sessions = () => Object.assign(server.wall, {
@@ -1489,15 +1498,36 @@ describe('the list beside the wall', () => {
     server.me.list = 'context'
     await show()
     expect(list()).toEqual([
-      'mini S1D1P1 × Stopped 5m summary of stopped 99% 198k of 200k Opus 5.6 · high',
-      'mini S1D1P1 ▸ Working 5m ORCH-1 · fix 96% 192k of 200k Opus 5.6 · high',
-      'mini S1D1P1 ✓ Done 5m summary of done 85% 170k of 200k Compact now, or let Claude do it?',
-      'mini S1D1P1 ! Needs you 5m summary of asks 80% 160k of 200k Compact now, or let Claude do it?',
-      'mini S1D1P1 ▸ Working 5m summary of low 3% 6k of 200k Opus 5.6 · high',
+      'mini S1D1P1 × Stopped 5m summary of stopped 99% 396k of 400k Claude compacts at 400k Opus 5.6 · high',
+      'mini S1D1P1 ▸ Working 5m ORCH-1 · fix 96% 384k of 400k Claude compacts at 400k Opus 5.6 · high',
+      // The style shows two lines of what comes last.
+      'mini S1D1P1 ✓ Done 5m summary of done 85% 340k of 400k Compact now, or let Claude do it? Claude compacts at 400k Opus 5.6 · high',
+      'mini S1D1P1 ! Needs you 5m summary of asks 80% 320k of 400k Compact now, or let Claude do it? Claude compacts at 400k Opus 5.6 · high',
+      'mini S1D1P1 ▸ Working 5m summary of low 3% 12k of 400k Claude compacts at 400k Opus 5.6 · high',
     ])
+    expect(tile(/summary of done/, region('Context')).title.split('\n').slice(-4))
+      .toEqual(['summary of done', 'Compact now, or let Claude do it?', 'Claude compacts at 400k', 'context 85%, Opus 5.6, effort high'])
     expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line")
     await user.click(tile(/summary of low/, region('Context')))
     screen.getByRole('dialog')
+  })
+
+  test('where Claude does not compact by itself it says so, and asks for it soon; where that is not known, neither', async () => {
+    const off = { contextPercent: 85, contextWindow: 200_000, tokensIn: 170_000, autoCompact: false }
+    Object.assign(server.wall, {
+      sessions: [
+        full('asks', undefined, { state: 'done', details: { ...off, model: 'Opus 5.6' } }),
+        full('works', undefined, { details: { ...off, contextPercent: 84 } }),
+        full('old', undefined, { state: 'done', details: { contextPercent: 83, contextWindow: 200_000, tokensIn: 166_000 } }),
+      ],
+    })
+    server.me.list = 'context'
+    await show()
+    expect(list().map(text => text.replace(/^.*summary of /, ''))).toEqual([
+      'asks 85% 170k of 200k Compact it soon: Claude does not do it by itself here. Opus 5.6',
+      'works 84% 170k of 200k Claude does not compact by itself here',
+      'old 83% 166k Compact now, or let Claude do it?',
+    ])
   })
 
   test('the switch says how many are nearly full, and nothing where none is', async () => {

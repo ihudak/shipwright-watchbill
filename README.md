@@ -17,7 +17,8 @@ software under the [MIT license](LICENSE).
 ## Status
 
 **The server and its pages work, and your sessions can reach it.** The reporter, the program on your
-machine that sends them, is part of Shipwright, in the plugin `workflows-core` from version 1.216.0.
+machine that sends them, is part of Shipwright, in the plugin `workflows-core`: you need a version that has
+the command `/workflows-core:watchbill`.
 [Connect a machine](https://github.com/ihudak/shipwright/blob/main/plugins/workflows-core/docs/commands/watchbill.md) in three steps.
 
 A team's server gets a session only where the project's `.dev-workflows/project.yml` names it. A later

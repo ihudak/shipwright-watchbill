@@ -197,7 +197,7 @@ const iso = (time: number) => new Date(time).toISOString()
 
 type Slot = Seat & {
   i: number; since: number; started: number; commandStarted: number
-  tokensIn: number; tokensOut: number; cost: number; linesAdded: number; linesRemoved: number
+  tokensOut: number; cost: number; linesAdded: number; linesRemoved: number
   away?: { how: 'closed' | 'crashed'; at: number; back: number } // back: the round in which it returns
 }
 
@@ -230,7 +230,7 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     ...seat, i,
     since: now - seat.minutes * MINUTE, started: now - Math.max(300 - i * 3, seat.minutes + 60) * MINUTE,
     commandStarted: now - (seat.minutes + 35) * MINUTE,
-    tokensIn: seat.context * 10_000, tokensOut: (10 + i) * 1000, cost: 1.7 + i * 1.13,
+    tokensOut: (10 + i) * 1000, cost: 1.7 + i * 1.13,
     linesAdded: 40 + i * 17, linesRemoved: 6 + i * 3,
   }))
 
@@ -274,7 +274,7 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
       if (slot.away && slot.away.back <= round) {
         // After a crash the session is taken up again. After closing, a new one starts in its place.
         if (slot.away.how === 'closed') {
-          Object.assign(slot, { started: now, commandStarted: now, context: 8, tokensIn: 80_000, tokensOut: 2000,
+          Object.assign(slot, { started: now, commandStarted: now, context: 8, tokensOut: 2000,
             cost: 0.2, linesAdded: 0, linesRemoved: 0, summary: working(slot) })
           setState(slot, 'working', now)
         }
@@ -282,8 +282,7 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
       }
       if (slot.away || slot.state !== 'working' || !chance(0.15)) continue
       progress(slot)
-      slot.context = slot.context >= 97 ? 20 : slot.context + 1 // full: Claude compacts
-      slot.tokensIn += 9000
+      slot.context = slot.context >= 97 ? 20 : slot.context + 1 // full: it is compacted
       slot.tokensOut += 700
       slot.cost += 0.11
       slot.linesAdded += 7
@@ -333,6 +332,14 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     return [hours, limit(7 * 24 * 60, 3 * 24 * 60, seven, '7d')]
   }
 
+  // Most sessions are compacted at 400,000 tokens. Some are not by themselves, and of some nobody knows it, as
+  // where Claude Code is an older one: the percentage is then one of the whole window.
+  function contextOf({ i, context }: Slot): NonNullable<ReportedSession['details']> {
+    const window = 1_000_000
+    const more = i % 7 === 0 ? { autoCompact: false } : i % 7 === 5 ? {} : { compactAt: 400_000, autoCompact: true }
+    return { contextPercent: context, contextWindow: window, tokensIn: context * (more.compactAt ?? window) / 100, ...more }
+  }
+
   const placed = ({ machine, desktop, i, named }: Slot): boolean => named && (names === 'all'
     || (names === 'some' && (machine === 0 ? i !== 4 && i !== IN_CONTAINER : machine === 1 && desktop === 1)))
 
@@ -361,8 +368,8 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
           ...(epic && { addedFolders: ['/home/you/dev/specs'], branch: `${command}/${epic}` }),
           linesAdded: slot.linesAdded, linesRemoved: slot.linesRemoved,
           uncommittedAdded: i * 4, uncommittedRemoved: i,
-          contextPercent: slot.context, contextWindow: 1_000_000,
-          tokensIn: slot.tokensIn, tokensOut: slot.tokensOut, costUsd: slot.cost,
+          ...contextOf(slot),
+          tokensOut: slot.tokensOut, costUsd: slot.cost,
           ...(i % 4 === 3 ? { model: 'Sonnet 5.6', effort: 'medium' } : { model: 'Opus 5.6', effort: 'high' }), thinking: true,
           ...(plan && { ...ACCOUNTS[plan].who, limits: limitsOf(plan, now), limitsAt: iso(now - i % 5 * 40_000) }),
           claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', runningMs: now - slot.started,

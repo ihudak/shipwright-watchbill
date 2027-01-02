@@ -5,7 +5,7 @@ import type { Details } from '../../contract/report.ts'
 import type { Wall, WallSession } from '../../server/wall.ts'
 import { call } from '../api.ts'
 import { lacksLimits, readingOf } from '../model/accounts.ts'
-import { contextStep, short } from '../model/context.ts'
+import { compacting, contextStep, short, usedOf } from '../model/context.ts'
 import { partOf } from '../model/place.ts'
 import { isPrivate, repoOf } from '../model/project.ts'
 import { size } from '../model/size.ts'
@@ -113,10 +113,13 @@ function Facts({ wall, now, s }: { wall: Wall; now: string; s: WallSession }) {
         ['Tokens', joined(...([['in', d.tokensIn], ['out', d.tokensOut], ['window', d.contextWindow]] as const)
           .map(([name, n]) => n !== undefined && `${name} ${short(n)}`))],
       ]} />
-      {(d.contextPercent !== undefined || limits.length > 0 || d.limitsAt || lacks) && (
+      {(d.contextPercent !== undefined || compacting(d) || limits.length > 0 || d.limitsAt || lacks) && (
         <section>
           <h3>Context and limits</h3>
-          {d.contextPercent !== undefined && <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`} />}
+          {d.contextPercent !== undefined ? (
+            <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`}
+              more={joined(usedOf(d), compacting(d))} />
+          ) : compacting(d) && <p>{compacting(d)}</p>}
           {limits.map((limit, i) => {
             const { label, percent, free, when, amount, period } = readingOf(limit, now)
             return <Fullness key={i} name={label} percent={percent} more={joined(amount && `${amount}${period}`,
