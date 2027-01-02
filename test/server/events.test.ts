@@ -97,6 +97,21 @@ describe('who is told of a change', () => {
     expect(await told(() => loose({ sessions: [] }))).toEqual(['ana'])
   })
 
+  test('a machine of hers that has not fetched the identity: those who see the project, once she has said what it is', async () => {
+    const { report, loose, told } = await setUp()
+    const ADDRESS = 'addr:0123abc'
+    const unnamed = () => loose({
+      projects: [{ id: ADDRESS, name: 'orchard-specs' }],
+      sessions: [{ id: 'own', kind: 'interactive', state: 'working', since: '2026-12-31T09:00:00Z',
+        startedAt: '2026-12-31T09:00:00Z', summary: 's', project: ADDRESS }],
+    })
+    expect(await told(unnamed)).toEqual(['ana'])
+    expect(await told(() => loose({ sessions: [] }))).toEqual(['ana'])
+    await report({ projects: [{ ...ref, was: ADDRESS }] })
+    expect(await told(unnamed)).toEqual(ALL_IN) // it is a new session in Orchard
+    expect(await told(() => loose({ sessions: [] }))).toEqual(ALL_IN)
+  })
+
   test('of a report of somebody who waits: nobody else', async () => {
     const { app, db, walt, told } = await setUp()
     const { key } = createKey(db, walt.id, 'mini', app.now())

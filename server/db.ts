@@ -146,6 +146,14 @@ export const UPGRADES = [
   'ALTER TABLE person ADD COLUMN list TEXT',
   // Below how many tokens Claude should not compact the sessions of this person. Nobody else is told it.
   'ALTER TABLE person ADD COLUMN compact_below INTEGER',
+  // What a project without an identity has become, as this person's reports said. Another machine of
+  // theirs can go on for days to report it under its address.
+  `CREATE TABLE renamed_project (
+    person TEXT NOT NULL REFERENCES person ON DELETE CASCADE,
+    id TEXT NOT NULL CHECK (id GLOB 'addr:*'),
+    project TEXT NOT NULL REFERENCES project ON DELETE CASCADE,
+    PRIMARY KEY (person, id)
+  ) STRICT`,
 ]
 
 const version = (db: Db) => Number(db.prepare('PRAGMA user_version').get()!.user_version)

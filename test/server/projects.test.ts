@@ -4,7 +4,7 @@ import { maySee } from '../../server/access.ts'
 import type { Db } from '../../server/db.ts'
 import { applyReport } from '../../server/intake.ts'
 import { createKey } from '../../server/keys.ts'
-import { type ListedProject, listProjects, type Outcome, resolveProject } from '../../server/projects.ts'
+import { forgetProject, type ListedProject, listProjects, type Outcome, resolveProject, setStatus } from '../../server/projects.ts'
 import { hashToken } from '../../server/secrets.ts'
 import { addPerson, everyRow, memoryDb, signedIn, startApp } from '../helpers.ts'
 
@@ -325,12 +325,101 @@ describe('a project without an identity', () => {
     expect(known(db, marko)).toEqual([])
   })
 
-  test('stays while another clone still has no identity, in whatever order they are reported', () => {
+  // One machine has fetched the identity, and another has not. They take turns.
+  const named = (seq: number, more: Partial<Ref> = {}) => report(seq, [s('a', P)], [ref({ key: K, was: X, ...more })], 'fetched')
+  const unnamed = (seq: number, id = 'b') => report(seq, [s(id, X)], [{ ...address(), servers: ['https://old.example.com'] }], 'behind')
+
+  test('stays one project while another machine still reports it under its address', () => {
+    const { db, ana } = setUp()
+    applyReport(db, ana, unnamed(1), t0)
+    expect(listProjects(db, ana)).toMatchObject([{ id: X, name: 'orchard-specs' }])
+    applyReport(db, ana, named(1, { servers: ['https://ana.example.com'] }), t0)
+    for (let seq = 2; seq < 5; seq++) {
+      const [project, member] = [projectRow(db), memberRow(db, ana)]
+      // The answer is about the id that the reporter knows.
+      expect(applyReport(db, ana, unnamed(seq), t0)).toEqual({ ok: true, projects: [{ id: X, status: 'member' }] })
+      expect([projectOf(db, ana, 'a'), projectOf(db, ana, 'b'), known(db, ana)]).toEqual([P, P, []])
+      expect(listProjects(db, ana)).toEqual([{ id: P, name: 'Orchard', status: 'member', servers: ['https://ana.example.com'] }])
+      // Nor does it change the project, or what this person said of it.
+      expect([projectRow(db), memberRow(db, ana)]).toEqual([project, member])
+      applyReport(db, ana, named(seq, { servers: ['https://ana.example.com'] }), t0)
+      expect([projectOf(db, ana, 'a'), projectOf(db, ana, 'b'), known(db, ana)]).toEqual([P, P, []])
+    }
+  })
+
+  test('also where one machine has a clone of each kind, in whatever order they are reported', () => {
     for (const projects of [[address(), ref({ key: K, was: X })], [ref({ key: K, was: X }), address()]]) {
       const { db, ana } = setUp()
-      applyReport(db, ana, report(1, [s('a', P), s('b', X)], projects), t0)
-      expect([projectOf(db, ana, 'a'), projectOf(db, ana, 'b')]).toEqual([P, X])
-      expect(known(db, ana)).toEqual([{ id: X, name: 'orchard-specs' }])
+      const answer = applyReport(db, ana, report(1, [s('a', P), s('b', X)], projects), t0)
+      expect(answer.projects).toEqual(projects.map(p => ({ id: p.id, status: 'member' })))
+      expect([projectOf(db, ana, 'a'), projectOf(db, ana, 'b'), known(db, ana)]).toEqual([P, P, []])
+    }
+  })
+
+  test('for the person alone who said so', () => {
+    const { db, ana, marko, join } = setUp()
+    join(marko, { key: K }) // who is in the project too
+    applyReport(db, ana, named(1), t0)
+    applyReport(db, marko, unnamed(1), t0)
+    expect([projectOf(db, marko, 'b'), known(db, marko)]).toEqual([X, [{ id: X, name: 'orchard-specs' }]])
+    expect(maySee(db, ana, { person: marko, project: projectOf(db, marko, 'b') as string })).toBe('none')
+    // And by it nobody gets into a project, or anything of another person's.
+    const eve = addPerson(db, 'Eve')
+    applyReport(db, ana, unnamed(1), t0)
+    applyReport(db, eve, report(1, [s('e', P)], [ref({ key: OTHER, was: X })], 'fetched'), t0)
+    applyReport(db, eve, unnamed(1, 'f'), t0)
+    expect(statusOf(db, eve)).toBe('pending')
+    expect([projectOf(db, ana, 'b'), projectOf(db, marko, 'b'), projectOf(db, eve, 'f')]).toEqual([P, X, P])
+    for (const [viewer, owner] of [[eve, ana], [ana, eve]] as const)
+      expect(maySee(db, viewer, { person: owner, project: P })).toBe('none')
+  })
+
+  test.each([['pending', 0], ['removed', 1]])('and is closed to a person who is %s, by whatever id', (status, removed) => {
+    const { db, ana, marko, join } = setUp()
+    join(ana, { key: K })
+    join(marko, { key: OTHER })
+    setFacts(db, marko, { removed })
+    applyReport(db, marko, named(1, { key: OTHER }), t0)
+    expect(applyReport(db, marko, unnamed(1), t0).projects).toEqual([{ id: X, status }])
+    expect([projectOf(db, marko, 'b'), known(db, marko), statusOf(db, marko)]).toEqual([P, [], status])
+    expect(maySee(db, ana, { person: marko, project: P })).toBe('none')
+    expect(maySee(db, marko, { person: ana, project: P })).toBe('none')
+  })
+
+  test('the last word on what it is now counts', () => {
+    const { db, ana } = setUp()
+    applyReport(db, ana, named(1), t0)
+    applyReport(db, ana, unnamed(1), t0)
+    applyReport(db, ana, report(2, [s('a', 'NEW')], [{ id: 'NEW', name: 'Orchard anew', key: K, was: X }], 'fetched'), t0)
+    applyReport(db, ana, unnamed(2), t0)
+    expect([projectOf(db, ana, 'b'), known(db, ana)]).toEqual(['NEW', []])
+  })
+
+  test('once the project is forgotten, the address stands alone again, for everybody', () => {
+    const { db, admin, ana, marko } = setUp()
+    for (const person of [ana, marko]) {
+      applyReport(db, person, named(1), t0)
+      applyReport(db, person, unnamed(1), t0)
+    }
+    forgetProject(db, P, true) // a trial changes nothing
+    applyReport(db, ana, unnamed(2), t0)
+    expect(projectOf(db, ana, 'b')).toBe(P)
+    setStatus(db, P, marko, 'removed', { by: admin })
+    forgetProject(db, P)
+    for (const person of [ana, marko]) {
+      expect(applyReport(db, person, unnamed(3), t0).projects).toEqual([{ id: X, status: 'member' }])
+      expect([projectOf(db, person, 'b'), known(db, person)]).toEqual([X, [{ id: X, name: 'orchard-specs' }]])
+    }
+  })
+
+  test('one person is remembered 300 addresses, the last ones', () => {
+    const { db, ana, join } = setUp()
+    for (let n = 0; n < 302; n++) join(ana, { key: K, was: `addr:${n}` })
+    join(ana, { key: K, was: 'addr:301' })
+    expect(count(db, 'renamed_project')).toBe(300)
+    for (const [id, project] of [['addr:1', 'addr:1'], ['addr:2', P], ['addr:301', P]] as const) {
+      applyReport(db, ana, report(1, [s('b', id)], [{ id, name: 'x' }], id), t0)
+      expect(projectOf(db, ana, 'b'), id).toBe(project)
     }
   })
 
@@ -346,6 +435,13 @@ describe('a project without an identity', () => {
     for (const person of [ana, marko]) applyReport(db, person, report(1, [s('a', X)], [address()]), t0)
     db.prepare('DELETE FROM person WHERE id = ?').run(ana)
     expect(db.prepare('SELECT person FROM private_project').all().map(r => r.person)).toEqual([marko])
+  })
+
+  test('and so does what it was', () => {
+    const { db, ana, marko } = setUp()
+    for (const person of [ana, marko]) applyReport(db, person, named(1), t0)
+    db.prepare('DELETE FROM person WHERE id = ?').run(ana)
+    expect(db.prepare('SELECT person FROM renamed_project').all().map(r => r.person)).toEqual([marko])
   })
 })
 

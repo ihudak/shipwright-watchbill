@@ -215,6 +215,22 @@ describe('the asking person', () => {
   })
 })
 
+test('from a machine that has not fetched the identity it is about the same project', () => {
+  const { db, ana, marko, send, ask } = setUp()
+  const project = { id: PRIVATE, name: 'orchard-specs' }
+  send(marko, report('m', [session('m1')]))
+  expect(ask(ana, { project })).toEqual({ status: 'member', others: [] })
+  send(ana, report('a', [session('a1')], { projects: [{ ...ref, was: PRIVATE }] }))
+  send(ana, report('b', [session('b1', { project: PRIVATE })], { projects: [project] }))
+  const before = db.prepare('SELECT * FROM member ORDER BY person').all()
+  const answer = ask(ana, { project })
+  expect(answer.status).toBe('member')
+  expect(answer.others.map(o => [o.person, o.you]).toSorted()).toEqual([['Ana', true], ['Ana', true], ['Marko', false]])
+  expect([db.prepare('SELECT * FROM member ORDER BY person').all(), count(db, 'private_project')]).toEqual([before, 0])
+  // Marko has said nothing of it: his own address stands for itself.
+  expect(ask(marko, { project })).toEqual({ status: 'member', others: [] })
+})
+
 test('1000 sessions of the project are answered in under 50 ms', () => {
   const { db, ana, send, ask } = setUp()
   for (let i = 0; i < 10; i++) {

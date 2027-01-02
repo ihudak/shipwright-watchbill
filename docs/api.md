@@ -76,8 +76,7 @@ Scope `work`:
 
 For the Epic check with scope `work`: `project.id` does not begin with `addr:`.
 
-A project without `project.yml` has the id `addr:` and the SHA-256 of its address. It is for scope
-`everything` only, and only its reporter's person sees it.
+A project without `project.yml` has the id `addr:` and the SHA-256 of its address. It is for scope `everything` only, and only its reporter's person sees it. Once it has the file, send the `id` of the file, and the `addr:` id in `was`: from then on, what this person's other reporters still send under the `addr:` id stands with the named project, and changes nothing of that project itself.
 
 ## POST /api/v1/report
 
