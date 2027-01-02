@@ -125,7 +125,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
   await test.step('in the dark, the small grey text on a yellow card can be read', async () => {
     await owner.emulateMedia({ colorScheme: 'dark' })
     const colors = await owner.locator('main button.s.needs-you').evaluateAll(cards => cards.flatMap(card =>
-      [...card.querySelectorAll('.path, .slot, .m, .where small')]
+      [...card.querySelectorAll('.path, .slot, .m, .foot, .where small')]
         .map(text => [getComputedStyle(text).color, getComputedStyle(card).backgroundColor] as const)))
     const ratios = colors.map(([text, behind]) => contrast(text, behind))
     expect(ratios.length).toBeGreaterThan(3)
@@ -212,6 +212,46 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await bookstore.getByRole('button', { name: /^bookstore-api / }).click()
     await expect(bookstore.locator('button.s.dim')).toHaveCount(0)
     await view(owner, 'Grid and list')
+  })
+
+  await test.step('a card for each subscription, and a pressed one fades the sessions of the others, but none that needs its person', async () => {
+    const strip = owner.getByRole('region', { name: 'Subscriptions' })
+    await expect(strip.getByRole('button')).toHaveText(['Ana', 'Bookstore Ltd', 'Orchard Ltd', 'Account not known'])
+    await expect(strip).toContainText(/5 hours 62%.*7 days 81%.*Month \$425 of \$1000/)
+    const places = () => grid.evaluateAll(all => all.map(card => card.getBoundingClientRect().toJSON()))
+    const before = await places()
+    await strip.getByRole('button', { name: 'Bookstore Ltd' }).click()
+    await owner.mouse.move(0, 0)
+    const faded = async () => {
+      const cards = await tiles.evaluateAll(all => all.map(card => ({
+        needs: card.matches('.needs-you, .stopped'), dim: card.matches('.dim'), opacity: getComputedStyle(card).opacity,
+      })))
+      expect(cards.filter(c => c.dim && c.needs).length).toBeGreaterThan(1)
+      expect(cards.filter(c => c.dim && !c.needs).length).toBeGreaterThan(1)
+      // What sends no signal is fainter by itself.
+      for (const { needs, dim, opacity } of cards) expect(opacity).toBe(dim && !needs ? '0.3' : '1')
+    }
+    await faded()
+    expect(await places()).toEqual(before)
+    await view(owner, 'Who needs me first') // the list and the small map
+    await owner.mouse.move(0, 0)
+    await faded()
+    await view(owner, 'Grid and list')
+    // By the keyboard too.
+    await strip.getByRole('button', { name: 'Bookstore Ltd' }).focus()
+    await owner.keyboard.press('Space')
+    await expect(owner.locator('main .dim')).toHaveCount(0)
+  })
+
+  await test.step('the list by context, which stays for the next visit', async () => {
+    const list = owner.getByRole('region', { name: 'Context' })
+    await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Context' }).click()
+    await expect(list.getByRole('button')).toHaveCount(24)
+    await expect(list).toContainText('1 session tells no context') // the one that was reported anew, without details
+    await expect(list.getByRole('button').first()).toContainText('97%')
+    await owner.reload()
+    await expect(list.getByRole('button').first()).toContainText('97%')
+    await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Go here next' }).click()
   })
 
   await test.step('a panel opens and closes with the keyboard', async () => {
@@ -342,6 +382,11 @@ test('from an empty server to a wall that two people look at', async ({ browser 
       await view(ana, name)
       await expect(ana.locator('main')).not.toContainText(/\$\d|CPU|Lantern|LAMP-/)
       await expect(ana.locator('body')).not.toContainText(/workstation|macbook|\bmini\b|homeserver/)
+      // Nothing of Marko's accounts and contexts, and no place for it. The note of the team names them.
+      await expect(ana.getByRole('region', { name: 'Subscriptions' })).toHaveCount(0)
+      await expect(ana.getByRole('group', { name: 'List' })).toHaveCount(0)
+      await expect(ana.locator('main .foot, main .footed')).toHaveCount(0)
+      await expect(ana.locator('body')).not.toContainText(/\d%|5 hours|7 days|Opus|Sonnet|Enterprise|Ltd/)
       // Why a session of Marko's waits or stopped. The simulator of Ana sends no reason either.
       await expect(ana.locator('body')).not.toContainText(/Asks |Wants |Waits for|Usage limit|Error from/)
     }

@@ -7,7 +7,7 @@ already working on the Epic that you are about to start.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/wall-dark.png">
-  <img src="docs/images/wall-light.png" alt="The wall: 25 made-up sessions on 4 machines in a grid of machines and virtual desktops, each session with its state, project and summary. Beside it the list Go here next.">
+  <img src="docs/images/wall-light.png" alt="The wall: 25 made-up sessions on 4 machines in a grid of machines and virtual desktops, each session with its state, project, summary and how full its context is. Above it three subscriptions with their limits, beside it the list Go here next.">
 </picture>
 
 Watchbill is a server that you host yourself, for your own sessions or your team's. It belongs to

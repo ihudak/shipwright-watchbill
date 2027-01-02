@@ -23,6 +23,14 @@ const PROJECTS = {
 } satisfies Record<string, ProjectRef>
 type ProjectName = keyof typeof PROJECTS
 
+// The Claude accounts. five, seven: how much of the limits of these hours and days is used at the start.
+const ACCOUNTS = {
+  Personal: { who: { accountId: '1f6b0c9d2e7a4583', account: 'Ana', plan: 'Max' }, five: 62, seven: 81 },
+  Team: { who: { accountId: '8a40e7135bd2c69f', account: 'Ana', organization: 'Orchard Ltd', plan: 'Team' }, five: 34, seven: 47 },
+  Enterprise: { who: { accountId: 'c2d95e8f01b6a734', account: 'Ana', organization: 'Bookstore Ltd', plan: 'Enterprise' } },
+}
+type PlanName = keyof typeof ACCOUNTS | '' // empty: the reporter cannot tell which
+
 const GB = 2 ** 30
 // What a container says of itself, whatever its machine runs.
 const UBUNTU = 'Ubuntu 24.04'
@@ -37,7 +45,7 @@ type Machine = {
 type Seat = {
   machine: number; screen: number; desktop: number; part: number; named: boolean
   state: State; project: ProjectName | ''; epic: string; command: string; summary: string
-  minutes: number; context: number; plan: string; reason?: string; repo: string; folder: string
+  minutes: number; context: number; plan: PlanName; reason?: string; repo: string; folder: string
   container?: { name: string; silent?: true }
 }
 // most, least: how many sessions wait for their person in each of these states.
@@ -64,19 +72,19 @@ const IN_CONTAINER = 8
 
 // machine, desktop, part, state, project, Epic, command, summary, minutes in that state, context %, plan,
 // and why it waits or stopped. The summaries stand for what a person types as the session's name.
-type Row = [number, number, number, State, ProjectName | '', string, string, string, number, number, string, string?]
+type Row = [number, number, number, State, ProjectName | '', string, string, string, number, number, PlanName, string?]
 const ROWS: Row[] = [
-  [0, 1, 1, 'needs-you', 'Lantern', 'LAMP-4-05', 'design', 'Export of reading lists', 12, 61, 'Personal', 'Asks which of two interfaces to keep'],
+  [0, 1, 1, 'needs-you', 'Lantern', 'LAMP-4-05', 'design', 'Export of reading lists', 12, 83, 'Personal', 'Asks which of two interfaces to keep'],
   [0, 1, 2, 'working', 'Lantern', 'LAMP-6-03', 'implement', 'Writing the tests for group 2', 4, 38, 'Personal'],
   [0, 1, 3, 'working', 'Lantern', 'LAMP-6-01', 'conformance', 'Tracing requirement 14 of 22', 9, 44, 'Personal'],
-  [0, 2, 1, 'done', '', '', '', 'Superpowers brainstorming', 31, 52, 'Personal'],
+  [0, 2, 1, 'done', '', '', '', 'Superpowers brainstorming', 31, 91, 'Personal'],
   [0, 2, 2, 'working', '', '', '', 'Dotfiles clean-up', 2, 27, 'Personal'],
   [0, 3, 1, 'working', 'Orchard', 'ORCH-010-02', 'implement', 'Onboarding screens, group 3', 15, 70, 'Team'],
   [0, 3, 2, 'needs-you', 'Orchard', 'ORCH-020-01', 'specify', 'Reminders by e-mail', 3, 35, 'Team', 'Wants permission to run a command'],
   [0, 3, 3, 'done', 'Orchard', 'ORCH-021-04', 'design', 'Design pushed, pull request open', 48, 66, 'Team'],
   [0, 4, 1, 'working', '', '', '', 'Notes clean-up', 120, 12, 'Personal'],
   [1, 1, 1, 'working', 'Orchard', 'ORCH-010-03', 'fix', 'Failing login test', 6, 49, 'Team'],
-  [1, 1, 2, 'working', 'Orchard', 'ORCH-022-01', 'implement', 'Building the session list', 22, 73, 'Team'],
+  [1, 1, 2, 'working', 'Orchard', 'ORCH-022-01', 'implement', 'Building the session list', 22, 97, 'Team'],
   [1, 1, 3, 'stopped', 'Orchard', 'ORCH-020-03', 'design', 'Quiet hours', 37, 58, 'Team', 'Usage limit'],
   [1, 2, 1, 'working', 'Orchard', 'ORCH-021-01', 'scan', 'Security scan, 3 of 9 parts', 18, 41, 'Team'],
   [1, 2, 2, 'working', 'Bookstore', 'BOOK-1-02', 'implement', 'Back-in-stock e-mail', 7, 33, 'Enterprise'],
@@ -86,7 +94,7 @@ const ROWS: Row[] = [
   [2, 2, 1, 'working', 'Lantern', 'LAMP-3-02', 'specify', 'Reading the parent PRD', 1, 18, 'Personal'],
   [2, 2, 2, 'working', 'Lantern', 'LAMP-3-04', 'design', 'Threat review', 11, 63, 'Personal'],
   [2, 2, 3, 'done', 'Lantern', 'LAMP-3-01', 'implement', 'All tests pass, pull request open', 15, 71, 'Personal'],
-  [2, 3, 1, 'working', '', '', '', 'Trying a new terminal theme', 3, 9, 'Personal'],
+  [2, 3, 1, 'working', '', '', '', 'Trying a new terminal theme', 3, 3, ''],
   [3, 1, 1, 'working', 'Orchard', 'ORCH-010-05', 'implement', 'API for reminders', 13, 46, 'Team'],
   [3, 1, 2, 'working', 'Orchard', 'ORCH-010-06', 'implement', 'Database migration', 8, 51, 'Team'],
   [3, 2, 1, 'done', '', '', '', 'Weekly report script', 20, 22, 'Personal'],
@@ -116,13 +124,13 @@ const MOCKUP: Plan = {
 type ScreensRow = [number, string, State, ProjectName | '', string, string, string, number, number, string, string?]
 const SCREENS_ROWS: ScreensRow[] = [
   [0, 'S1D1P1', 'done', '', '', '', 'Watchbill', 17, 41, '/home/you/dev/tools'],
-  [0, 'S1D1P2', 'done', '', '', '', 'Weekly report script', 1500, 22, '/home/you/dev/scripts'],
+  [0, 'S1D1P2', 'done', '', '', '', 'Weekly report script', 1500, 3, '/home/you/dev/scripts'],
   [0, 'S1D1P3', 'done', '', '', '', 'Bookstore Dispatcher', 1450, 30, '/workspace/bookstore-api-1'],
   [0, 'S1D2P1', 'working', '', '', '', 'Tools', 39, 55, '/home/you/dev/tools'],
-  [0, 'S1D2P4', 'working', 'Lantern', 'LAMP-6-01', 'implement', 'LAMP-6', 24, 62, '/workspace/lantern-firmware-3'],
+  [0, 'S1D2P4', 'working', 'Lantern', 'LAMP-6-01', 'implement', 'LAMP-6', 24, 97, '/workspace/lantern-firmware-3'],
   [0, 'S2D1P1', 'done', 'Bookstore', 'BOOK-012-04', 'update-spec', 'Bookstore API 2', 14, 48, '/workspace/bookstore-api-2'],
   [0, 'S2D1P2', 'done', 'Bookstore', 'BOOK-012-05', 'update-spec', 'Bookstore API 3', 4, 37, '/workspace/bookstore-api-3'],
-  [0, 'S2D1P3', 'done', 'Bookstore', 'BOOK-012-07', 'design', 'Bookstore API 4', 190, 71, '/workspace/bookstore-api-4'],
+  [0, 'S2D1P3', 'done', 'Bookstore', 'BOOK-012-07', 'design', 'Bookstore API 4', 190, 88, '/workspace/bookstore-api-4'],
   [0, 'S2D2P1', 'done', 'Bookstore', 'BOOK-013-02', 'design', 'Bookstore Mobile 1', 7, 52, '/workspace/bookstore-app-1'],
   [0, 'S2D2P2', 'working', 'Bookstore', 'BOOK-013-06', 'design', 'Bookstore Mobile 2', 5, 29, '/workspace/bookstore-app-2'],
   [0, 'S2D2P3', 'done', '', '', '', 'Bookstore Admin 1', 130, 18, '/workspace/bookstore-web-1'],
@@ -146,7 +154,8 @@ const SCREENS: Plan = {
     const last = folder.split('/').at(-1)!
     return {
       machine, screen, desktop, part, named: place !== '', state, project, epic, command, summary, minutes, context,
-      plan: project ? 'Team' : 'Personal', reason, folder, repo: last === 'terminal' ? 'dotfiles' : last.replace(/-\d$/, ''),
+      plan: last === 'terminal' ? '' : project === 'Bookstore' || last === 'orchard-admin-1' ? 'Enterprise' : project ? 'Team' : 'Personal',
+      reason, folder, repo: last === 'terminal' ? 'dotfiles' : last.replace(/-\d$/, ''),
       ...(folder.startsWith('/workspace/') && { container: { name: `${last}-${48213 + i}` } }),
     }
   }),
@@ -179,6 +188,8 @@ const WAITING = [
   { state: 'done', comes: 0.1, goes: 0.05, why: [] },
   { state: 'stopped', comes: 0.02, goes: 0.03, why: ['Usage limit', 'Error from the API'] },
 ] as const
+
+type Limits = NonNullable<NonNullable<ReportedSession['details']>['limits']>
 
 const MINUTE = 60_000
 const ENDS_REPEATED = 10 * MINUTE
@@ -271,7 +282,7 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
       }
       if (slot.away || slot.state !== 'working' || !chance(0.15)) continue
       progress(slot)
-      slot.context = slot.context >= 90 ? 20 : slot.context + 1 // full: Claude compacts
+      slot.context = slot.context >= 97 ? 20 : slot.context + 1 // full: Claude compacts
       slot.tokensIn += 9000
       slot.tokensOut += 700
       slot.cost += 0.11
@@ -286,7 +297,8 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
       else if (waiting.length < most[state] && chance(comes)) {
         const slot = pick(here.filter(s => s.state === 'working'))
         if (state === 'done') slot.summary = DONE[slot.command] ?? slot.summary
-        setState(slot, state, now, pick<string>(why))
+        // A seat of an Enterprise has no limit that starts again in some hours.
+        setState(slot, state, now, pick<string>(slot.plan === 'Enterprise' ? why.slice(-1) : why))
       }
     }
 
@@ -298,16 +310,35 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     }
   }
 
+  // What an account has used, which all its sessions tell alike. It grows until the limit starts again, and
+  // where one of them has stopped at it, it is full.
+  function limitsOf(plan: keyof typeof ACCOUNTS, now: number): Limits {
+    const minutes = (now - begun) / MINUTE
+    if (plan === 'Enterprise') {
+      const spent = Math.min(999, 425 + minutes / 20)
+      return [{ name: 'usage', percent: spent / 10, note: `$${spent.toFixed(2)} / $1000.00 monthly` }]
+    }
+    const { five, seven } = ACCOUNTS[plan]
+    // The first five hours end 116 minutes after the start, and the first seven days three days after it.
+    const window = (length: number, left: number, used: number, name: string) => {
+      const n = Math.max(0, Math.ceil((minutes - left) / length))
+      const inThis = n ? minutes - left - (n - 1) * length : minutes
+      return { name, percent: Math.min(99, (n ? 0 : used) + inThis * 60 / length / 10), resetsAt: iso(begun + (left + n * length) * MINUTE) }
+    }
+    const hours = window(300, 116, five, '5h')
+    if (slots.some(s => s.plan === plan && s.reason === 'Usage limit')) hours.percent = 100
+    return [hours, window(7 * 24 * 60, 3 * 24 * 60, seven, '7d')]
+  }
+
   const placed = ({ machine, desktop, i, named }: Slot): boolean => named && (names === 'all'
     || (names === 'some' && (machine === 0 ? i !== 4 && i !== IN_CONTAINER : machine === 1 && desktop === 1)))
 
   function session(slot: Slot, now: number): ReportedSession {
-    const { i, state, reason, project, epic, command, plan, repo, folder } = slot
+    const { i, state, project, epic, command, plan, repo, folder, reason } = slot
     const work = scope === 'work'
     // Where nobody named the session, the text is the title that Claude made up, and no summary.
     const named = placed(slot)
     const order = `P${slot.part} ${slot.summary}`
-    const full = reason === 'Usage limit'
     return {
       id: idOf(i), kind: 'interactive', state, since: iso(slot.since), startedAt: iso(slot.started),
       summary: named ? slot.summary : '',
@@ -329,11 +360,8 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
           uncommittedAdded: i * 4, uncommittedRemoved: i,
           contextPercent: slot.context, contextWindow: 1_000_000,
           tokensIn: slot.tokensIn, tokensOut: slot.tokensOut, costUsd: slot.cost,
-          model: 'Opus 5.6', effort: 'high', thinking: true, plan,
-          limits: [
-            { name: '5 h', percent: full ? 100 : 42, resetsAt: iso((full ? slot.since : begun) + 116 * MINUTE) },
-            { name: '7 d', percent: 63, resetsAt: iso(begun + 3 * 24 * 60 * MINUTE) },
-          ],
+          ...(i % 4 === 3 ? { model: 'Sonnet 5.6', effort: 'medium' } : { model: 'Opus 5.6', effort: 'high' }), thinking: true,
+          ...(plan && { ...ACCOUNTS[plan].who, limits: limitsOf(plan, now), limitsAt: iso(now - i % 5 * 40_000) }),
           claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', runningMs: now - slot.started,
           ...(named ? { name: `S${slot.screen}D${slot.desktop}${order}` } : { title: slot.summary }),
         },

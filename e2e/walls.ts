@@ -1,6 +1,6 @@
 // The walls that the layout is looked at with, as reports. All names are made up.
 import { randomUUID } from 'node:crypto'
-import type { Report, ReportedSession } from '../contract/report.ts'
+import type { Details, Report, ReportedSession } from '../contract/report.ts'
 import { createSimulation } from '../tools/simulate.ts'
 
 const GB = 2 ** 30
@@ -15,6 +15,19 @@ export type Look = (i: number, now: number) => Doing
 
 const at = (now: number, minutes: number) => new Date(now - minutes * MINUTE).toISOString()
 
+// Whose each session is, by its number, and stays.
+const ACCOUNTS: Details[] = [
+  { accountId: '1f6b0c9d2e7a4583', account: 'Ana', plan: 'Max' },
+  { accountId: '8a40e7135bd2c69f', organization: 'Orchard Ltd', plan: 'Team' },
+  { accountId: 'c2d95e8f01b6a734', organization: 'The Bookstore and its Reading Rooms Ltd', plan: 'Enterprise' },
+]
+const limitsOf = (i: number, now: number, percent: number): Details => ({
+  limitsAt: at(now, 1),
+  limits: i % 3 === 2
+    ? [{ name: 'usage', percent, note: `$${percent * 100}.00 / $10000.00 monthly` }]
+    : ['5h', '7d', '7d-opus', '7d-sonnet'].map((name, n) => ({ name, percent: Math.max(0, percent - n), resetsAt: at(now, n ? -5000 : -200) })),
+})
+
 export const usual: Look = (i, now) => ({
   state: (['working', 'done', 'needs-you', 'working', 'stopped', 'done'] as const)[i % 6]!,
   summary: ['Export of reading lists', 'Onboarding screens, group 3', 'Gift cards', ''][i % 4]!,
@@ -22,10 +35,13 @@ export const usual: Look = (i, now) => ({
   ...(i % 6 === 4 && { reason: 'Usage limit' }),
   ...(i % 5 && { epic: { key: `LAMP-${i % 7 + 1}-0${i % 9 + 1}` },
     command: { name: ['design', 'implement', 'conformance'][i % 3]!, works: true, startedAt: at(now, 50) } }),
-  details: { contextPercent: 40 + i % 50, plan: 'Personal', limits: [{ name: '5 h', percent: 100, resetsAt: at(now, -200) }] },
+  details: { contextPercent: 7 * i % 100, model: 'Opus 5.6', effort: 'high', ...limitsOf(i, now, 30 + i % 3 * 25) },
 })
-// The least that a card can say, and the most.
-export const quiet: Look = () => ({ state: 'done', summary: '' })
+// The least that a card can say, and the most. One session alone says how full its context is, so that all
+// cards have room for it from the start.
+export const quiet: Look = i => ({ state: 'done', summary: '', ...(i === 0 && { details: { contextPercent: 1 } }) })
+// The same of a session that belongs to a project.
+export const quietInProject: Look = (i, now) => ({ ...quiet(i, now), epic: { key: 'LAMP-1' } })
 export const loud: Look = (i, now) => ({
   ...(i % 2
     ? { state: 'stopped', reason: 'Usage limit' }
@@ -34,10 +50,16 @@ export const loud: Look = (i, now) => ({
   epic: { key: 'LAMP-010-02-13', title: 'Export' },
   command: { name: 'promote-decisions', works: true, startedAt: at(now, 50) },
   details: {
-    repo: 'bookstore-warehouse-api', contextPercent: 100, plan: 'Enterprise',
-    limits: [{ name: '7 d', percent: 100, resetsAt: at(now, -3 * 24 * 60) }],
+    repo: 'bookstore-warehouse-api', contextPercent: 100, model: 'Opus 5.6 with a long context', effort: 'medium',
+    ...limitsOf(i, now, 100),
   },
 })
+
+// The same, where each keeps to its repository: a new one gets a button in the head of a project.
+export const loudInPlace: Look = (i, now) => {
+  const { details: { repo: _, ...details } = {}, ...does } = loud(i, now)
+  return { ...does, details }
+}
 
 const LAMP = { id: '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01', name: 'Lantern and Bookshop', key: 'wbp_example-lantern' }
 const FULL = { cpu: 100, memory: 97, disk: 50 }
@@ -56,10 +78,11 @@ function simulated(): Next {
     return first.map((report) => {
       const sessions = !look ? report.sessions
         : report.sessions.map(({ id, kind, since, startedAt, repo, place, details }): ReportedSession => {
-          const does = look(i++, now)
+          const n = i++
+          const does = look(n, now)
           return {
             id, kind, since, startedAt, repo, ...(place && { place }), ...(does.epic && { project: LAMP.id }), ...does,
-            details: { folder: details!.folder, ...does.details },
+            details: { folder: details!.folder, ...ACCOUNTS[n % 3], ...does.details },
           }
         })
       const machine = report.machine!
@@ -96,7 +119,7 @@ function wallOf(desks: Desk[]): Next {
           return {
             id: `session-${i}`, kind: 'interactive', since: at(now, 7 + i++ * 11), startedAt: at(now, 5000 - i),
             repo: 'lantern-firmware', ...(does.epic && { project: LAMP.id }), ...does, ...(place && { place }),
-            details: { folder: `/workspace/lantern-firmware${i % 3 ? `-${i % 9}` : ''}`, ...does.details },
+            details: { folder: `/workspace/lantern-firmware${i % 3 ? `-${i % 9}` : ''}`, ...ACCOUNTS[(i - 1) % 3], ...does.details },
           }
         }),
       }

@@ -3,7 +3,7 @@
 import { type Browser, expect, type Page, test } from '@playwright/test'
 import type { Wall } from '../server/wall.ts'
 import { serve } from './server.ts'
-import { loud, type Look, quiet, type WallName, WALLS } from './walls.ts'
+import { loud, loudInPlace, type Look, quiet, quietInProject, type WallName, WALLS } from './walls.ts'
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
 const REM = 16
@@ -37,7 +37,7 @@ async function open(browser: Browser, name: WallName) {
   const wall: Wall = await (await page.request.get(`${served.url}/api/v1/wall`)).json()
   return {
     page, wall, report, close: async () => { await page.close(); await served.stop() },
-    show: async (view: 'grid' | 'paper' | 'needs-me') => {
+    show: async (view: 'grid' | 'paper' | 'needs-me' | 'project' | 'team') => {
       await ask('put', '/me', { view })
       await page.goto(served.url)
       await expect(page.locator('main section').first()).toBeVisible()
@@ -64,7 +64,7 @@ const look = (page: Page) => page.evaluate(() => {
   })
 
   // Whatever holds something on the wall, and every text that is never shortened.
-  const whole = '.mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .card > *, .top > *'
+  const whole = '.sub, .limit, .mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .card > *, .top > *'
   const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2'
   const cut = all(main, `${whole}, ${texts}`).filter(seen).flatMap((e) => {
     const own = e.getBoundingClientRect()
@@ -96,6 +96,9 @@ const look = (page: Page) => page.evaluate(() => {
     cut,
     // Lines of a card that it does not hold.
     lost: cut.filter(text => / cut by (top|s card)/.test(text)),
+    // The subscriptions with their places, and every card.
+    subs: all(main, '.sub, .sub .limits').map(box),
+    every: all(main, '.card').map(box),
     sideways: [document.scrollingElement!, ...all(document.body, '*')]
       .filter(e => e === document.scrollingElement ? e.scrollWidth > innerWidth
         : /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth).map(e => e.className || e.tagName),
@@ -187,16 +190,16 @@ for (const name of Object.keys(WALLS) as WallName[])
         const stand = async (doing: Look, word: string, busy: boolean) => {
           await report(doing, busy)
           await expect(page.locator('.mach button, .matrix button').filter({ hasText: word })).toHaveCount(wall.sessions.length)
-          const at: Record<string, Machine[]> = {}
+          const at: Record<string, { machines: Machine[]; subs: Box[] }> = {}
           for (const font of FONTS) {
             await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
             for (const width of WIDTHS) {
               await page.setViewportSize({ width, height: 950 })
-              const { machines, lost } = await look(page)
+              const { machines, lost, subs } = await look(page)
               expect(lost, `${name}, ${view}, ${width}, ${font}`).toEqual([])
-              at[`${width}, ${font}`] = machines
+              at[`${width}, ${font}`] = { machines, subs }
             }
-            heights.push(WIDTHS.map(width => at[`${width}, ${font}`]!
+            heights.push(WIDTHS.map(width => at[`${width}, ${font}`]!.machines
               .flatMap(m => m.desks.flatMap(d => d.cards.map(c => Math.round(c.bottom - c.top))))))
           }
           return at
@@ -335,3 +338,33 @@ for (const [name, fits, rowsBefore] of [
       await close()
     }
   })
+
+test('no text moves a card by project and by team either', async ({ browser }) => {
+  const { page, wall, show, report, close } = await open(browser, 'screens')
+  try {
+    for (const view of ['project', 'team'] as const) {
+      await report(quietInProject)
+      await show(view)
+      const stand = async (word: string) => {
+        await expect(page.locator('.card').filter({ hasText: word })).toHaveCount(wall.sessions.length)
+        const at: Record<string, Box[]> = {}
+        for (const font of FONTS) {
+          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          for (const width of WIDTHS) {
+            await page.setViewportSize({ width, height: 950 })
+            const { every, lost, sideways, cut } = await look(page)
+            expect([lost, sideways], `${view}, ${width}, ${font}`).toEqual([[], []])
+            expect(cut.filter(text => text.startsWith('s card')), `${view}, ${width}`).toEqual([])
+            at[`${width}, ${font}`] = every
+          }
+        }
+        return at
+      }
+      const before = await stand('LAMP-1')
+      await report(loudInPlace)
+      expect(await stand('LAMP-010-02-13'), view).toEqual(before)
+    }
+  } finally {
+    await close()
+  }
+})

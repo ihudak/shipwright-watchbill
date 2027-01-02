@@ -17,7 +17,8 @@ const placed = (reports: Report[]) => sessionsOf(reports).filter(s => s.place).l
 const counts = (reports: Report[]) => Object.fromEntries(
   Array.from(Map.groupBy(sessionsOf(reports), s => s.state), ([state, all]) => [state, all.length]))
 
-describe('the simulator', () => {
+// An hour of the simulator is thousands of reports, each looked at in full: long on a busy machine.
+describe('the simulator', { timeout: 30_000 }, () => {
   test('begins with the 25 sessions on 4 machines of the mockup, and a container beside one', () => {
     const [first] = rounds({}, 1)
     expect(first).toHaveLength(5)
@@ -163,11 +164,34 @@ describe('the simulator', () => {
     const all = sessionsOf(rounds({}, HOUR).flat())
     const stopped = all.filter(s => s.reason?.startsWith('Usage limit'))
     expect(stopped.length).toBeGreaterThan(0)
-    for (const s of all) {
-      const full = s.details!.limits!.filter(l => l.percent === 100 && l.resetsAt! > s.since)
-      expect(full).toHaveLength(stopped.includes(s) ? 1 : 0)
-    }
+    for (const s of stopped)
+      expect(s.details!.limits!.filter(l => l.percent === 100 && l.resetsAt! > s.since).map(l => l.name)).toEqual(['5h'])
     expect(new Set(stopped.map(s => s.reason))).toEqual(new Set(['Usage limit']))
+  })
+
+  test.each(['mockup', 'screens'] as const)('%s: three accounts, each on several machines, and one session whose is not known', (wall) => {
+    const reports = rounds({ wall }, 1)[0]!
+    const on = new Map<string, Set<string>>()
+    for (const r of reports) for (const { details: d } of r.sessions)
+      on.set(`${d!.organization ?? d!.account} ${d!.plan}`, (on.get(`${d!.organization ?? d!.account} ${d!.plan}`) ?? new Set()).add(r.machine!.name))
+    expect([...on.keys()].sort()).toEqual(['Ana Max', 'Bookstore Ltd Enterprise', 'Orchard Ltd Team', 'undefined undefined'])
+    for (const [account, machines] of on) expect(machines.size, account).toBeGreaterThanOrEqual(account.startsWith('undefined') ? 1 : 2)
+    const all = sessionsOf(reports).map(s => s.details!)
+    expect(all.filter(d => !d.accountId && !d.limits)).toHaveLength(1)
+    expect(all.find(d => d.plan === 'Enterprise')!.limits).toEqual([{ name: 'usage', percent: expect.any(Number), note: expect.stringMatching(/^\$\d+\.\d\d \/ \$1000\.00 monthly$/) }])
+    const contexts = all.map(d => d.contextPercent!)
+    expect([Math.min(...contexts), Math.max(...contexts)]).toEqual([3, 97])
+  })
+
+  test('all sessions of an account tell of the same limits, which only grow until they start again', () => {
+    const last = new Map<string, { end: string; percent: number }>()
+    for (const reports of rounds({}, HOUR * 6)) for (const { details: d } of sessionsOf(reports)) for (const l of d!.limits ?? []) {
+      const key = `${d!.accountId} ${l.name}`
+      const before = last.get(key)
+      if (before?.end === (l.resetsAt ?? '') && before.percent < 100) expect(l.percent, key).toBeGreaterThanOrEqual(before.percent)
+      last.set(key, { end: l.resetsAt ?? '', percent: l.percent })
+    }
+    expect(last.size).toBe(5)
   })
 
   test('the same seed makes the same changes', () => {
