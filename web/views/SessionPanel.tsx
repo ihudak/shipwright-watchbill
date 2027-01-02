@@ -121,7 +121,7 @@ function Facts({ wall, now, s, unsized, later }: FactsProps) {
           .map(([name, n]) => n !== undefined && `${name} ${short(n)}`))],
       ]} />
       {(d.contextPercent !== undefined || compacting(d) || unsized || later || limits.length > 0 || d.limitsAt || lacks) && (
-        <section>
+        <section className="fulls">
           <h3>Context and limits</h3>
           {d.contextPercent !== undefined ? (
             <Fullness name="Context" percent={d.contextPercent} color={`ctx-${contextStep(d.contextPercent)}`}

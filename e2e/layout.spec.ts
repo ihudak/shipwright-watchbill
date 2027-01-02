@@ -9,8 +9,17 @@ import {
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
 const REM = 16
-// The system's own, a wide one, and the widest that every system has.
-const FONTS = ['system-ui', 'Verdana, "DejaVu Sans", sans-serif', 'monospace']
+// The system's own, two wide ones, and the widest that every system has. WIDE stands for the fonts of other
+// systems: what fits here by a hair does not fit there. Where DejaVu Sans is missing, another takes its place,
+// and its letters stand apart all the same.
+const WIDE = '"DejaVu Sans", Verdana, sans-serif'
+const FONTS = ['system-ui', 'Verdana, "DejaVu Sans", sans-serif', 'monospace', WIDE]
+const inFont = (page: Page, font: string) => page.evaluate(([family, apart]) => {
+  // A style sheet made by a script, since the policy of the page forbids any other.
+  const sheet = new CSSStyleSheet()
+  sheet.replaceSync(`body { font-family: ${family} } ${apart ? '* { letter-spacing: .04em }' : ''}`)
+  document.adoptedStyleSheets = [sheet]
+}, [font, font === WIDE] as const)
 
 // A server of its own with this wall on it, and the page of its owner. report: another look of the wall.
 async function open(browser: Browser, name: WallName) {
@@ -81,6 +90,9 @@ const look = (page: Page) => page.evaluate(() => {
     }
     return []
   })
+  // In the grid the sentence on a machine has two lines and no more, so that it moves no card. Its title has all.
+  for (const e of all(main, '.verdict'))
+    if ((e as HTMLElement).title !== e.querySelector('.st > span')!.textContent) cut.push(`${e.textContent}: without its title`)
   // A name of 16 characters in a card of 9 rem is there in full.
   for (const e of all(main, '.path strong'))
     if (e.textContent!.length <= 16 && e.closest('button')!.clientWidth >= 9 * 16 - 2 && e.scrollWidth > e.clientWidth)
@@ -169,10 +181,11 @@ for (const name of Object.keys(WALLS) as WallName[])
       for (const view of ['paper', 'grid', 'needs-me'] as const) {
         await show(view)
         for (const width of WIDTHS) {
-          const where = `${name}, ${view}, ${width}`
           await page.setViewportSize({ width, height: 950 })
-          for (const colorScheme of ['light', 'dark'] as const) {
+          for (const [colorScheme, font] of [['light', FONTS[0]!], ['dark', WIDE]] as const) {
             await page.emulateMedia({ colorScheme })
+            await inFont(page, font)
+            const where = `${name}, ${view}, ${width}, ${font}`
             const seen = await look(page)
             if (view === 'needs-me') {
               expect([seen.cut, seen.sideways], where).toEqual([[], []])
@@ -194,7 +207,7 @@ for (const name of Object.keys(WALLS) as WallName[])
           await expect(page.locator('.mach button, .matrix button').filter({ hasText: word })).toHaveCount(wall.sessions.length)
           const at: Record<string, { machines: Machine[]; subs: Box[] }> = {}
           for (const font of FONTS) {
-            await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+            await inFont(page, font)
             for (const width of WIDTHS) {
               await page.setViewportSize({ width, height: 950 })
               const { machines, lost, subs } = await look(page)
@@ -246,7 +259,7 @@ test('the wall stands while accounts come, go, get a name, and pass an end', asy
         await expect(strip.getByText('account not known')).toHaveCount(some ? 1 : 0)
         const at: Record<string, unknown> = {}
         for (const font of FONTS) {
-          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          await inFont(page, font)
           for (const width of WIDTHS) {
             await page.setViewportSize({ width, height: 950 })
             const { machines, every, list, cut } = await look(page)
@@ -275,7 +288,7 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
       await expect(choice.getByRole('button', { name, exact: true })).toBeVisible()
       const at: unknown[] = []
       for (const font of FONTS) for (const width of WIDTHS) {
-        await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+        await inFont(page, font)
         await page.setViewportSize({ width, height: 950 })
         expect((await look(page)).cut, `${width}, ${font}`).toEqual([])
         for (const part of [choice, choice.getByRole('button').last()])
@@ -323,7 +336,7 @@ test('the warning that Claude compacts too early moves nothing when it comes or 
         await expect(page.getByRole('button', { name: /size of compaction not known$/ })).toHaveCount(unknown ? 1 : 0)
         const at: Record<string, unknown> = {}
         for (const font of FONTS) {
-          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          await inFont(page, font)
           for (const width of WIDTHS) {
             await page.setViewportSize({ width, height: 950 })
             const { machines, every, list, subs, cut, lost, sideways } = await look(page)
@@ -408,7 +421,7 @@ test('in the list by context each entry has the same height, and no question or 
       await show(view)
       await expect(list.getByRole('button').first()).toBeVisible()
       for (const font of FONTS) for (const width of WIDTHS) {
-        await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+        await inFont(page, font)
         await page.setViewportSize({ width, height: 950 })
         const seen = await list.getByRole('button').evaluateAll(all => all.map((entry) => {
           const question = entry.querySelector('strong')
@@ -565,7 +578,7 @@ test('no text moves a card by project and by team either', async ({ browser }) =
         await expect(page.locator('.card').filter({ hasText: word })).toHaveCount(wall.sessions.length)
         const at: Record<string, Box[]> = {}
         for (const font of FONTS) {
-          await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+          await inFont(page, font)
           for (const width of WIDTHS) {
             await page.setViewportSize({ width, height: 950 })
             const { every, lost, sideways, cut } = await look(page)
