@@ -167,7 +167,10 @@ direction of text (U+202A to U+202E, U+2066 to U+2069).
   the pages show the name and the percentage, and conclude nothing.
 - `model`: the name of the model, such as `Opus`, where the limit is that of one model alone.
 - `percent`: how much of it is used. Of a budget too.
-- `spentUsd` and `limitUsd`: of a budget, what is spent and how much it is, in US dollars.
+- `spent` and `budget`: of a budget, what is spent of it and how much it is. The pages show an amount only
+  where they have both.
+- `currency`: that of the two amounts, in the three capital letters of ISO 4217, such as `EUR`. Without it they
+  are US dollars.
 - `resetsAt`: when it starts again. Leave it out where you do not know it. Where it has passed and you know
   nothing newer, go on sending the limit as it was: the pages then say since when it is free again.
 

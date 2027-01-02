@@ -115,8 +115,9 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.limits[].model` | The model, where the limit is that of one model alone | Yes | No |
 | `sessions[].details.limits[].percent` | How much of it is used | Yes | No |
 | `sessions[].details.limits[].resetsAt` | When it starts again | Yes | No |
-| `sessions[].details.limits[].spentUsd` | Of a budget: what is spent, in US dollars | Yes | No |
-| `sessions[].details.limits[].limitUsd` | Of a budget: how much it is, in US dollars | Yes | No |
+| `sessions[].details.limits[].spent` | Of a budget: what is spent of it | Yes | No |
+| `sessions[].details.limits[].budget` | Of a budget: how much it is | Yes | No |
+| `sessions[].details.limits[].currency` | Of a budget: in which currency | Yes | No |
 | `sessions[].details.limits[].note` | A remark about it, which can be an amount of money | Yes | No |
 | `sessions[].details.limitsAt` | When the limits were read | Yes | No |
 | `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |

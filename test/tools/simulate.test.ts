@@ -178,7 +178,7 @@ describe('the simulator', { timeout: 30_000 }, () => {
     for (const [account, machines] of on) expect(machines.size, account).toBeGreaterThanOrEqual(account.startsWith('undefined') ? 1 : 2)
     const all = sessionsOf(reports).map(s => s.details!)
     expect(all.filter(d => !d.accountId && !d.limits)).toHaveLength(1)
-    expect(all.find(d => d.plan === 'Enterprise')!.limits).toEqual([{ name: 'usage', window: 'month', percent: expect.any(Number), spentUsd: expect.any(Number), limitUsd: 1000 }])
+    expect(all.find(d => d.plan === 'Enterprise')!.limits).toEqual([{ name: 'usage', window: 'month', percent: expect.any(Number), spent: expect.any(Number), budget: 1000 }])
     for (const d of all) for (const l of d.limits ?? []) expect(l.window).toBeDefined()
     const contexts = all.map(d => d.contextPercent!)
     expect([Math.min(...contexts), Math.max(...contexts)]).toEqual([3, 97])

@@ -316,7 +316,7 @@ export function createSimulation({ wall = 'mockup', names, scope, seed }: Settin
     const minutes = (now - begun) / MINUTE
     if (plan === 'Enterprise') {
       const spent = Math.min(999, 425 + minutes / 20)
-      return [{ name: 'usage', window: 'month', percent: spent / 10, spentUsd: Number(spent.toFixed(2)), limitUsd: 1000 }]
+      return [{ name: 'usage', window: 'month', percent: spent / 10, spent: Number(spent.toFixed(2)), budget: 1000 }]
     }
     const { five, seven } = ACCOUNTS[plan]
     // The first five hours end 116 minutes after the start, and the first seven days three days after it.

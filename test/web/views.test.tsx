@@ -542,7 +542,7 @@ describe('the panel', () => {
     plan: 'Enterprise', limits: [
       { name: '5h', window: '5h', percent: 42, resetsAt: before(-116.5) },
       { name: '7d-opus', window: '7d', model: 'Opus', percent: 93, note: 'shared by all' },
-      { name: 'usage', window: 'month', percent: 8, spentUsd: 42.42, limitUsd: 500 }, { name: 'tokens', percent: 3 },
+      { name: 'usage', window: 'month', percent: 8, spent: 42.42, budget: 500 }, { name: 'tokens', percent: 3 },
     ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', title: 'Login fails at night',
     runningMs: 9_000_000,
   }
@@ -1592,8 +1592,8 @@ describe('the subscriptions', () => {
     { name: '5h', window: '5h' as const, percent: five, resetsAt: before(-140) },
     { name: '7d', window: '7d' as const, percent: seven, resetsAt: before(-4000) },
   ]
-  const month = (spentUsd: number, limitUsd: number) =>
-    ({ name: 'usage', window: 'month' as const, percent: spentUsd / limitUsd * 100, spentUsd, limitUsd })
+  const month = (spent: number, budget: number) =>
+    ({ name: 'usage', window: 'month' as const, percent: spent / budget * 100, spent, budget })
   const max: Details = { accountId: MAX, account: 'Marko', plan: 'Max', limits: limits(62, 81), limitsAt: before(1) }
   const team: Details = { accountId: '00ff9a0b7d42f386', organization: 'Orchard Ltd', plan: 'Team', limits: limits(5, 6), limitsAt: before(25) }
   const seat: Details = { accountId: '77ff9a0b7d42f386', organization: 'Bookstore Ltd', plan: 'Enterprise' }

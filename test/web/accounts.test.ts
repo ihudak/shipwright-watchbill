@@ -22,7 +22,7 @@ const WHAT = { '5h': { window: '5h' }, '7d': { window: '7d' }, '7d-opus': { wind
 type Given = NonNullable<Details['limits']>[number]
 const limit = (what: keyof typeof WHAT, percent: number, ends?: number, money?: [spent: number, all: number]): Given => ({
   name: '7d usage', ...WHAT[what], percent, ...(ends !== undefined && { resetsAt: iso(ends) }),
-  ...(money && { spentUsd: money[0], limitUsd: money[1] }), note: '$1.00 / $2.00 monthly',
+  ...(money && { spent: money[0], budget: money[1] }), note: '$1.00 / $2.00 monthly',
 })
 const max = (limits?: Given[], at = -1, more: Details = {}): Details =>
   ({ accountId: MAX, account: 'Ana', plan: 'Max', ...(limits && { limits, limitsAt: iso(at) }), ...more })
@@ -182,7 +182,7 @@ describe('the limits of an account', () => {
 
   test('without a window the name and the percentage stand there, and nothing is concluded', () => {
     const named = (name: string, more: object = {}): Given => ({ name, percent: 100, ...more })
-    const all = [named('5 hours'), named('7d'), named('usage', { note: '$5.00 / $5.00 monthly' }), named('extra money', { spentUsd: 50.5, limitUsd: 50 })]
+    const all = [named('5 hours'), named('7d'), named('usage', { note: '$5.00 / $5.00 monthly' }), named('extra money', { spent: 50.5, budget: 50 })]
     const [one] = of(session(max([...all, limit('5h', 1, 60)])))
     expect(bars(one)).toEqual([
       '5 hours 1%, starts again 13:00', '7 days, not known', '5 hours 100%', '7d 100%', 'extra money $50 of $50', 'usage 100%',

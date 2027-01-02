@@ -130,8 +130,9 @@
             "name": "extra usage",
             "window": "month",
             "percent": 8.5,
-            "spentUsd": 42.5,
-            "limitUsd": 500
+            "spent": 42.5,
+            "budget": 500,
+            "currency": "EUR"
           },
           {
             "name": "another one",

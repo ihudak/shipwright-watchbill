@@ -24,7 +24,7 @@ const ACCOUNTS: Details[] = [
 const limitsOf = (i: number, now: number, percent: number): Details => ({
   limitsAt: at(now, 1),
   limits: i % 3 === 2
-    ? [{ name: 'usage', window: 'month', percent, spentUsd: percent * 100, limitUsd: 10_000 }]
+    ? [{ name: 'usage', window: 'month', percent, spent: percent * 100, budget: 10_000 }]
     : ([['5h'], ['7d'], ['7d', 'Opus'], ['7d', 'Sonnet']] as const).map(([window, model], n) => ({
       name: window, window, ...(model && { model }), percent: Math.max(0, percent - n), resetsAt: at(now, n ? -5000 : -200),
     })),

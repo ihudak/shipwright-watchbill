@@ -63,13 +63,13 @@ export function goesOnAt(limits: Given[], since: string): string | undefined {
 
 // What one reading says now. Where its end has passed, nothing is used any more.
 export function readingOf(limit: Given, now: string) {
-  const { percent, resetsAt, spentUsd, limitUsd } = limit
+  const { percent, resetsAt, spent, budget } = limit
   const free = resetsAt !== undefined && byTime(resetsAt, now) <= 0
   const whole = (amount: number) => `$${Math.floor(amount)}`
   return {
     label: labelOf(limit), free, percent: free ? 0 : percent,
     when: resetsAt && again(resetsAt, now),
-    amount: !free && spentUsd !== undefined && limitUsd !== undefined ? `${whole(spentUsd)} of ${whole(limitUsd)}` : undefined,
+    amount: !free && spent !== undefined && budget !== undefined ? `${whole(spent)} of ${whole(budget)}` : undefined,
     period: limit.window === MONTH ? ' monthly' : '',
   }
 }
@@ -157,7 +157,7 @@ function keysOf(own: WallSession[], now: string): Map<WallSession, string | unde
     }
     if (hours !== undefined) return [s, keyOfEnd(HOURS, hours)]
     const only = limits.every(l => l.window === MONTH && !l.model && !readingOf(l, now).free)
-    if (only && limits[0]?.limitUsd !== undefined) return [s, `budget ${limits[0].limitUsd}`]
+    if (only && limits[0]?.budget !== undefined) return [s, `budget ${limits[0].budget}`]
     // What is paid another way, such as with an API key, has the name of that way and no plan.
     return [s, account && !plan && !limits.length ? `way ${account}` : undefined]
   }))

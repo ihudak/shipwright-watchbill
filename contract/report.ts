@@ -33,6 +33,8 @@ const Uuid = Type.String({
 })
 // What two sessions of one Claude account have in common, and nobody can read: never an address.
 const AccountId = Type.String({ pattern: '^[0-9a-f]{16}$', description: '16 hex digits in small letters' })
+// ISO 4217
+const Currency = Type.String({ pattern: '^[A-Z]{3}$', description: 'three capital letters such as EUR' })
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
 // No number is larger than can be exact, or than can be true.
 const Bytes = Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
@@ -114,8 +116,10 @@ const Limit = Type.Object({
   model: Type.Optional(Name), // where it holds for this model alone
   percent: Percent,
   resetsAt: Type.Optional(Time), // it may have passed: then the limit has started again
-  spentUsd: Type.Optional(Amount),
-  limitUsd: Type.Optional(Amount),
+  // Of a budget: what is spent of it, and how much it is.
+  spent: Type.Optional(Amount),
+  budget: Type.Optional(Amount),
+  currency: Type.Optional(Currency), // USD where it is missing
   note: Type.Optional(Text),
 }, closed)
 

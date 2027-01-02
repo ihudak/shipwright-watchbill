@@ -84,16 +84,19 @@ test('a limit says what it is of, whose model it is for, and amounts, each of th
   const allowed = (limit: object) => reportFault({
     ...given, projects: work.projects, sessions: [{ ...s, details: { limits: [{ name: 'x', percent: 1, ...limit }] } }],
   })
-  for (const more of [{}, { window: '5h' }, { window: '7d', model: 'Opus' }, { window: 'month', spentUsd: 42.42, limitUsd: 500 }, { spentUsd: 1 }])
+  for (const more of [{}, { window: '5h' }, { window: '7d', model: 'Opus' }, { window: 'month', spent: 42.42, budget: 500, currency: 'EUR' }, { spent: 1 }])
     expect(allowed(more), JSON.stringify(more)).toBeUndefined()
   const field = (name: string) => `sessions[0].details.limits[0].${name}`
   for (const window of ['', '5 h', '1h', 5])
     expect(allowed({ window })).toEqual({ field: field('window'), error: `${field('window')} has to be 5h, 7d or month` })
+  for (const currency of ['', 'eur', 'EURO', '€', 'E1R', 'EUR\n'])
+    expect(allowed({ currency }), JSON.stringify(currency))
+      .toEqual({ field: field('currency'), error: `${field('currency')} has to be three capital letters such as EUR` })
   // The examples show each of them.
   const all = everything.sessions.flatMap(one => one.details?.limits ?? [])
   expect(new Set(all.map(l => l.window))).toEqual(new Set(['5h', '7d', 'month', undefined]))
   expect(all.filter(l => l.model)).toHaveLength(1)
-  expect(all.find(l => l.window === 'month')).toMatchObject({ spentUsd: expect.any(Number), limitUsd: expect.any(Number) })
+  expect(all.find(l => l.window === 'month')).toMatchObject({ spent: expect.any(Number), budget: expect.any(Number), currency: 'EUR' })
 })
 
 test('a report of scope everything may carry all of them', () => {
@@ -262,7 +265,7 @@ const refused: Record<string, [string, unknown][]> = {
     'sessions.0.details.uncommittedAdded', 'sessions.0.details.uncommittedRemoved',
     'sessions.0.details.contextWindow', 'sessions.0.details.tokensIn', 'sessions.0.details.tokensOut',
     'sessions.0.details.costUsd', 'sessions.0.details.runningMs',
-    'sessions.0.details.limits.0.spentUsd', 'sessions.0.details.limits.0.limitUsd',
+    'sessions.0.details.limits.0.spent', 'sessions.0.details.limits.0.budget',
   ].map((path): [string, unknown] => [path, -1]),
   'a number that is not a whole number in its range': [
     ['reporter.seq', 1.5],
@@ -306,7 +309,7 @@ const wholeNumbers = [
 ]
 const otherNumbers = [
   'machine.container.cpus', 'sessions.0.details.costUsd',
-  'sessions.0.details.limits.0.spentUsd', 'sessions.0.details.limits.0.limitUsd',
+  'sessions.0.details.limits.0.spent', 'sessions.0.details.limits.0.budget',
 ]
 
 test('a number that is too large to be exact, or to be true, is refused', () => {
