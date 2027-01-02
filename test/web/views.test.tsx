@@ -71,6 +71,7 @@ const wall = (): Wall => ({
 // Stands in for the server. down: it does not answer.
 const server = {
   wall: wall(), me: {} as Me, status: 200, down: false, asked: [] as string[],
+  unseen: [] as string[], // of these, the ones that say that nobody looks at the page
   version: undefined as string | undefined,
   answer(method: string, path: string, body: unknown): [number, unknown] {
     if (path === '/me' && method === 'PUT') this.me = { ...this.me, ...body as Partial<Me> }
@@ -91,7 +92,7 @@ beforeEach(() => {
   vi.useFakeTimers({ shouldAdvanceTime: true })
   user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
   Object.assign(server, {
-    wall: wall(), status: 200, down: false, asked: [], version: undefined,
+    wall: wall(), status: 200, down: false, asked: [], unseen: [], version: undefined,
     me: {
       id: 'marko', email: 'marko@example.com', name: 'Marko', picture: null, gitName: null, admin: false,
       view: 'grid', list: 'next', compactBelow: null, team: true, ways: ['password'],
@@ -99,9 +100,10 @@ beforeEach(() => {
   })
   Stream.all = []
   vi.stubGlobal('EventSource', Stream)
-  vi.stubGlobal('fetch', async (url: string, { method = 'GET', body }: { method?: string; body?: string } = {}) => {
+  vi.stubGlobal('fetch', async (url: string, { method = 'GET', body, headers }: { method?: string; body?: string; headers?: Record<string, string> } = {}) => {
     const path = url.replace('/api/v1', '')
     server.asked.push(`${method} ${path}${body ? ` ${body}` : ''}`)
+    if (headers?.['x-watchbill-unseen']) server.unseen.push(path)
     if (server.down) throw new TypeError('Failed to fetch')
     if (server.status !== 200) return Response.json({ error: 'No' }, { status: server.status })
     const [status, answer] = server.answer(method, path, body && JSON.parse(body))
@@ -1824,6 +1826,25 @@ describe('where Claude compacts too early', () => {
     three(at(1_000_000))
     await pass(300_000)
     expect([walls(), document.title]).toEqual([n + 3, 'Watchbill'])
+  })
+
+  test('what it asks there says that nobody looks, and where the sign-in has ended it stays until somebody does', async () => {
+    three()
+    await show()
+    await Stream.last.open()
+    expect(server.unseen).toEqual([])
+    await shown('hidden')
+    await pass(300_000)
+    expect(server.unseen.toSorted()).toEqual(['/me', '/wall'])
+    server.status = 401
+    await pass(600_000)
+    expect(location.pathname).toBe('/')
+    expect(document.title).toBe(`${SIGN} 1 · Watchbill`)
+    region('mini')
+    server.unseen = []
+    await shown('visible')
+    await waitFor(() => expect(location.pathname).toBe('/signin'))
+    expect(server.unseen).toEqual([])
   })
 
   // One that says its size, and two that do not: without the status line, and with one that does not know it.

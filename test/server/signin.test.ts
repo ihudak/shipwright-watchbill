@@ -191,6 +191,24 @@ describe('signing in', () => {
       expect(db.prepare('SELECT token FROM signin').get()!.token).not.toBe(cookie.value)
     })
 
+  test('what a page asks that nobody looks at does not renew it', async () => {
+    let now = Date.parse('2026-12-31T10:00:00Z')
+    const { app } = await startApp({ now: () => now })
+    const { cookie } = signedIn(app, 'Ana')
+    const get = (url: string, unseen = true) =>
+      app.inject({ url, headers: { cookie, ...(unseen && { 'x-watchbill-unseen': '1' }) } })
+    for (let day = 0; day < 29; day++) {
+      now += DAY
+      for (const url of ['/api/v1/wall', '/api/v1/me']) {
+        const res = await get(url)
+        expect([res.statusCode, res.headers['set-cookie']]).toEqual([200, undefined])
+      }
+    }
+    now += DAY
+    expect((await get('/api/v1/wall')).statusCode).toBe(401)
+    expect((await get('/api/v1/wall', false)).statusCode).toBe(401)
+  })
+
   test('a sign-in lasts 30 days and is renewed by use', async () => {
     let now = 1000
     const { app, cookie } = await setUp({ now: () => now })

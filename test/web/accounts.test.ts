@@ -447,6 +447,12 @@ describe('where nobody says at which size Claude compacts', () => {
     expect(said(sized(), none({ state: 'stopped', canDismiss: true }), none({ state: 'no-signal' }), session(undefined))).toEqual([false, false, false, false])
   })
 
+  test('nor of one in the background, which has no status line to say it', () => {
+    const all = [sized({}), none({ kind: 'background' }), none({ kind: 'interactive' })]
+    expect(said(...all)).toEqual([false, false, true])
+    expect(byContext(all, new Map(), unsizedOf(all, now)).silent).toBe(2) // it is not asked how full it is either
+  })
+
   test('in the list by context it stands by its fullness, and behind those that tell one where it tells none', () => {
     const all = [sized({ state: 'no-signal' }), none(), none({}, { contextPercent: 40 }), session({ compactAt: 1_000_000, contextPercent: 3 })]
     all[0]!.details!.contextPercent = 90

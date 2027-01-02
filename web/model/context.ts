@@ -14,11 +14,13 @@ export function contextStep(percent: number): 'low' | 'some' | 'much' | 'full' {
 }
 
 const isOld = (s: WallSession): boolean => s.state === 'no-signal'
+// Claude Code draws a status line in a terminal alone in which somebody can sit, and that says all of this.
+const hasLine = (s: WallSession): boolean => s.kind !== 'background'
 const hasCrashed = (s: WallSession): boolean => s.state === 'stopped' && s.canDismiss
 
 // The fullest first, but before them those that Claude compacts too early, and those without a signal last:
 // what they said is old. Those of which something is said of the size belong to it too, also where they do not
-// say how full they are. silent: how many do not. One that crashed has no context any more.
+// say how full they are. silent: how many do not, and could. One that crashed has no context any more.
 export function byContext(
   sessions: WallSession[], early: Warnings = new Map(), unsized: ReadonlySet<WallSession> = new Set(),
 ): { ranked: WallSession[]; silent: number } {
@@ -29,7 +31,7 @@ export function byContext(
   return {
     ranked: ranked.sort((a, b) => Number(isOld(a)) - Number(isOld(b)) || Number(early.has(b)) - Number(early.has(a))
       || percent(b) - percent(a) || byTime(a.startedAt, b.startedAt) || a.id.localeCompare(b.id)),
-    silent: own.filter(s => !tells(s)).length,
+    silent: own.filter(s => hasLine(s) && !tells(s)).length,
   }
 }
 
@@ -99,7 +101,8 @@ const ANSWERED = 2 * 60_000 // a session this old has had its first answer
 export function unsizedOf(sessions: WallSession[], now: string): ReadonlySet<WallSession> {
   const own = sessions.filter(s => s.mine && s.details)
   const says = (s: WallSession) => compacting(s.details!) !== undefined
-  return new Set(own.some(says) ? own.filter(s => !says(s) && !isOld(s) && !hasCrashed(s) && byTime(now, s.startedAt) >= ANSWERED) : [])
+  return new Set(own.some(says) ? own.filter(s => hasLine(s) && !says(s) && !isOld(s) && !hasCrashed(s)
+    && byTime(now, s.startedAt) >= ANSWERED) : [])
 }
 export const UNSIZED = 'Size of compaction not known'
 

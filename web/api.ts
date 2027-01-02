@@ -23,14 +23,16 @@ export class ApiError extends Error {
   }
 }
 
-// path: without /api/v1. Who is not signed in lands on the page for that.
-export async function call<T>(method: string, path: string, body?: object): Promise<T> {
+// path: without /api/v1. Who is not signed in lands on the page for that. unseen: a page asks by itself while
+// nobody looks at it. That does not prolong the sign-in, and where it has ended, the page stays as it is.
+export async function call<T>(method: string, path: string, body?: object, unseen = false): Promise<T> {
   let res: Response
   let answer: unknown
   try {
     res = await fetch(`/api/v1${path}`, {
       method, signal: AbortSignal.timeout(PATIENCE),
-      ...(body && { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }),
+      headers: { ...(body && { 'content-type': 'application/json' }), ...(unseen && { 'x-watchbill-unseen': '1' }) },
+      ...(body && { body: JSON.stringify(body) }),
     })
     answer = await res.json()
     heardVersion(res.headers.get('x-watchbill-version'))
@@ -39,7 +41,7 @@ export async function call<T>(method: string, path: string, body?: object): Prom
     throw new ApiError(0, 'The server does not answer')
   }
   if (res.ok) return answer as T
-  if (res.status === 401) go('/signin', { replace: true })
+  if (res.status === 401 && !unseen) go('/signin', { replace: true })
   const { error, field } = answer as { error?: string; field?: string }
   throw new ApiError(res.status, error ?? 'Something went wrong', field)
 }
@@ -85,10 +87,10 @@ export function useAnswer<T>(ask: () => Promise<T>): Answer<T> & { set: (data: T
 }
 
 // The person who is signed in.
-export const askMe = () => call<Me>('GET', '/me')
+export const askMe = (unseen = false) => call<Me>('GET', '/me', undefined, unseen)
 
 // What stands around a page and asks again whenever the page does. So one stream does for both.
-const around = new Set<() => void>()
+const around = new Set<(unseen: boolean) => void>()
 
 // The person who is signed in, for the frame. Their role can change at any time. The view stays the one
 // that is open here, and the list beside it, also where another tab has chosen another. Where asking again fails, what is known
@@ -99,9 +101,9 @@ export function useMe(): Answer<Me> & { set: (me: Me) => void } {
   useEffect(() => { known.current = answer.data })
   useEffect(() => {
     let last = 0
-    async function again() {
+    async function again(unseen: boolean) {
       const n = ++last
-      const me = await askMe().catch(() => undefined)
+      const me = await askMe(unseen).catch(() => undefined)
       if (me && known.current && n === last) set({ ...me, view: known.current.view, list: known.current.list })
     }
     around.add(again)
@@ -125,8 +127,8 @@ const SILENCE = 60_000 // a stream that says nothing for this long is dead, thou
 // What the server said last, asked for again whenever it tells of a change. error: why the last try to
 // ask failed. reload: asks at once, and resolves when the answer is there, good or not. ask has to stay
 // the same function. A hidden page holds no stream and asks for nothing, unless unseen says how soon to ask
-// there too. Each use holds a stream, of which a browser has few: one for a page.
-export function useLive<T>(ask: () => Promise<T>, unseen?: number): Known<T> & { reload: () => Promise<void> } {
+// there too; ask is then told that nobody looks. Each use holds a stream, of which a browser has few: one for a page.
+export function useLive<T>(ask: (unseen: boolean) => Promise<T>, unseen?: number): Known<T> & { reload: () => Promise<void> } {
   const [known, setKnown] = useState<Known<T>>({})
   const load = useRef(async () => {})
 
@@ -155,9 +157,10 @@ export function useLive<T>(ask: () => Promise<T>, unseen?: number): Known<T> & {
       let failed = false
       do {
         again = false
-        for (const other of around) other()
+        const alone = hidden()
+        for (const other of around) other(alone)
         try {
-          const data = await ask()
+          const data = await ask(alone)
           failed = false
           if (!ended) setKnown({ data })
         } catch (error) {
@@ -257,9 +260,9 @@ export function useLive<T>(ask: () => Promise<T>, unseen?: number): Known<T> & {
 // How soon a wall that nobody sees asks again: the title of its tab warns too.
 const UNSEEN = 5 * 60_000
 
-async function askWall() {
+async function askWall(unseen: boolean) {
   const asked = Date.now()
-  const wall = await call<Wall>('GET', '/wall')
+  const wall = await call<Wall>('GET', '/wall', undefined, unseen)
   return { wall, ahead: clockAhead(wall.now, asked) }
 }
 
