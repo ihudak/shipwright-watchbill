@@ -15,13 +15,15 @@ export type ShownState = State | 'no-signal'
 
 type Sizes = { cores: number; memoryBytes: number; diskBytes?: number }
 
-export type WallMachine = Sizes & {
+export type WallMachine = {
   id: string
   name: string
   os: string
+  cores: number
+  memoryBytes: number
   load?: Load
   loadAt?: string
-  vm?: Sizes // of the virtual machine from which the load is seen: then its percentages are of these
+  loadOf?: Sizes // what the percentages of the load are a part of, as the same reporter said it
   verdict: { level: string; text: string }
   signal: 'live' | 'silent' | 'no-sessions'
   lastSeen: string
@@ -126,14 +128,15 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
     live: r.bye === null && !isSilent(r),
   }))
   const live = all.filter(r => r.live)
-  const fromHost = (r: typeof all[number]) => r.body.load?.seenFrom === 'host'
+  const onMachine = (r: typeof all[number]) => !r.body.container && r.body.load?.seenFrom !== 'vm'
   const newest = all[0]!
   // What the machine is, one on the machine itself knows, also when it is gone: a container names its
-  // own system. Of the load, a container on Linux knows as much.
-  const values = (all.find(r => !r.body.container && r.body.load?.seenFrom !== 'vm') ?? newest).body
-  // Old values of a reporter that is gone say less than those of one that runs.
+  // own system.
+  const values = (all.find(onMachine) ?? newest).body
+  // The load is that of the machine itself while it is heard, else of the one heard last. Old values of a
+  // reporter that is gone say less than those of one that runs.
   const loaded = (live.some(r => r.body.load) ? live : all).filter(r => r.body.load)
-  const from = loaded.find(fromHost) ?? loaded[0]
+  const from = loaded.find(r => r.live && onMachine(r)) ?? loaded[0]
 
   let load: Load | undefined
   if (from) {
@@ -143,9 +146,8 @@ function card(id: string, reporters: ReporterRow[], sessions: number, isSilent: 
   }
   const signal = live.length ? 'live' : all.some(r => r.bye === null) ? 'silent' : 'no-sessions'
   return {
-    id, name: values.name, os: values.os, ...sizesOf(values),
-    ...(load && { load, loadAt: iso(from!.body.loadAt!) }),
-    ...(load?.seenFrom === 'vm' && { vm: sizesOf(from!.body) }),
+    id, name: values.name, os: values.os, cores: values.cores, memoryBytes: values.memoryBytes,
+    ...(load && { load, loadAt: iso(from!.body.loadAt!), loadOf: sizesOf(from!.body) }),
     // A machine that is not live promises nothing, and the load of a reporter that is gone says nothing
     // of a live one. The memory is that of the reporter whose load it is.
     verdict: signal === 'live'
@@ -256,22 +258,25 @@ export function dismiss(db: Db, viewer: string, id: string, now: number, started
 // Whose sessions and machines something happens to, and in which project.
 export type Touched = { person: string; project: string | null }
 
+// Who was heard last before this goes, after the days an admin set.
+export const silentSince = (db: Db, now: number): number => now - greyDays(db) * DAY
+
 // For a query: whether the reporter r runs on the machine itself. See card.
 const onMachine = (r: string) => `(${r}.machine IS NOT NULL AND ${r}.machine_json ->> '$.container' IS NULL
   AND ${r}.machine_json ->> '$.load.seenFrom' IS NOT 'vm')`
 const sameMachine = (a: string, b: string) => `${a}.person = ${b}.person AND lower(${a}.machine) = lower(${b}.machine)`
 
-// Nothing is heard from r any more, but others on its machine still report, and of those that knew
-// what the machine is, r was the last.
-const KNOWS_MACHINE = `(r.last_seen < :grey AND ${onMachine('r')}
-  AND EXISTS (SELECT 1 FROM reporter o WHERE ${sameMachine('o', 'r')} AND o.last_seen >= :grey)
+// For a query: others on the machine of r were heard since :grey, and of those that know what the machine
+// is, r was heard last. Its row stays for what it knows, also when nothing is heard from r any more.
+export const KNOWS_MACHINE = `(${onMachine('r')}
+  AND EXISTS (SELECT 1 FROM reporter o WHERE ${sameMachine('o', 'r')} AND o.id <> r.id AND o.last_seen >= :grey)
   AND NOT EXISTS (SELECT 1 FROM reporter o WHERE ${sameMachine('o', 'r')} AND ${onMachine('o')}
     AND (o.last_seen, o.rowid) > (r.last_seen, r.rowid)))`
 
 // What has been kept long enough: crashed sessions after a day, silent ones and the machines that
 // nothing is heard from after the days an admin set.
 export function expired(db: Db, now: number) {
-  const times = { grey: now - greyDays(db) * DAY, crashed: now - CRASHED_STAYS }
+  const times = { grey: silentSince(db, now), crashed: now - CRASHED_STAYS }
   const sessions = db.prepare(`SELECT s.person, s.id, s.project FROM session s
       JOIN reporter r ON r.person = s.person AND r.id = s.reporter
     WHERE iif(s.crashed IS NULL, r.last_seen < :grey, s.crashed < :crashed)`).all(times) as (Touched & { id: string })[]
@@ -305,8 +310,8 @@ export function cleanUp(db: Db, now: number): boolean {
     const reporter = db.prepare('DELETE FROM reporter WHERE person = ? AND id = ?')
     for (const { person, id } of reporters) reporter.run(person, id)
     // One that stays for what it knows of its machine is gone all the same, and no longer waited for.
-    db.prepare(`UPDATE reporter AS r SET bye = last_seen WHERE bye IS NULL AND ${KNOWS_MACHINE}`)
-      .run({ grey: now - greyDays(db) * DAY })
+    db.prepare(`UPDATE reporter AS r SET bye = last_seen
+      WHERE bye IS NULL AND last_seen < :grey AND ${KNOWS_MACHINE}`).run({ grey: silentSince(db, now) })
     db.prepare(`DELETE FROM reporter AS r WHERE bye IS NOT NULL AND machine IS NULL AND last_seen < ?
       AND NOT EXISTS (SELECT 1 FROM session s WHERE s.person = r.person AND s.reporter = r.id)`).run(now - DAY)
     db.prepare('DELETE FROM signin WHERE expires < ?').run(now - DAY)

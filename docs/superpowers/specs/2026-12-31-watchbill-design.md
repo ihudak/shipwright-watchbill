@@ -110,7 +110,7 @@ A session that was closed disappears at once. A crashed one stays red until some
 
 In a container on Linux these are the host's values. In a container on a Mac they are those of Docker's virtual machine: the reporter marks them so, and the server prefers the values of a reporter on the Mac itself where there is one. Beside each bar stands how much that is: the processor cores, and how much memory and disk is free of how much.
 
-**One card per machine.** All reporters of one person that give the same machine name land on one card. The name is `AI_MACHINE_NAME`, which the AI-Containers launcher passes in, else the host's short name. Its system, cores, memory and disk come from a reporter on the machine itself where there ever was one, also after its goodbye, since a container names its own system.
+**One card per machine.** All reporters of one person that give the same machine name land on one card. The name is `AI_MACHINE_NAME`, which the AI-Containers launcher passes in, else the host's short name. Its system, cores and memory come from a reporter on the machine itself where there ever was one, also after its goodbye, since a container names its own system. The load comes from that reporter while it is heard, else from the one heard last, and what is free always from the same reporter as the load.
 
 ### Where a session sits, and what it is doing
 
@@ -232,7 +232,7 @@ The mockups in [`mockups/`](mockups/) were approved. They fix layout, content, a
 
 Each person's choice is remembered. A click on a session opens a panel with everything the server has of it. The views change by themselves as reports arrive. A state is never shown by color alone. Light and dark both work. With more than one screen, the columns are grouped by screen.
 
-**In a narrower window** the wall keeps its order, since the order says where to go: nothing is cut, and nothing scrolls sideways. In the paper drawing the machines go below each other first, then the desktops of a screen, and the sessions of a desktop last, on a phone. In the grid the screens of a machine go below each other, then the desktops of a screen, and the list goes below the grid where not even one screen fits beside it. What decides is how many sessions have to fit, and never what they say or do: nothing that a session does moves a card.
+**In a narrower window** the wall keeps its order, since the order says where to go: nothing is cut, and nothing scrolls sideways. In the paper drawing the machines go below each other first, then the desktops of a screen, and the sessions of a desktop last, on a phone. In the grid the screens of a machine go below each other, then the desktops of a screen, and the list goes below the grid where not even one screen fits beside it. What decides is how many sessions have to fit, and never what they say or do. Each part of a card has lines of its own that end with an ellipsis and never wrap, so its height depends on no text, and nothing that a session does moves a card. A machine shows the desktops of a screen up to the last one that it uses itself; in the grid only once the columns are broken up.
 
 ### Project state (second stage)
 

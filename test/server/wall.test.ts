@@ -468,18 +468,40 @@ describe('machines', () => {
   const inside = (name: string, cpu: number, more: Partial<Machine> = {}) => machine('Homeserver',
     { os: 'Ubuntu 24.04', cores: 4, memoryBytes: 120e9, diskBytes: 1e12, load: load('host', cpu), container: { name }, ...more })
 
-  test('what a machine is, a reporter on the machine itself says, and the load whoever was heard last', () => {
+  const own = { cores: 4, memoryBytes: 120e9, diskBytes: 1e12 } // the sizes that inside() says
+  const { os, ...sizes } = itself
+
+  test('the load and what it is a part of come from one reporter: the machine itself, else the one heard last', () => {
     const { ana, send, wall } = setUp()
     const host = machine('homeserver', { ...itself, load: load('host', 10) })
+    const card = (now: number) => wall(ana, now).machines[0]!
     send(ana, report('r1', { machine: host }), t0)
     send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), t0 + 1000)
-    expect(wall(ana, t0 + 1000).machines).toMatchObject([{ name: 'homeserver', ...itself, load: { cpu: 20 }, loadAt: iso(t0 + 1000) }])
-    send(ana, report('r1', { machine: host }), t0 + 2000)
-    expect(wall(ana, t0 + 2000).machines).toMatchObject([{ ...itself, load: { cpu: 10 }, loadAt: iso(t0 + 2000) }])
-    // Also when it has said goodbye, and when it has only gone silent.
-    send(ana, report('r1', { machine: undefined }, true), t0 + 3000)
-    send(ana, report('r2', { machine: inside('one', 30), sessions: [session('a')] }), t0 + HOUR)
-    expect(wall(ana, t0 + HOUR).machines).toMatchObject([{ name: 'homeserver', ...itself, load: { cpu: 30 }, signal: 'live' }])
+    const head = { name: 'homeserver', os, cores: 16, memoryBytes: 125e9 }
+    expect(card(t0 + 1000)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes, loadAt: iso(t0) })
+    // After two minutes without a word of it, and after its goodbye, the containers speak for the load alone.
+    send(ana, report('r2', { machine: inside('one', 30), sessions: [session('a')] }), t0 + 2 * MINUTE)
+    expect(card(t0 + 2 * MINUTE)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes })
+    expect(card(t0 + 2 * MINUTE + 1)).toMatchObject({ ...head, load: { cpu: 30 }, loadOf: own, loadAt: iso(t0 + 2 * MINUTE) })
+    send(ana, report('r1', { machine: host }), t0 + 3 * MINUTE)
+    expect(card(t0 + 3 * MINUTE)).toMatchObject({ ...head, load: { cpu: 10 }, loadOf: sizes })
+    send(ana, report('r1', { machine: undefined }, true), t0 + 3 * MINUTE + 1)
+    expect(card(t0 + 3 * MINUTE + 1)).toMatchObject({ ...head, load: { cpu: 30 }, loadOf: own, signal: 'live' })
+  })
+
+  test('without the size of its disk, a load does not borrow that of another reporter', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r1', { machine: machine('homeserver', { ...itself, load: load('host', 10) }) }), t0)
+    send(ana, report('r1', { machine: undefined }, true), t0 + 1000)
+    send(ana, report('r2', { machine: inside('one', 20, { diskBytes: undefined }) }), t0 + 2000)
+    expect(wall(ana, t0 + 2000).machines[0]!.loadOf).toStrictEqual({ cores: 4, memoryBytes: 120e9 })
+  })
+
+  test('a machine itself that does not know its load yet leaves it to a container', () => {
+    const { ana, send, wall } = setUp()
+    send(ana, report('r2', { machine: inside('one', 20) }), t0)
+    send(ana, report('r1', { machine: machine('homeserver', itself) }), t0 + 1000)
+    expect(wall(ana, t0 + 1000).machines[0]).toMatchObject({ os, load: { cpu: 20 }, loadOf: own })
   })
 
   test('where only containers report, what a machine is comes from the one heard last', () => {
@@ -487,7 +509,6 @@ describe('machines', () => {
     send(ana, report('r1', { machine: inside('one', 20) }), t0)
     send(ana, report('r2', { machine: inside('two', 30, { os: 'Debian 13', diskBytes: undefined }) }), t0 + 1000)
     expect(wall(ana, t0 + 1000).machines).toMatchObject([{ name: 'Homeserver', os: 'Debian 13', cores: 4, load: { cpu: 30 } }])
-    expect(wall(ana, t0 + 1000).machines[0]).not.toHaveProperty('diskBytes')
   })
 
   test('the sweep keeps what is known of a machine as long as its containers report', () => {
@@ -499,24 +520,13 @@ describe('machines', () => {
     send(ana, report('r2', { machine: inside('one', 20), sessions: [session('a')] }), late)
     expect(cleanUp(db, late)).toBe(true)
     expect(count(db, 'reporter')).toBe(2) // the last one on the machine itself, and the container
-    expect(wall(ana, late).machines).toMatchObject([{ os: itself.os, diskBytes: 2e12, load: { cpu: 20 }, signal: 'live' }])
+    expect(wall(ana, late).machines).toMatchObject([{ os: itself.os, cores: 16, load: { cpu: 20 }, loadOf: own, signal: 'live' }])
     expect(cleanUp(db, late)).toBe(false) // and nothing is told again each minute
     // When the containers have said goodbye, nobody waits for a word of the machine itself.
     send(ana, report('r2', { machine: undefined }, true), late + 1000)
     expect(wall(ana, late + HOUR).machines).toMatchObject([{ os: itself.os, signal: 'no-sessions' }])
     expect(cleanUp(db, late + 1001 + 3 * DAY)).toBe(true)
     expect(count(db, 'reporter')).toBe(0)
-  })
-
-  test('a load that is seen from a virtual machine comes with the sizes that it is a part of', () => {
-    const { ana, send, wall } = setUp()
-    const host = machine('macbook', { cores: 12, memoryBytes: 64e9, diskBytes: 2e12, load: load('host', 10) })
-    send(ana, report('r1', { machine: host }), t0)
-    expect(wall(ana).machines[0]).not.toHaveProperty('vm')
-    send(ana, report('r1', { machine: host }, true), t0 + 1000)
-    const vm = { cores: 4, memoryBytes: 8e9, diskBytes: 1e11 }
-    send(ana, report('r2', { machine: machine('macbook', { ...vm, load: load('vm', 20), container: { name: 'one' } }) }), t0 + 2000)
-    expect(wall(ana, t0 + 2000).machines).toMatchObject([{ cores: 12, memoryBytes: 64e9, diskBytes: 2e12, load: { cpu: 20 }, vm }])
   })
 
   test('the load of a silent host gives way to that of a live virtual machine', () => {

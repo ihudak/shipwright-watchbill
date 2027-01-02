@@ -133,10 +133,11 @@ An end counts only for a session that this reporter still has. One that stands i
 running. Where one report ends a session twice, the later end counts.
 
 Reporters of one person that give the same `machine.name` share one card. What the machine is (`name`,
-`os`, `cores`, `memoryBytes` and `diskBytes`) comes from a reporter on the machine itself where there ever
-was one, also after its goodbye, and else from the container that was heard last. So always send
-`machine.container` from inside a container. The load comes from the reporter that was heard last. One
-with `seenFrom` `vm` counts only while no other is heard: its percentages are shown with its own sizes.
+`os`, `cores` and `memoryBytes`) comes from a reporter on the machine itself where there ever was one, also
+after its goodbye, and else from the container that was heard last. So always send `machine.container`
+from inside a container. The load comes from the reporter on the machine itself while it is heard, and
+else from the one that was heard last. What is free is worked out from that reporter's own sizes, so send
+`cores`, `memoryBytes` and `diskBytes` of what `machine.load` is measured on.
 
 `machine.load.sessionsMemoryBytes` is the memory of this reporter's **own** sessions, those in its
 `sessions`, and not of all on the machine. For *Room for 3 more* the server adds up these values of the

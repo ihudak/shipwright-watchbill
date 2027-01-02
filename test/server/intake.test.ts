@@ -321,6 +321,23 @@ describe('the limits of one person', () => {
   })
 })
 
+test('the cut leaves the row that knows a machine, as long as others report that machine', () => {
+  const { db, ana } = setUp()
+  const inside = (name: string) => ({ ...machine(1), name, container: { name: 'one' } })
+  const left = () => db.prepare('SELECT id FROM reporter').all().map(r => r.id)
+  applyReport(db, ana, report({ reporter: 'older', machine: machine(1) }), t0 - 3)
+  applyReport(db, ana, report({ reporter: 'itself', machine: machine(1) }), t0 - 2)
+  applyReport(db, ana, report({ reporter: 'alone', machine: { ...machine(1), name: 'mini' } }), t0 - 1)
+  for (let i = 0; i < 101; i++) applyReport(db, ana, report({ reporter: `r${i}`, machine: inside('workstation') }), t0 + i)
+  expect(left()).toHaveLength(101)
+  expect(left()).toContain('itself')
+  for (const gone of ['older', 'alone', 'r0']) expect(left()).not.toContain(gone)
+  // Where nobody has reported the machine for the days that a silent one stays, the row goes like any other.
+  for (let i = 0; i < 101; i++) applyReport(db, ana, report({ reporter: `n${i}` }), t0 + 4 * 24 * 3_600_000 + i)
+  expect(left()).toHaveLength(100)
+  expect(left()).not.toContain('itself')
+})
+
 test('an address keeps up to 300 characters, so that it still leads where it did', () => {
   const long = `https://example.com/\u0007${'a'.repeat(300)}`
   const whole = `https://example.com/${'a'.repeat(280)}`

@@ -45,13 +45,17 @@ function Grid(p: ViewProps) {
     )
   // Every machine has the same desktops, as wide as the fullest on any machine, so that they stand in
   // line. Of a screen that a machine does not use, there is the place alone.
-  const placed = (used: number[], desktops: WallSession[][]) => screens.map(([screen, columns], n) => (
+  const placed = (used: number[], desktops: WallSession[][], shown: boolean[]) => screens.map(([screen, columns], n) => (
     <Fragment key={screen}>
-      {n > 0 && <i className="break screens" />}
-      <Desktops desktops={columns.map(({ key, width, desktop, i }) => used.includes(screen) ? {
-        key, width, label: several ? `Screen ${screen}, desktop ${desktop}` : `Desktop ${desktop}`,
-        content: desktops[i]!.length > 0 && tiles(desktops[i]!),
-      } : { key, width })} />
+      {n > 0 && <i className={used.includes(screen) && screens.slice(0, n).some(([before]) => used.includes(before))
+        ? 'break screens' : 'break spare'} />}
+      <Desktops desktops={columns.map(({ key, width, desktop, i }) => ({
+        key, width, spare: !shown[i],
+        ...(used.includes(screen) && {
+          label: several ? `Screen ${screen}, desktop ${desktop}` : `Desktop ${desktop}`,
+          content: desktops[i]!.length > 0 && tiles(desktops[i]!),
+        }),
+      }))} />
     </Fragment>
   ))
 
@@ -73,9 +77,9 @@ function Grid(p: ViewProps) {
         </Row>
       )}
 
-      {rows.map(({ machine, screens: used, desktops, loose }) => (
+      {rows.map(({ machine, screens: used, desktops, shown, loose }) => (
         <Row key={machine.id} name={machine.name} host={<Host machine={machine} now={now} />}>
-          {used.length > 0 && <div className="line">{placed(used, desktops)}</div>}
+          {used.length > 0 && <div className="line">{placed(used, desktops, shown)}</div>}
           {loose.length > 0 && unplaced(loose)}
           {!used.length && !loose.length && <div className="desk empty">no sessions</div>}
         </Row>

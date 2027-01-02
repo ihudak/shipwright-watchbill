@@ -5,8 +5,9 @@
 import { type CSSProperties, Fragment, type ReactNode } from 'react'
 import { breaksOf } from '../model/place.ts'
 
-// width: in sessions.
-export type Shown = { key: string; width: number; label?: string; content?: ReactNode }
+// width: in sessions. spare: after the last one that the machine uses. It only keeps its place in the
+// columns, and goes with them.
+export type Shown = { key: string; width: number; label?: string; content?: ReactNode; spare?: boolean }
 
 type Wide = { width: number }
 const sessionsOf = (desktops: Wide[]): number => desktops.reduce((n, d) => n + d.width, 0)
@@ -26,16 +27,19 @@ export const widest = <T extends Wide>(screens: T[][]): T[] =>
 
 // By their place and not their number in the row: another desktop may come before.
 export const Desktops = ({ desktops }: { desktops: Shown[] }) => {
-  const breaks = breaksOf(desktops)
-  return desktops.map((desktop, i) => (
-    <Fragment key={desktop.key}>
-      {i > 0 && <i className="break" style={roomFor(breaks[i - 1]!)} />}
-      {desktop.label === undefined ? <div className="place" style={roomFor([desktop])} /> : (
-        <div className="place" style={roomFor([desktop])} role="group" aria-label={desktop.label}>
-          <div className="dl" aria-hidden="true">{desktop.label}</div>
-          <div className={desktop.content ? 'desk' : 'desk empty'}>{desktop.content || 'free'}</div>
-        </div>
-      )}
-    </Fragment>
-  ))
+  const breaks = breaksOf(desktops.filter(d => !d.spare))
+  return desktops.map(({ key, label, content, spare, ...d }, i) => {
+    const className = spare ? 'place spare' : 'place'
+    return (
+      <Fragment key={key}>
+        {i > 0 && (spare ? <i className="break spare" /> : <i className="break" style={roomFor(breaks[i - 1]!)} />)}
+        {label === undefined ? <div className={className} style={roomFor([d])} /> : (
+          <div className={className} style={roomFor([d])} role="group" aria-label={label}>
+            <div className="dl" aria-hidden="true">{label}</div>
+            <div className={content ? 'desk' : 'desk empty'}>{content || 'free'}</div>
+          </div>
+        )}
+      </Fragment>
+    )
+  })
 }

@@ -55,7 +55,7 @@ describe('layOut', () => {
   test('no places at all: no columns, everything loose, by start', () => {
     const s1 = session({ startedAt: iso(-200), state: 'done' })
     const s2 = session({ startedAt: iso(-100), state: 'needs-you' })
-    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [s1, s2] }] })
+    expect(layOut([m], [s2, s1])).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], shown: [], loose: [s1, s2] }] })
   })
 
   test('two machines share the columns, with those between on each screen', () => {
@@ -83,15 +83,15 @@ describe('layOut', () => {
     const loose = session()
     const l = layOut([m, mini], [loose, placed])
     expect(l.rows).toEqual([
-      { machine: m, screens: [1], desktops: [[placed]], loose: [loose] },
-      { machine: mini, screens: [], desktops: [[]], loose: [] },
+      { machine: m, screens: [1], desktops: [[placed]], shown: [true], loose: [loose] },
+      { machine: mini, screens: [], desktops: [[]], shown: [false], loose: [] },
     ])
   })
 
   test("only one's own sessions on the machines given", () => {
     const l = layOut([m], [at(1, 1, '', { mine: false }), at(2, 1, '', { machine: 'gone' }),
       at(2, 2, '', { machine: undefined }), session({ mine: false })])
-    expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], loose: [] }] })
+    expect(l).toEqual({ columns: [], rows: [{ machine: m, screens: [], desktops: [], shown: [], loose: [] }] })
   })
 })
 
@@ -125,8 +125,12 @@ describe('sizes', () => {
     [125 * GB, 22, '98 of 125 GB free'],
     [1.82 * 1024 * GB, 12, '1.6 of 1.8 TB free'],
     [931 * GB, 12, '819 of 931 GB free'],
-    [1.82 * 1024 * GB, 97, '56 GB of 1.8 TB free'], // and not 0.1 TB
-    [16 * GB, 97, '0.5 of 16 GB free'],
+    // Both in the unit of the whole.
+    [1.82 * 1024 * GB, 97, '0.05 of 1.8 TB free'],
+    [1024 * GB, 1, '0.99 of 1 TB free'],
+    [1023 * GB, 1, '1013 of 1023 GB free'],
+    [1.82 * 1024 * GB, 68, '0.58 of 1.8 TB free'],
+    [16 * GB, 97, '0.48 of 16 GB free'],
     [16 * GB, 100, '0 of 16 GB free'],
   ])('%d bytes that are full by %d %%: %s', (total, percent, said) => expect(freeOf(total, percent)).toBe(said))
 })
@@ -326,6 +330,15 @@ describe('the screens of a machine', () => {
     const mini = machine('mini')
     const l = layOut([m, mini], [at(1, 1, 'a'), at(2, 1, 'b'), at(2, 2, 'c', { machine: mini.id })])
     expect(l.rows.map(r => r.screens)).toEqual([[1, 2], [2]])
+  })
+
+  test('of each, the desktops up to the last one that it uses itself, and what is free before that', () => {
+    const mini = machine('mini')
+    const l = layOut([m, mini], [at(1, 1, 'a'), at(1, 4, 'b'), at(1, 5, 'c', { machine: mini.id }), at(2, 2, 'd'), at(2, 1, 'e', { machine: mini.id })])
+    expect(columnsOf(l)).toEqual([[1, 1], [1, 2], [1, 3], [1, 4], [1, 5], [2, 1], [2, 2]])
+    expect(l.rows.map(r => r.shown)).toEqual([
+      [true, true, true, true, false, true, true], [true, true, true, true, true, true, false],
+    ])
   })
 })
 

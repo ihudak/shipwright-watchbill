@@ -93,46 +93,71 @@ const Text = ({ lines }: { lines: string[] }) => lines.length > 0 && (
   <span className="t">{lines.map((line, i) => <Fragment key={i}>{i > 0 && <br />}<span>{line}</span></Fragment>)}</span>
 )
 
-// In the grid.
-export function GridTile(p: TileProps) {
-  const { s, wall, now } = p
-  const part = s.place && partOf(s.place)
-  const lines = linesOf(s, now)
+// What a session works on, each on a line of its own that does not wrap: see "A card whose lines are
+// counted" in theme.css.
+function Work({ s, wall }: { s: WallSession; wall: Wall }) {
   const { chip, path } = whereIn(s)
   return (
-    <Tile {...p} kind="s" lines={lines}>
+    <>
+      <b>{titleOf(wall, s)}</b>
+      {s.command && <span className="command">{s.command.name}</span>}
+      {(chip || path) && <span className="folder">{chip}{path}</span>}
+    </>
+  )
+}
+
+// In the grid.
+export function GridTile(p: TileProps) {
+  const { s, now } = p
+  const part = s.place && partOf(s.place)
+  const lines = linesOf(s, now)
+  return (
+    <Tile {...p} kind="s card" lines={lines}>
       <span className="top">
         <StateWord state={s.state} bare /><When {...p} />
         {part !== undefined && <span className="slot">P{part}</span>}
       </span>
-      <b>{titleOf(wall, s)}</b>
-      {(s.command || chip || path) && (
-        <span className="work">{s.command && <span className="cut">{s.command.name}</span>}{chip}{path}</span>
-      )}
+      <Work {...p} />
       <Text lines={lines} />
     </Tile>
   )
 }
 
-// With the place beside the state. more: also the project, the account and the context.
-export function PlacedTile({ more = false, ...p }: TileProps & { more?: boolean }) {
+// In the paper drawing: with the place, the project, the account and the context.
+export function PaperTile(p: TileProps) {
   const { s, wall, now } = p
-  const place = s.place && placeName(s.place)
   const context = s.details?.contextPercent
   const lines = linesOf(s, now)
+  const about = [s.epic && projectOf(wall, s), s.details?.plan].filter(Boolean).join(' · ')
+  const full = context !== undefined && `ctx ${Math.floor(context)}%`
+  const last = [about, full].filter(Boolean).join(' · ')
+  return (
+    <Tile {...p} kind="s card" lines={last ? [...lines, last] : lines}>
+      <span className="top">
+        <StateWord state={s.state} /><When {...p} />
+        {s.place && <span className="slot">{placeName(s.place)}</span>}
+      </span>
+      <Work {...p} />
+      <Text lines={lines} />
+      {/* What is too long is cut before the context, which changes and is looked for. */}
+      {last && <span className="m">{about && <span>{about}</span>}{full && <span>{about && '· '}{full}</span>}</span>}
+    </Tile>
+  )
+}
+
+// With the machine and the place beside the state.
+export function PlacedTile(p: TileProps) {
+  const { s, wall, now } = p
+  const lines = linesOf(s, now)
   const { chip, path } = whereIn(s)
-  const about = [
-    s.epic && projectOf(wall, s), s.details?.plan, context !== undefined && `ctx ${Math.floor(context)}%`,
-  ].filter(Boolean).join(' · ')
   return (
     <Tile {...p} kind="s" lines={lines}>
       <span className="top">
         <StateWord state={s.state} /><When {...p} />
-        <span className="slot">{more ? place : [machineOf(wall, s), place].filter(Boolean).join(' ')}</span>
+        <span className="slot">{[machineOf(wall, s), s.place && placeName(s.place)].filter(Boolean).join(' ')}</span>
       </span>
       <span className="work"><b>{workOf(wall, s)}</b>{chip}{path}</span>
       <Text lines={lines} />
-      {more && about && <span className="m">{about}</span>}
     </Tile>
   )
 }

@@ -21,7 +21,7 @@ export const colorOf = (m: WallMachine): string => m.verdict.level in SIGNS ? m.
 
 export function Verdict({ machine: m }: { machine: WallMachine }) {
   const sign = SIGNS[m.verdict.level] ?? (m.signal === 'no-sessions' ? '0' : '?')
-  return <span className="verdict"><Sign sign={sign} color={colorOf(m)}><span>{m.verdict.text}</span></Sign></span>
+  return <span className="verdict" title={m.verdict.text}><Sign sign={sign} color={colorOf(m)}><span>{m.verdict.text}</span></Sign></span>
 }
 
 // The number is cut and not rounded: 89.6 is not red yet, and must not read as 90.
@@ -40,9 +40,9 @@ export function Bar({ name, percent, color, amount }: BarProps) {
 // The load of a machine that is not heard of is an old one. A size that is not known, or is given as
 // nothing, is not said.
 export function Loads({ machine, now }: { machine: WallMachine; now: string }) {
-  const { load, loadAt, signal } = machine
-  if (!load) return null
-  const { cores, memoryBytes, diskBytes } = machine.vm ?? machine
+  const { load, loadAt, loadOf, signal } = machine
+  if (!load || !loadOf) return null
+  const { cores, memoryBytes, diskBytes } = loadOf
   const old = signal !== 'live'
   return (
     <div className={old ? 'loads old' : 'loads'}>

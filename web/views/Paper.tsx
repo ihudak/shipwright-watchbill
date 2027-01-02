@@ -4,7 +4,7 @@ import { layOut, withoutMachine } from '../model/place.ts'
 import { size } from '../model/size.ts'
 import { Desktops, roomFor, type Shown, widest } from './Desktops.tsx'
 import { colorOf, Loads, NO_MACHINE, UnknownHost, Verdict } from './MachineLoad.tsx'
-import { keyOf, PlacedTile, type ViewProps } from './SessionTile.tsx'
+import { keyOf, PaperTile, type ViewProps } from './SessionTile.tsx'
 import { many } from './words.ts'
 
 // As many sessions stand beside each other on a desktop, and a desktop that is free has room for one.
@@ -14,16 +14,16 @@ export function Paper(p: ViewProps) {
   const { wall, now } = p
   const { columns, rows } = layOut(wall.machines, wall.sessions)
   const others = withoutMachine(wall.machines, wall.sessions)
-  const tiles = (sessions: WallSession[]) => sessions.map(s => <PlacedTile key={keyOf(s)} s={s} more {...p} />)
+  const tiles = (sessions: WallSession[]) => sessions.map(s => <PaperTile key={keyOf(s)} s={s} {...p} />)
 
   return (
     <div className="cards">
-      {rows.map(({ machine: m, screens: used, desktops, loose }) => {
-        const shown = columns.map(({ screen, desktop }, i) => ({
+      {rows.map(({ machine: m, desktops, shown, loose }) => {
+        const own = columns.map(({ screen, desktop }, i) => ({
           screen, key: `${screen} ${desktop}`, label: `Screen ${screen}, desktop ${desktop}`,
           width: widthOf(desktops[i]!), content: desktops[i]!.length > 0 && tiles(desktops[i]!),
-        } satisfies Shown & { screen: number })).filter(d => used.includes(d.screen))
-        const screens = [...Map.groupBy(shown, d => d.screen)]
+        } satisfies Shown & { screen: number })).filter((_, i) => shown[i])
+        const screens = [...Map.groupBy(own, d => d.screen)]
         return (
           <section key={m.id} className={`mach ${colorOf(m)}`} aria-label={m.name}
             style={roomFor(widest<{ width: number }>([...screens.map(([, all]) => all), [{ width: widthOf(loose) }]]))}>

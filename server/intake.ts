@@ -4,6 +4,7 @@ import { type Db, tx } from './db.ts'
 import { HttpError } from './errors.ts'
 import { textOrNull, UNSHOWN } from './people.ts'
 import { dropPrivate, resolveProject } from './projects.ts'
+import { KNOWS_MACHINE, silentSince } from './wall.ts'
 
 // Text from a reporter as it is stored: on one line, without control characters, and not too long.
 export const clean = (text: string, max = 200): string =>
@@ -78,12 +79,13 @@ const MOST_SESSIONS = 1000 // of one person
 const MOST_IDLE_REPORTERS = 100 // of one person, without sessions
 
 // A reporter that is new may be one of many that came and went: those without sessions are cut to the
-// ones heard from last.
-function cutReporters(db: Db, person: string): void {
-  db.prepare(`DELETE FROM reporter WHERE person = ? AND id IN (
-      SELECT id FROM reporter r WHERE person = ? AND NOT EXISTS
+// ones heard from last. One that knows what its machine is stays, as in the sweep.
+function cutReporters(db: Db, person: string, now: number): void {
+  db.prepare(`DELETE FROM reporter WHERE person = :person AND id IN (
+      SELECT id FROM reporter r WHERE person = :person AND NOT ${KNOWS_MACHINE} AND NOT EXISTS
         (SELECT 1 FROM session s WHERE s.person = r.person AND s.reporter = r.id)
-      ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET ?)`).run(person, person, MOST_IDLE_REPORTERS)
+      ORDER BY last_seen DESC, rowid DESC LIMIT -1 OFFSET :most)`)
+    .run({ person, most: MOST_IDLE_REPORTERS, grey: silentSince(db, now) })
 }
 
 // The machine as the reporter's row holds it, with loadAt: when the report came that brought the load.
@@ -163,7 +165,7 @@ export function applyReport(db: Db, person: string, report: Report, now: number)
     dropPrivate(db, person)
     const { n } = db.prepare('SELECT count(*) AS n FROM session WHERE person = ?').get(person)!
     if (Number(n) > MOST_SESSIONS) throw new HttpError(400, `There are more than ${MOST_SESSIONS} sessions`)
-    if (!before) cutReporters(db, person)
+    if (!before) cutReporters(db, person, now)
     return { ok: true, projects }
   })
 }

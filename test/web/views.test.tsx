@@ -17,7 +17,7 @@ const ana = { id: 'ana', name: 'Ana' }
 
 const machine = (name: string, more: Partial<WallMachine> = {}): WallMachine => ({
   id: `m-${name}`, name, os: 'Linux', cores: 24, memoryBytes: 64 * 2 ** 30,
-  load: { cpu: 58, memory: 71, disk: 62, seenFrom: 'host' }, loadAt: NOW,
+  load: { cpu: 58, memory: 71, disk: 62, seenFrom: 'host' }, loadAt: NOW, loadOf: { cores: 24, memoryBytes: 64 * 2 ** 30 },
   verdict: { level: 'good', text: 'Room for 2 more' }, signal: 'live', lastSeen: NOW, ...more,
 })
 const session = (id: string, on: string | undefined, more: Partial<WallSession> = {}): WallSession => ({
@@ -152,24 +152,26 @@ describe('grid and list', () => {
   })
 
   test.each<View>(['grid', 'paper', 'needs-me'])('%s: how much of a machine is free, as an amount', async (view) => {
-    const TB = 2 ** 40
-    Object.assign(server.wall.machines[3]!, { diskBytes: 1.8 * TB, load: { cpu: 9, memory: 22, disk: 12, seenFrom: 'host' } })
-    Object.assign(server.wall.machines[2]!, { cores: 1 })
+    const [GB, TB] = [2 ** 30, 2 ** 40]
+    Object.assign(server.wall.machines[3]!, {
+      load: { cpu: 9, memory: 22, disk: 12, seenFrom: 'host' }, loadOf: { cores: 24, memoryBytes: 64 * GB, diskBytes: 1.8 * TB },
+    })
+    Object.assign(server.wall.machines[2]!, { loadOf: { cores: 1, memoryBytes: 64 * GB } })
     await show(view)
     expect(textOf(region('workstation'))).toContain('CPU 9% 24 cores Memory 22% 50 of 64 GB free Disk 12% 1.6 of 1.8 TB free')
     // Without the size of the disk, its percentage stands there alone.
     expect(textOf(region('mini'))).toMatch(/CPU 58% 1 core Memory 71% 19 of 64 GB free Disk 62%( [^\d]|$)/)
   })
 
-  test.each<View>(['grid', 'paper', 'needs-me'])("%s: a virtual machine's load is a part of its own sizes", async (view) => {
-    const vm = { cores: 4, memoryBytes: 8 * 2 ** 30 }
-    Object.assign(server.wall.machines[1]!, { load: { cpu: 9, memory: 50, disk: 12, seenFrom: 'vm' }, diskBytes: 2 ** 40, vm })
+  test.each<View>(['grid', 'paper', 'needs-me'])("%s: a load is a part of its own reporter's sizes, and not of the machine's", async (view) => {
+    const loadOf = { cores: 4, memoryBytes: 8 * 2 ** 30 }
+    Object.assign(server.wall.machines[1]!, { load: { cpu: 9, memory: 50, disk: 12, seenFrom: 'vm' }, loadOf })
     await show(view)
     expect(textOf(region('macbook'))).toMatch(/CPU 9% 4 cores Memory 50% 4 of 8 GB free Disk 12% Seen from inside Docker/)
   })
 
   test('sizes that are not known are not said', async () => {
-    Object.assign(server.wall.machines[3]!, { cores: 0, memoryBytes: 0, diskBytes: 0 })
+    server.wall.machines[3]!.loadOf = { cores: 0, memoryBytes: 0, diskBytes: 0 }
     await show()
     expect(textOf(region('workstation'))).toContain('CPU 58% Memory 71% Disk 62% ')
     expect(textOf(region('workstation'))).not.toMatch(/free (Memory|Disk)|GB|cores/)
@@ -186,19 +188,20 @@ describe('grid and list', () => {
     expect(textOf(within(region('workstation')).getByRole('group', { name: 'Desktop 2' }))).toContain('free')
   })
 
-  // The grid shares its columns, so it keeps the place of a screen that a machine does not use.
+  // The grid shares its columns, so it keeps the place of a screen that a machine does not use, and of a
+  // desktop after its last one. Once the columns are broken up, those marked here go.
   test.each<[View, string[]]>([
-    ['grid', ['empty', 'empty', 'empty', 'full', 'free']], ['paper', ['full', 'free']],
-  ])('%s: free is said of the screens that the machine uses, and of no other', async (view, expected) => {
+    ['grid', ['empty, spare', 'empty, spare', 'empty, spare', 'free', 'full', 'free, spare']], ['paper', ['free', 'full']],
+  ])('%s: a machine shows its own desktops, up to the last one that it uses', async (view, expected) => {
     server.wall.sessions[0]!.place = { screen: 2, desktop: 1, order: '' } // workstation uses both screens
-    server.wall.sessions.push(session('b-two', 'macbook', at(2, 2, ''))) // and so does macbook
+    server.wall.sessions.push(session('b-two', 'macbook', at(2, 3, ''))) // and so does macbook
     server.wall.machines.push(machine('spare'))
-    server.wall.sessions.push(session('s-one', 'spare', at(2, 1, ''))) // this one the second alone
+    server.wall.sessions.push(session('s-one', 'spare', at(2, 2, ''))) // this one the second alone
     await show(view)
-    // What stands in each desktop's cell, and whether it has a frame. Screen 1 has the desktops 1 to 3,
-    // screen 2 the desktops 1 and 2.
+    // What stands in each desktop's cell, and whether it has a frame. Both screens have the desktops 1 to 3.
     const cells = [...region('spare').querySelectorAll('.place')]
-    expect(cells.map(c => /free$/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')).toEqual(expected)
+    expect(cells.map(c => (/free$/.test(c.textContent) ? 'free' : c.textContent ? 'full' : 'empty')
+      + (c.classList.contains('spare') ? ', spare' : ''))).toEqual(expected)
     for (const cell of cells) if (!cell.textContent) expect(cell.childElementCount + cell.attributes.length).toBe(2) // class and style
   })
 
@@ -337,7 +340,7 @@ describe('what a session is about', () => {
       expect(said(/ORCH-2/)).toMatch(/fix,? ~\/dev\/notes\/$/) // the folder once, and no second time as the text
       expect(said(/ORCH-3/)).toMatch(/fix$/)
       expect(said(/ORCH-4/)).toMatch(/fix,? Usage limit,? Another title/)
-      expect(tile(/ORCH-4/).title).toMatch(/\nUsage limit\nAnother title$/)
+      expect(tile(/ORCH-4/).title).toMatch(/\nUsage limit\nAnother title(\nOrchard)?$/)
     })
 
   // The reporter knows no time zone but its own, and in a container that is not the person's.
@@ -400,8 +403,13 @@ describe('paper drawing', () => {
     expect(textOf(card)).toContain('Room for 2 more')
     const desktop = within(card).getByRole('group', { name: 'Screen 1, desktop 1' })
     expect(tiles(desktop)).toEqual(['w-one', 'w-two'])
-    expect(textOf(tile(/w-one/, desktop))).toContain('Needs you 12m S1D1P2 LAMP-4-05 · design')
+    expect(textOf(tile(/w-one/, desktop))).toContain('Needs you 12m S1D1P2 LAMP-4-05 design Asks')
     expect(textOf(tile(/w-one/, desktop))).toContain('Lantern · Personal · ctx 61%')
+    // Each line can be cut, so all of it stands in the title too.
+    expect(tile(/w-one/, desktop).title.split('\n')).toEqual([
+      'Needs you, 12 min, S1D1P2', 'LAMP-4-05 · design', 'Asks which of two interfaces to keep', 'summary of w-one',
+      'Lantern · Personal · ctx 61%',
+    ])
     expect(tiles(within(region('macbook')).getByRole('group', { name: 'Not placed' }))).toEqual(['b-loose'])
     expect(within(region('mini')).queryAllByRole('group')).toEqual([])
   })

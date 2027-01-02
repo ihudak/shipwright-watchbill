@@ -26,21 +26,56 @@ export const usual: Look = (i, now) => ({
 })
 // The least that a card can say, and the most.
 export const quiet: Look = () => ({ state: 'done', summary: '' })
-export const loud: Look = (_, now) => ({
-  state: 'needs-you', reason: 'Asks which of the two interfaces for reading lists it is to keep, and why',
+export const loud: Look = (i, now) => ({
+  ...(i % 2
+    ? { state: 'stopped', reason: 'Usage limit' }
+    : { state: 'needs-you', reason: 'Asks which of the two interfaces for reading lists it is to keep, and why' }),
   summary: 'Export of reading lists with all their books, in the order of the shelf',
-  epic: { key: 'LAMP-010-021', title: 'Export' }, command: { name: 'conformance', works: true, startedAt: at(now, 50) },
-  details: { repo: 'bookstore-warehouse-api', contextPercent: 88, plan: 'Enterprise' },
+  epic: { key: 'LAMP-010-02-13', title: 'Export' },
+  command: { name: 'promote-decisions', works: true, startedAt: at(now, 50) },
+  details: {
+    repo: 'bookstore-warehouse-api', contextPercent: 100, plan: 'Enterprise',
+    limits: [{ name: '7 d', percent: 100, resetsAt: at(now, -3 * 24 * 60) }],
+  },
 })
 
-const LAMP = { id: '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01', name: 'Lantern', key: 'wbp_example-lantern' }
+const LAMP = { id: '7d2f8c1a-6d4e-4f0a-9b7c-2e5a1d8c4b01', name: 'Lantern and Bookshop', key: 'wbp_example-lantern' }
+const FULL = { cpu: 100, memory: 97, disk: 50 }
 
-// One reporter for each machine. Call the function again for the next report of the same wall. busy: its
-// machines are as full as can be.
-function wallOf(desks: Desk[]) {
+// What is reported, each time by the same reporters. Without a look it is as at the start. busy: the machines
+// are as full as can be.
+type Next = (now: number, look?: Look, busy?: boolean) => Report[]
+
+// The wall of a real desk, as the simulator has it. Its sessions stay, whatever they are made to do.
+function simulated(): Next {
+  const first = createSimulation({ wall: 'screens', names: 'all', scope: 'everything', seed: 1 }).next(Date.now())
+  let seq = 0
+  return (now, look, busy) => {
+    let i = 0
+    seq++
+    return first.map((report) => {
+      const sessions = !look ? report.sessions
+        : report.sessions.map(({ id, kind, since, startedAt, repo, place, details }): ReportedSession => {
+          const does = look(i++, now)
+          return {
+            id, kind, since, startedAt, repo, ...(place && { place }), ...(does.epic && { project: LAMP.id }), ...does,
+            details: { folder: details!.folder, ...does.details },
+          }
+        })
+      const machine = report.machine!
+      return {
+        ...report, sessions, reporter: { ...report.reporter, seq }, ...(look && { projects: [LAMP] }),
+        machine: { ...machine, load: { ...machine.load!, ...(busy && FULL) } },
+      }
+    })
+  }
+}
+
+// One reporter for each machine.
+function wallOf(desks: Desk[]): Next {
   const ids = desks.map(() => randomUUID())
   let seq = 0
-  return (now: number, look: Look = usual, busy = false): Report[] => {
+  return (now, look = usual, busy = false) => {
     let i = 0
     seq++
     return desks.map(({ name, screens = [], loose = 0 }, n) => {
@@ -51,7 +86,7 @@ function wallOf(desks: Desk[]) {
         machine: {
           name, os: 'Debian 13', arch: 'x86_64', cores: 16, memoryBytes: 125 * GB, diskBytes: 1843 * GB,
           load: {
-            ...(busy ? { cpu: 100, memory: 97, disk: 50 } : { cpu: 9 + n * 30, memory: 22 + n * 24, disk: 12 + n * 28 }),
+            ...(busy ? FULL : { cpu: 9 + n * 30, memory: 22 + n * 24, disk: 12 + n * 28 }),
             seenFrom: 'host', sessionsMemoryBytes: 8 * GB,
           },
         },
@@ -73,13 +108,19 @@ const EVERY_DESKTOP = [[3, 3, 3, 3], [3, 3, 3, 3]]
 
 export const WALLS = {
   one: () => wallOf([{ name: 'workstation', screens: [[1]] }]),
-  // The wall of a real desk, as the simulator has it.
-  screens: () => {
-    const simulation = createSimulation({ wall: 'screens', names: 'all', scope: 'everything', seed: 1 })
-    return (now: number, _look?: Look, _busy?: boolean) => simulation.next(now)
-  },
+  screens: simulated,
   four: () => wallOf(['homeserver', 'macbook', 'mini', 'workstation'].map(name => ({ name, screens: EVERY_DESKTOP }))),
   // And a desktop that is free, two sessions without a place, and a machine without any.
   five: () => wallOf([{ name: 'macbook', loose: 2 }, { name: 'mini' }, { name: 'workstation', screens: [[5, 0, 2]], loose: 1 }]),
+  // One machine with a single session beside one with eight desktops, and one that uses the last of a screen.
+  eight: () => wallOf([
+    { name: 'macbook', screens: [[1]] }, { name: 'mini', screens: [[], [0, 1]] },
+    { name: 'workstation', screens: [[1, 1, 2, 1, 1, 1, 0, 1], [2, 2]] },
+  ]),
+  // Small ones, for which there is room again where the list, or the load, has gone out of the way.
+  pair: () => wallOf([{ name: 'workstation', screens: [[2], [1]] }]),
+  uneven: () => wallOf([{ name: 'workstation', screens: [[3, 1]] }]),
+  // Five sessions beside each other take a whole number of pixels, so that they can fit to the pixel.
+  exact: () => wallOf([{ name: 'workstation', screens: [[3, 2], [1]] }]),
 }
 export type WallName = keyof typeof WALLS

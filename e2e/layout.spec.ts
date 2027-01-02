@@ -7,6 +7,8 @@ import { loud, type Look, quiet, type WallName, WALLS } from './walls.ts'
 
 const WIDTHS = [390, 800, 1100, 1400, 1706, 2560]
 const REM = 16
+// The system's own, a wide one, and the widest that every system has.
+const FONTS = ['system-ui', 'Verdana, "DejaVu Sans", sans-serif', 'monospace']
 
 // A server of its own with this wall on it, and the page of its owner. report: another look of the wall.
 async function open(browser: Browser, name: WallName) {
@@ -56,10 +58,13 @@ const look = (page: Page) => page.evaluate(() => {
   }
   const all = (from: Element, what: string) => [...from.querySelectorAll(what)]
   // The heads and the labels go by giving them, or the line that holds them, no height.
-  const seen = (e: Element) => [e, e.closest('.heads .line') ?? e].every(one => one.getBoundingClientRect().height > 1)
+  const seen = (e: Element) => [e, e.closest('.heads .line') ?? e, e.closest('.spare') ?? e].every((one) => {
+    const { width, height } = one.getBoundingClientRect()
+    return width > 1 && height > 1
+  })
 
   // Whatever holds something on the wall, and every text that is never shortened.
-  const whole = '.mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .top, .when, .top > .slot'
+  const whole = '.mach, .host, .body, .place, .desk, .flat, button, .mini, .loads, h2, .card > *, .top > *'
   const texts = '.load > *, .verdict span, .dl, .ch, .host > .slot, h2'
   const cut = all(main, `${whole}, ${texts}`).filter(seen).flatMap((e) => {
     const own = e.getBoundingClientRect()
@@ -89,6 +94,8 @@ const look = (page: Page) => page.evaluate(() => {
   const list = main.querySelector('.side')
   return {
     cut,
+    // Lines of a card that it does not hold.
+    lost: cut.filter(text => / cut by (top|s card)/.test(text)),
     sideways: [document.scrollingElement!, ...all(document.body, '*')]
       .filter(e => e === document.scrollingElement ? e.scrollWidth > innerWidth
         : /auto|scroll/.test(getComputedStyle(e).overflowX) && e.scrollWidth > e.clientWidth).map(e => e.className || e.tagName),
@@ -98,7 +105,7 @@ const look = (page: Page) => page.evaluate(() => {
     // A machine that is one row, and in the grid its load and its desktops side by side.
     machines: all(main, '.mach, section.row').map((m): Machine => ({
       ...box(m), name: m.getAttribute('aria-label')!, load: box(m.querySelector('.host')!), cards: all(m, 'button').length,
-      desks: all(m, '.place[role=group]').map(d => ({
+      desks: all(m, '.place[role=group]').filter(seen).map(d => ({
         ...box(d.querySelector('.desk')!), label: d.getAttribute('aria-label')!,
         cards: all(d, 'button').map(b => ({ ...box(b), place: /S\d+D\d+P\d+/.exec((b as HTMLElement).title)![0] })),
       })),
@@ -114,6 +121,17 @@ const rows = (boxes: Box[]) => new Set(boxes.map(b => Math.round(b.top))).size
 const screenOf = (d: Desk) => /screen (\d+)/i.exec(d.label)?.[1] ?? '1'
 const byScreen = (m: Machine) => [...Map.groupBy(m.desks, screenOf).values()]
 
+// The desktops that a machine shows by itself: on each of its screens from the first that any machine uses
+// to the last that it uses itself.
+function ownDesks(wall: Wall, here: Wall['sessions']): [string, number][] {
+  const on = (sessions: Wall['sessions'], screen: number) =>
+    sessions.flatMap(s => s.place?.screen === screen ? [s.place.desktop] : [])
+  return [...new Set(here.flatMap(s => s.place?.screen ?? []))].sort().flatMap((screen) => {
+    const first = Math.min(...on(wall.sessions, screen))
+    return Array.from({ length: Math.max(...on(here, screen)) - first + 1 }, (_, i): [string, number] => [String(screen), first + i])
+  })
+}
+
 // What holds at every width and for every wall.
 function holds(wall: Wall, seen: Seen, where: string) {
   expect(seen.cut, where).toEqual([])
@@ -127,6 +145,7 @@ function holds(wall: Wall, seen: Seen, where: string) {
     // Screen by screen, desktop by desktop, from left to right.
     const places = here.flatMap(s => s.place ? [`S${s.place.screen}D${s.place.desktop}${s.place.order.split(' ')[0]}`] : [])
     expect(m.desks.flatMap(d => d.cards.map(c => c.place)), where).toEqual(places.sort())
+    if (!seen.heads.length) expect(m.desks.map(d => [screenOf(d), Number(/\d+$/.exec(d.label)![0])]), where).toEqual(ownDesks(wall, here))
     for (const d of m.desks) {
       expect(inOrder(d.cards), `${where}: ${m.name}, ${d.label}`).toBe(true)
       // One that is free is as high as those beside it.
@@ -160,22 +179,31 @@ for (const name of Object.keys(WALLS) as WallName[])
           }
         }
       }
-      if (name === 'screens') return
-      // Whatever the sessions do, and however full their machines are, each card stays where it is.
+      // Whatever the sessions say, in whatever font, and however full their machines are, each card stays
+      // where it is and holds all its lines.
       for (const view of ['paper', 'grid'] as const) {
         await show(view)
+        const heights: unknown[] = []
         const stand = async (doing: Look, word: string, busy: boolean) => {
           await report(doing, busy)
           await expect(page.locator('.mach button, .matrix button').filter({ hasText: word })).toHaveCount(wall.sessions.length)
-          const at: Record<number, unknown> = {}
-          for (const width of WIDTHS) {
-            await page.setViewportSize({ width, height: 950 })
-            at[width] = (await look(page)).machines
+          const at: Record<string, Machine[]> = {}
+          for (const font of FONTS) {
+            await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+            for (const width of WIDTHS) {
+              await page.setViewportSize({ width, height: 950 })
+              const { machines, lost } = await look(page)
+              expect(lost, `${name}, ${view}, ${width}, ${font}`).toEqual([])
+              at[`${width}, ${font}`] = machines
+            }
+            heights.push(WIDTHS.map(width => at[`${width}, ${font}`]!
+              .flatMap(m => m.desks.flatMap(d => d.cards.map(c => Math.round(c.bottom - c.top))))))
           }
           return at
         }
         const before = await stand(quiet, 'Done', false)
-        expect(await stand(loud, 'LAMP-010-021', true), `${name}, ${view}`).toEqual(before)
+        expect(await stand(loud, 'LAMP-010-02-13', true), `${name}, ${view}`).toEqual(before)
+        for (const other of heights) expect(other, `${name}, ${view}: the font`).toEqual(heights[0])
       }
     } finally {
       await close()
@@ -258,3 +286,52 @@ test('at which widths the wall of two screens gives way', async ({ browser }) =>
     await close()
   }
 })
+
+// Where the list or a load goes out of the way, there is suddenly more room.
+for (const name of ['pair', 'uneven', 'screens', 'four'] as const)
+  test(`a narrower window never brings back what has gone: ${name}`, async ({ browser }) => {
+    const { page, show, close } = await open(browser, name)
+    try {
+      await show('grid')
+      let before = { heads: true, width: Infinity, list: true }
+      for (let width = 2600; width >= 330; width -= name === 'four' ? 30 : 10) {
+        await page.setViewportSize({ width, height: 950 })
+        const now = await page.evaluate(() => {
+          const box = (what: string) => document.querySelector(what)!.getBoundingClientRect()
+          return { heads: box('.heads .line').height > 1, width: box('main').width, list: box('.side').left > box('.matrix').right }
+        })
+        expect(now.width, `${width}`).toBeLessThan(before.width)
+        expect([now.heads && !before.heads, now.list && !before.list], `${width}`).toEqual([false, false])
+        before = now
+      }
+      expect(before).toMatchObject({ heads: false, list: false })
+    } finally {
+      await close()
+    }
+  })
+
+// Where something fits to the pixel, its parts, each rounded, could be wider than the whole.
+for (const [name, fits, rowsBefore] of [
+  ['exact', (seen: Seen) => seen.list!.left > seen.machines[0]!.right, 1],
+  ['eight', (seen: Seen) => rows(byScreen(seen.machines[2]!)[0]!) === 1, 2],
+] as const)
+  test(`no row breaks at one width alone: ${name}`, async ({ browser }) => {
+    const { page, show, close } = await open(browser, name)
+    try {
+      await show('grid')
+      const at = async (width: number) => {
+        await page.setViewportSize({ width, height: 950 })
+        return look(page)
+      }
+      const most = (seen: Seen) => Math.max(...seen.machines.flatMap(byScreen).map(rows))
+      let [before, from] = [700, 1706]
+      while (from - before > 1) {
+        const middle = Math.floor((before + from) / 2)
+        if (fits(await at(middle))) from = middle
+        else before = middle
+      }
+      expect([most(await at(before)), most(await at(from)), most(await at(from + 1))], `${from}`).toEqual([rowsBefore, 1, 1])
+    } finally {
+      await close()
+    }
+  })
