@@ -1,12 +1,16 @@
 // What stands there when a page cannot be drawn, such as one that is older than the server.
 import { Component, type ReactNode } from 'react'
-import { page } from '../fresh.ts'
+import { cannotGoOn, page } from '../fresh.ts'
 
 export class Boundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   override state = { failed: false }
 
   static getDerivedStateFromError() {
     return { failed: true }
+  }
+
+  override componentDidCatch() {
+    cannotGoOn()
   }
 
   override render() {

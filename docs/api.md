@@ -165,10 +165,10 @@ direction of text (U+202A to U+202E, U+2066 to U+2069).
   no `window`, and the note in the panel of the session: what the other fields do not say.
 - `window`: what the limit is of: `5h` for five hours, `7d` for seven days, `month` for a month. Without it
   the pages show the name and the percentage, and conclude nothing.
-- `model`: the name of the model, such as `Opus`, where the limit is that of one model alone.
+- `model`: the name of the model, such as `Opus`, where the limit is that of one model alone. `opus` is the same.
 - `percent`: how much of it is used. Of a budget too.
-- `spent` and `budget`: of a budget, what is spent of it and how much it is. The pages show an amount only
-  where they have both.
+- `spent` and `budget`: of a budget, what is spent of it and how much it is. An amount needs both: with one of
+  them alone the pages show the percentage.
 - `currency`: that of the two amounts, in the three capital letters of ISO 4217, such as `EUR`. Without it they
   are US dollars.
 - `resetsAt`: when it starts again. Leave it out where you do not know it. Where it has passed and you know
@@ -184,6 +184,11 @@ What the pages conclude:
   to the pages.
 - Sessions that tell the same end of their seven days (`7d` without a `model`, up to a minute apart) belong
   to one account, also where only some of them have an `accountId`.
+- Sessions without an `accountId` that tell no end of seven days stand together where their five hours end at
+  the same time. Those that tell a `month` and nothing else stand together where `budget` and `currency` are the
+  same. An end that has passed puts nothing together.
+- An account is called by its `organization`, and else by its `account`. An organization called
+  `…'s Organization`, as Claude names that of one person, is not shown.
 - An `account` without `accountId`, `plan` and `limits` is another way of paying, such as an API key or a cloud
   provider, and its name is what it is called by.
 

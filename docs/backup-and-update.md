@@ -71,8 +71,12 @@ database that a newer one has changed.
 reporter sends. But an older server refuses a whole report that holds something it does not know, and the
 sessions of that machine turn to *No signal* until the server is updated too.
 
-Pages that are open load themselves anew after the update, as soon as nobody has the pointer or the focus
-in them.
+Pages that are open load themselves anew after the update, once nobody has used them for five minutes. A page
+waits longer where something would be lost: with a panel open, something typed, or a key that is shown only
+once.
+
+**After the first update to a version that does this, load each open page by hand once**, also on a screen
+at the wall: a page from before does not know how.
 
 First note the version that you run now, in case you want to go back. Where you build the image
 yourself, it is the commit in your folder:

@@ -280,7 +280,7 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .limit .track { display: block; height: 4px; margin-top: .1rem }
 /* "starts again 14:20", "again 14:20", "14:20" */
 @container (width < 32rem) { .limit .starts { display: none } }
-@container (width < 28rem) { .limit .again { display: none } }
+@container (width < 28rem) { .limit :is(.again, .monthly) { display: none } }
 
 /* Paper drawing. A machine takes the room of its widest screen, and its share of what is left in the row.
    One with little on it, alone in a row, does not spread over the whole of a large window. */
@@ -470,7 +470,7 @@ legend { margin-bottom: .4rem }
   /* A line for each subscription. One that is pressed opens, and has a line for each of its limits. */
   .sub.open { --lines: 8.6rem }
   .sub.open .limits { grid-template-columns: minmax(0, 1fr); height: 6.15rem }
-  .sub.open .limit :is(.starts, .again) { display: inline }
+  .sub.open .limit :is(.starts, .again, .monthly) { display: inline }
   .sub:not(.open) { --lines: 1.3rem }
   .sub:not(.open) > :not(.whose, p) { display: none }
   /* Between the place and the state there is no room for the work, which has a folder to show. */

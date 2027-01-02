@@ -130,12 +130,13 @@ function barsOf(limits: Limit[]): Limit[] {
   return [...limits.slice(0, PLACES - 1), rest.reduce((a, b) => (b.percent ?? 0) > (a.percent ?? 0) ? b : a)]
 }
 
-// Where there is little room, "starts again" goes word by word, and the time stays.
+// Where there is little room, "starts again" goes word by word, and "monthly" before something else: the time
+// stays, and that it is used up.
 const Bar = ({ limit: { percent, lead, strong, tail } }: { limit: Limit }) => (
   <div className={`limit ${percent === undefined ? 'unknown' : level('memory', percent)}`}>
     <span className="words">
       {lead}{strong && <b>{lead && ' '}{strong}</b>}
-      <span>{tail.split(/(starts |again )/).map((part, i) => i % 2 ? <span key={i} className={part.trim()}>{part}</span> : part)}</span>
+      <span>{tail.split(/(starts |again | monthly(?=,))/).map((part, i) => i % 2 ? <span key={i} className={part.trim()}>{part}</span> : part)}</span>
     </span>
     <span className="track"><u style={{ width: `${Math.floor(percent ?? 0)}%` }} /></span>
   </div>

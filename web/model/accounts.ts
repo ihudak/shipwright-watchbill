@@ -32,10 +32,19 @@ const [HOURS, DAYS, MONTH] = ['5h', '7d', 'month'] as const
 const WINDOWS = { [HOURS]: '5 hours', [DAYS]: '7 days', [MONTH]: 'Budget' }
 const names = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
+// One session can say opus, and another Opus.
+const modelOf = ({ model }: Kind): string | undefined => model && `${model[0]!.toUpperCase()}${model.slice(1)}`
 // The name stands there only where nobody says what the limit is of.
-const labelOf = ({ name, window, model }: Kind): string => [window ? WINDOWS[window] : name, model].filter(Boolean).join(', ')
+const labelOf = (limit: Kind): string => [limit.window ? WINDOWS[limit.window] : limit.name, modelOf(limit)].filter(Boolean).join(', ')
 // The same for all readings of one limit.
-const limitKey = ({ name, window, model }: Kind): string => JSON.stringify([window ?? null, window ? null : name, model ?? null])
+const limitKey = ({ name, window, model }: Kind): string =>
+  JSON.stringify([window ?? null, window ? null : name, model?.toLowerCase() ?? null])
+
+// As the browser writes this currency: whole where it is whole. What is spent is cut and not rounded, since a
+// budget of which a cent is left is not used up.
+const money = (amount: number, currency = 'USD'): string => new Intl.NumberFormat('en', {
+  style: 'currency', currency, roundingMode: 'trunc', trailingZeroDisplay: 'stripIfInteger',
+}).format(amount)
 
 // The order of the bars: it is never that of the numbers.
 const rank = ({ window, model }: Kind): number => !window ? 4 : model ? 3 : Object.keys(WINDOWS).indexOf(window)
@@ -63,13 +72,13 @@ export function goesOnAt(limits: Given[], since: string): string | undefined {
 
 // What one reading says now. Where its end has passed, nothing is used any more.
 export function readingOf(limit: Given, now: string) {
-  const { percent, resetsAt, spent, budget } = limit
+  const { percent, resetsAt, spent, budget, currency } = limit
   const free = resetsAt !== undefined && byTime(resetsAt, now) <= 0
-  const whole = (amount: number) => `$${Math.floor(amount)}`
   return {
     label: labelOf(limit), free, percent: free ? 0 : percent,
     when: resetsAt && again(resetsAt, now),
-    amount: !free && spent !== undefined && budget !== undefined ? `${whole(spent)} of ${whole(budget)}` : undefined,
+    amount: !free && spent !== undefined && budget !== undefined
+      ? `${money(spent, currency)} of ${money(budget, currency)}` : undefined,
     period: limit.window === MONTH ? ' monthly' : '',
   }
 }
@@ -124,7 +133,7 @@ function limitOf(kind: Kind, readings: Reading[], decides: boolean, now: string)
   return {
     ...known, resetsAt, percent, at: held.map(r => r.at).sort(byTime).at(-1)!,
     // The amount of a month says by itself what it is.
-    lead: amount && window === MONTH && !model ? '' : full && !amount ? model ?? label : label,
+    lead: amount && window === MONTH && !model ? '' : full && !amount ? modelOf(kind) ?? label : label,
     strong: amount ?? (full ? 'used up' : `${Math.floor(percent)}%`),
     tail: (amount ? `${period}${full ? ', used up' : ''}` : '') + (when ? `${full ? ' until' : ', starts again'} ${when}` : ''),
   }
@@ -157,7 +166,7 @@ function keysOf(own: WallSession[], now: string): Map<WallSession, string | unde
     }
     if (hours !== undefined) return [s, keyOfEnd(HOURS, hours)]
     const only = limits.every(l => l.window === MONTH && !l.model && !readingOf(l, now).free)
-    if (only && limits[0]?.budget !== undefined) return [s, `budget ${limits[0].budget}`]
+    if (only && limits[0]?.budget !== undefined) return [s, `budget ${money(limits[0].budget, limits[0].currency)}`]
     // What is paid another way, such as with an API key, has the name of that way and no plan.
     return [s, account && !plan && !limits.length ? `way ${account}` : undefined]
   }))
@@ -199,7 +208,7 @@ const byKey = (a: string, b: string): number => {
 }
 
 function apartOf(key: string, limits: Known[], now: string): string | undefined {
-  if (key.startsWith('budget ')) return `$${Math.floor(Number(key.slice('budget '.length)))} monthly`
+  if (key.startsWith('budget ')) return `${key.slice('budget '.length)} monthly`
   for (const [window, words] of [[DAYS, 'seven days end'], [HOURS, 'five hours end']]) {
     const end = limits.find(l => l.window === window && !l.model)?.resetsAt
     if (end !== undefined && byTime(end, now) > 0) return `${words} ${again(end, now)}`

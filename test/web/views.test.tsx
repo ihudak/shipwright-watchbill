@@ -555,7 +555,7 @@ describe('the panel', () => {
     contextPercent: ['Context 61%'], contextWindow: ['window 1M'], tokensIn: ['in 610k'], tokensOut: ['out 11k'],
     costUsd: ['Cost $4.20'], model: ['Opus 5.6'], effort: ['effort high'], thinking: ['thinking on'],
     agent: ['Agent design-reviewer'], account: ['work account'], plan: ['Enterprise'],
-    limits: ['5 hours 42% starts again 13:56', '7 days, Opus 93% shared by all', 'Budget 8% $42 of $500 monthly', 'tokens 3%'],
+    limits: ['5 hours 42% starts again 13:56', '7 days, Opus 93% shared by all', 'Budget 8% $42.42 of $500 monthly', 'tokens 3%'],
     organization: ['Orchard Ltd'], limitsAt: ['as of 14 min ago'],
     claudeVersion: ['Claude Code 2.1.358'], shipwrightVersion: ['Shipwright 1.212.1'], name: ['Name S1D1P10 later on'],
     title: ["Claude's title Login fails at night"],
@@ -705,6 +705,8 @@ test('a project without a name is shown by its id', async () => {
 })
 
 describe('after an update of the server', () => {
+  beforeEach(() => sessionStorage.clear())
+  afterEach(() => sessionStorage.clear())
   test('a page that cannot show what it gets says so, with a button that loads it anew', async () => {
     const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
     vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -715,22 +717,25 @@ describe('after an update of the server', () => {
     expect(textOf(screen.getByRole('main'))).toContain('This page cannot go on. Where the server was updated, loading the page anew helps.')
     await user.click(screen.getByRole('button', { name: 'Load the page anew' }))
     expect(reload).toHaveBeenCalledTimes(1)
+    // And where nobody presses it, by itself.
+    await pass(4 * 60_000)
+    expect(reload).toHaveBeenCalledTimes(1)
+    await pass(2 * 60_000)
+    expect(reload).toHaveBeenCalledTimes(2)
   })
 
   test('it loads anew by itself, by what any answer says of the version', async () => {
+    vi.resetModules() // the page before could not go on, and knows that
+    const [{ page }, { App }] = [await import('../../web/fresh.ts'), await import('../../web/App.tsx')]
     const reload = vi.spyOn(page, 'reload').mockImplementation(() => {})
     server.version = 'one'
-    await show()
-    document.documentElement.dispatchEvent(new Event('pointerleave')) // that of the tests before
-    await pass(120_000)
+    render(<App />)
+    await pass(1000)
+    await pass(6 * 60_000)
     expect(reload).not.toHaveBeenCalled()
     server.version = 'two'
-    await Stream.last.tell('change')
-    await pass(1000)
-    expect(reload).toHaveBeenCalled()
-    server.version = 'one'
-    await Stream.last.tell('change')
-    await pass(1000)
+    await pass(2 * 60_000) // it asks by itself
+    expect(reload).toHaveBeenCalledTimes(1)
   })
 })
 
@@ -1612,7 +1617,7 @@ describe('the subscriptions', () => {
     sessions(max, team, max, { ...seat, limits: [month(425, 1000)], limitsAt: before(1) }, undefined)
     await show(view)
     expect(cards()).toEqual([
-      'Bookstore Ltd Enterprise + Room left 1 session, 1 works $425 of $1000 monthly',
+      'Bookstore Ltd Enterprise + Room left 1 session, 1 works $425 of $1,000 monthly',
       'Marko Max – Filling up 2 sessions, 2 work · nearest to its limit 5 hours 62% , starts again 14:20 7 days 81% , starts again Sun 06:40',
       'Orchard Ltd Team + Room left 1 session, 1 works · as of 25 min ago 5 hours 5% , starts again 14:20 7 days 6% , starts again Sun 06:40',
     ])

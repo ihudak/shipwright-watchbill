@@ -20,9 +20,9 @@ const TEAM = '00ff9a0b7d42f386'
 // What a limit is of. Its name is a text for a person, and must lead nobody to anything.
 const WHAT = { '5h': { window: '5h' }, '7d': { window: '7d' }, '7d-opus': { window: '7d', model: 'Opus' }, month: { window: 'month' } } as const
 type Given = NonNullable<Details['limits']>[number]
-const limit = (what: keyof typeof WHAT, percent: number, ends?: number, money?: [spent: number, all: number]): Given => ({
+const limit = (what: keyof typeof WHAT, percent: number, ends?: number, money?: [spent: number, budget: number, currency?: string]): Given => ({
   name: '7d usage', ...WHAT[what], percent, ...(ends !== undefined && { resetsAt: iso(ends) }),
-  ...(money && { spent: money[0], budget: money[1] }), note: '$1.00 / $2.00 monthly',
+  ...(money && { spent: money[0], budget: money[1], ...(money[2] && { currency: money[2] }) }), note: '$1.00 / $2.00 monthly',
 })
 const max = (limits?: Given[], at = -1, more: Details = {}): Details =>
   ({ accountId: MAX, account: 'Ana', plan: 'Max', ...(limits && { limits, limitsAt: iso(at) }), ...more })
@@ -83,11 +83,13 @@ describe('the accounts', () => {
       budget(4, 50), session({ limits: [limit('5h', 5, 60)] }), session({ limits: [limit('5h', 6, 60.2)] }),
     ]
     expect(of(...all).map(a => [a.name, a.sessions.length, bars(a).at(-1)])).toEqual([
-      ['Another account', 2, '$410 of $1000 monthly'], ['Another account', 1, '$4 of $50 monthly'],
+      ['Another account', 2, '$410 of $1,000 monthly'], ['Another account', 1, '$4 of $50 monthly'],
       ['Another account', 2, '7 days, not known'],
       ['Another account', 1, '7 days 20%, starts again Tue 06:40'], ['Another account', 2, '7 days 20%, starts again Tue 23:20'],
     ])
     expect(new Set(of(...all).map(a => a.key)).size).toBe(5)
+    expect(of(budget(4, 50), budget(4, 50, { limits: [limit('month', 8, undefined, [4, 50, 'EUR'])] })).map(a => a.apart))
+      .toEqual(['$50 monthly', '€50 monthly'])
     // What says neither limits nor account has no card.
     expect(unknown(...all)).toEqual(rest)
   })
@@ -137,16 +139,23 @@ describe('the limits of an account', () => {
       limit('month', 42.5, undefined, [425, 1000]), limit('7d-opus', 12, 2000), limit('7d', 81.9, 2700), limit('5h', 62, 140),
     ])))
     expect(bars(one)).toEqual([
-      '5 hours 62%, starts again 14:20', '7 days 81%, starts again Mon 09:00', '$425 of $1000 monthly',
+      '5 hours 62%, starts again 14:20', '7 days 81%, starts again Mon 09:00', '$425 of $1,000 monthly',
       '7 days, Opus 12%, starts again Sun 21:20',
     ])
   })
 
-  test.each<[[number, number] | undefined, string]>([
-    [[42.42, 500], '$42 of $500 monthly'], [[999.99, 1000], '$999 of $1000 monthly'], [undefined, 'Budget 8%'],
+  test.each<[[number, number, string?] | undefined, string]>([
+    [[42.42, 500], '$42.42 of $500 monthly'], [[999.999, 1000], '$999.99 of $1,000 monthly'], [undefined, 'Budget 8%'],
+    [[425, 1000, 'EUR'], '€425 of €1,000 monthly'], [[42.5, 1000, 'EUR'], '€42.50 of €1,000 monthly'],
+    [[4200.9, 10_000, 'JPY'], '¥4,200 of ¥10,000 monthly'], [[1, 2, 'QXZ'], 'QXZ\u00a01 of QXZ\u00a02 monthly'],
   ])('a budget of %j is %s: what is spent is cut, and not rounded, and no end is made up', (money, said) => {
     expect(bars(of(session(max([limit('month', 8, undefined, money)])))[0])).toEqual([said])
     expect(bars(of(session(max([limit('month', 8, 60, money)])))[0])).toEqual([`${said}, starts again 13:00`])
+  })
+
+  test('an amount needs both values', () => {
+    for (const one of [{ spent: 5 }, { budget: 50 }])
+      expect(bars(of(session(max([{ name: 'x', window: 'month', percent: 8, ...one }])))[0])).toEqual(['Budget 8%'])
   })
 
   test('of readings with the same end the highest counts, of different ends the latest', () => {
@@ -158,9 +167,9 @@ describe('the limits of an account', () => {
   test('of readings without an end the newest counts: last month does not beat this one', () => {
     const month = (percent: number, money: [number, number], at: number) => session(max([limit('month', percent, undefined, money)], at))
     const of1 = (...sessions: WallSession[]) => of(...sessions)[0]!
-    expect(bars(of1(month(97, [970, 1000], -3 * 24 * 60), month(0.4, [4, 1000], -2)))).toEqual(['$4 of $1000 monthly'])
-    expect(bars(of1(month(100, [500, 500], -50), month(51, [510, 1000], -2)))).toEqual(['$510 of $1000 monthly'])
-    expect(bars(of1(month(40, [400, 1000], -2), month(41, [410, 1000], -2)))).toEqual(['$410 of $1000 monthly'])
+    expect(bars(of1(month(97, [970, 1000], -3 * 24 * 60), month(0.4, [4, 1000], -2)))).toEqual(['$4 of $1,000 monthly'])
+    expect(bars(of1(month(100, [500, 500], -50), month(51, [510, 1000], -2)))).toEqual(['$510 of $1,000 monthly'])
+    expect(bars(of1(month(40, [400, 1000], -2), month(41, [410, 1000], -2)))).toEqual(['$410 of $1,000 monthly'])
     // One whose end has passed gives way to a newer one that tells none, and one that still holds does not.
     const ends = (minutes: number) => session(max([limit('month', 97, minutes, [97, 100])], -60))
     expect(bars(of1(ends(-10), month(4, [4, 100], -2)))).toEqual(['$4 of $100 monthly'])
@@ -185,13 +194,19 @@ describe('the limits of an account', () => {
     const all = [named('5 hours'), named('7d'), named('usage', { note: '$5.00 / $5.00 monthly' }), named('extra money', { spent: 50.5, budget: 50 })]
     const [one] = of(session(max([...all, limit('5h', 1, 60)])))
     expect(bars(one)).toEqual([
-      '5 hours 1%, starts again 13:00', '7 days, not known', '5 hours 100%', '7d 100%', 'extra money $50 of $50', 'usage 100%',
+      '5 hours 1%, starts again 13:00', '7 days, not known', '5 hours 100%', '7d 100%', 'extra money $50.50 of $50', 'usage 100%',
     ])
     expect(one!.verdict).toBe('Room left')
     expect(new Set(one!.limits.map(l => l.key)).size).toBe(6)
     // Nor is a session put on a card by them.
     expect(of(session({ limits: all.map(l => ({ ...l, resetsAt: iso(4000) })) }))).toEqual([])
     expect(of(session(max(all)))[0]!.verdict).toBe('Limits not known')
+  })
+
+  test('a model is the same with other capital letters, and is shown with a capital first one', () => {
+    const week = (model: string, percent: number) => session(max([{ name: 'x', window: '7d', model, percent, resetsAt: iso(3000) }]))
+    expect(bars(of(week('opus', 12), week('Opus', 14), week('OPUS', 13))[0])).toEqual(['7 days, Opus 14%, starts again Mon 14:00'])
+    expect(bars(of(week('sonnet', 100))[0])).toEqual(['Sonnet used up until Mon 14:00'])
   })
 
   test('a limit of one model says which, whatever its window', () => {

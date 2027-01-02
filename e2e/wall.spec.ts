@@ -251,7 +251,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
   await test.step('a card for each subscription, and a pressed one fades the sessions of the others, but none that needs its person', async () => {
     const strip = owner.getByRole('region', { name: 'Subscriptions' })
     await expect(strip.getByRole('button')).toHaveText(['Ana', 'Bookstore Ltd', 'Orchard Ltd'])
-    await expect(strip).toContainText(/1 session: account not known.*5 hours 62%.*7 days 81%.*\$425 of \$1000 monthly/)
+    await expect(strip).toContainText(/1 session: account not known.*5 hours 62%.*7 days 81%.*€425 of €1,000 monthly/)
     const places = () => grid.evaluateAll(all => all.map(card => card.getBoundingClientRect().toJSON()))
     const before = await places()
     await strip.getByRole('button', { name: 'Bookstore Ltd' }).click()
@@ -288,27 +288,48 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Go here next' }).click()
   })
 
-  await test.step('a page loads anew when the server has become another, once, and not under a hand', async () => {
-    let loads = 0
-    const count = () => { loads++ }
-    owner.on('load', count)
-    await owner.route(/\/api\/v1\/(?!events)/, async (route) => {
+  await test.step('an old page loads anew when nobody uses it, and never into a server that is down', async () => {
+    const MINUTE = 60_000
+    const old = await owner.context().newPage()
+    await old.clock.install()
+    let [loads, version, down] = [0, 'one', false]
+    await old.route(/\/api\/v1\/(?!events)/, async (route) => {
       const response = await route.fetch()
-      await route.fulfill({ response, headers: { ...response.headers(), 'x-watchbill-version': 'another' } })
+      await route.fulfill({ response, headers: { ...response.headers(), 'x-watchbill-version': version } })
     })
-    await grid.first().focus()
-    await owner.evaluate(() => dispatchEvent(new Event('online'))) // it asks again
-    await owner.waitForTimeout(6000)
+    await old.route(`${url}/`, route => down ? route.fulfill({ status: 502, body: 'Bad gateway' }) : route.continue())
+    await old.goto(url)
+    const first = old.locator('.matrix button.s').first()
+    await expect(first).toBeVisible()
+    old.on('load', () => { loads++ })
+    // Time goes on in steps, so that what is asked for between them gets its answer, and no further than to a load.
+    const pass = async (minutes: number) => {
+      const before = loads
+      for (let i = 0; i < minutes * 2 && loads === before; i++) {
+        await old.clock.runFor(MINUTE / 2)
+        await old.waitForTimeout(100)
+      }
+    }
+    await first.click() // the panel is open, and the pointer stays where it is
+    version = 'two'
+    await pass(8)
     expect(loads).toBe(0)
-    await owner.evaluate(() => (document.activeElement as HTMLElement).blur())
-    await owner.evaluate(() => document.documentElement.dispatchEvent(new PointerEvent('pointerleave')))
-    await expect.poll(() => loads, { timeout: 8000 }).toBe(1)
-    await expect(grid.first()).toBeVisible()
-    await owner.waitForTimeout(6000)
+    await old.keyboard.press('Escape')
+    await expect(first).toBeFocused()
+    down = true
+    await pass(8)
+    expect(loads).toBe(0)
+    down = false
+    await pass(2)
     expect(loads).toBe(1)
-    await owner.unroute(/\/api\/v1\/(?!events)/)
-    await owner.reload() // it knows the server's own version again
-    owner.off('load', count)
+    await expect(first).toBeVisible()
+    // Once more only after 10 minutes, whatever the server says.
+    version = 'three'
+    await pass(5)
+    expect(loads).toBe(1)
+    await pass(7)
+    expect(loads).toBe(2)
+    await old.close()
   })
 
   await test.step('the wall comes compressed', async () => {
@@ -444,7 +465,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     for (const shown of ['Machine', 'Cost', /\$\d+\.\d\d/]) await expect(panel).toContainText(shown)
     for (const name of ['Grid and list', 'Paper drawing', 'Who needs me first', 'By project', 'Team']) {
       await view(ana, name)
-      await expect(ana.locator('main')).not.toContainText(/\$\d|CPU|Lantern|LAMP-/)
+      await expect(ana.locator('main')).not.toContainText(/[$€]\d|CPU|Lantern|LAMP-/)
       await expect(ana.locator('body')).not.toContainText(/workstation|macbook|\bmini\b|homeserver/)
       // Nothing of Marko's accounts and contexts, and no place for it. The note of the team names them.
       await expect(ana.getByRole('region', { name: 'Subscriptions' })).toHaveCount(0)
