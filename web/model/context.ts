@@ -24,6 +24,10 @@ export function byContext(sessions: WallSession[]): { ranked: WallSession[]; sil
   }
 }
 
+// How many of them are so full that their person decides now, or soon will.
+export const nearlyFull = (sessions: WallSession[]): number =>
+  byContext(sessions).ranked.filter(s => s.details!.contextPercent! >= DECIDE_FROM).length
+
 const compact = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 })
 export const short = (n: number): string => compact.format(n).replace('K', 'k') // 610k, 1M
 

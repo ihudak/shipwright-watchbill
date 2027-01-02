@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { List } from '../../server/people.ts'
 import type { WallSession } from '../../server/wall.ts'
-import { byContext } from '../model/context.ts'
+import { byContext, nearlyFull } from '../model/context.ts'
 import { goHereNext } from '../model/next.ts'
 import { ContextTile, keyOf, NextTile, type ViewProps } from './SessionTile.tsx'
 import { many } from './words.ts'
@@ -14,12 +14,18 @@ export function SideList({ wide = false, ...p }: ViewProps & { wide?: boolean })
   // A team's server is not told how full the context is: there is one list, and no choice.
   const told = p.wall.sessions.some(s => s.mine && s.details)
   const list = told ? p.list : 'next'
+  const full = nearlyFull(p.wall.sessions)
+  const more = (n: number | string) => `, ${n} nearly full`
   return (
     <div className={wide ? 'side wide' : 'side'}>
       {told && (
         <div className="seg" role="group" aria-label="List">
           {LISTS.map(([name, words]) => (
-            <button key={name} type="button" aria-pressed={name === list} onClick={() => p.choose(name)}>{words}</button>
+            // The style keeps the room for what it can say at most.
+            <button key={name} type="button" aria-pressed={name === list} onClick={() => p.choose(name)}
+              data-most={name === 'context' ? words + more(88) : undefined}>
+              {words}{name === 'context' && full > 0 && more(full)}
+            </button>
           ))}
         </div>
       )}

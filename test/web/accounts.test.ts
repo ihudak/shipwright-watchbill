@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
 import type { Details } from '../../contract/report.ts'
 import type { WallSession } from '../../server/wall.ts'
 import { type Account, accountsOf, found, inWords } from '../../web/model/accounts.ts'
-import { byContext, contextStep, usedOf } from '../../web/model/context.ts'
+import { byContext, contextStep, nearlyFull, usedOf } from '../../web/model/context.ts'
 
 const NOW = Date.parse('2027-01-02T12:00:00.000Z') // a Saturday
 const iso = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString() // from now
@@ -205,6 +205,13 @@ describe('the limits of an account', () => {
     expect(of(session(max([OPUS])))[0]).toMatchObject({ level: 'unknown', verdict: 'Limits not known' })
   })
 
+  test.each<[string | undefined, string]>([
+    ['Enterprise', 'Used up'], [undefined, 'Used up'], ['Max', 'Limits not known'], ['Team', 'Limits not known'],
+  ])('on the plan %s a full budget alone means: %s', (plan, verdict) => {
+    const [one] = of(session({ accountId: TEAM, ...(plan && { plan }), limits: [EXTRA] }))
+    expect([one!.verdict, bars(one)]).toEqual([verdict, [`$50 of $50 monthly${verdict === 'Used up' ? '' : ', used up'}`]])
+  })
+
   test('where both that decide are full, the later end counts', () => {
     expect(of(session(max([limit('5h', 100, 60), limit('7d', 100, 3000)])))[0]!.verdict).toBe('Used up until Mon 14:00')
     expect(of(session(max([limit('5h', 100, 60), limit('7d', 100, 30)])))[0]!.verdict).toBe('Used up until 13:00')
@@ -264,6 +271,12 @@ describe('the context', () => {
   test('one that crashed has none any more', () => {
     expect(byContext([full(90, { state: 'stopped', canDismiss: true })])).toEqual({ ranked: [], silent: 0 })
     expect(byContext([full(90, { state: 'no-signal', canDismiss: true })]).ranked).toHaveLength(1)
+  })
+
+  test('nearly full are those from 80 % on, whatever they do, but not what crashed', () => {
+    expect(nearlyFull([full(79.9), full(80), full(97, { state: 'working' }), full(99, { state: 'stopped' }), full(undefined),
+      full(99, { mine: false }), full(99, { state: 'stopped', canDismiss: true })])).toBe(3)
+    expect(nearlyFull([full(12)])).toBe(0)
   })
 
   test("the steps are the status line's, by the number that is shown", () => {

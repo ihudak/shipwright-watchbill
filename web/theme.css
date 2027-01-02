@@ -24,6 +24,8 @@
 .ctx-some { --c: #dcc800 }
 .ctx-much { --c: #dc7800 }
 .ctx-full { --c: var(--crit) }
+/* On a card yellow means that it needs its person. So a context has no color there until it is much. */
+.card :is(.ctx-low, .ctx-some) { --c: color-mix(in srgb, var(--ink) 45%, transparent) }
 
 * { box-sizing: border-box; margin: 0; padding: 0 }
 html { scrollbar-gutter: stable } /* a list that grows does not make the page narrower */
@@ -179,6 +181,9 @@ nav a:hover, nav a[aria-current] { color: var(--ink); text-decoration: underline
 .combo { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem }
 .side { flex: 1 1 16.5rem; min-width: 0 }
 .side h2, .side .seg { margin-bottom: .5rem }
+/* Both fit beside each other in the narrow list, and what the second one says never changes its width. */
+.side .seg button { font-size: .78rem; padding: .45rem .5rem; text-align: left; white-space: nowrap; font-variant-numeric: tabular-nums }
+.side .seg [data-most]::after { content: attr(data-most); content: attr(data-most) / ""; display: block; height: 0; overflow: hidden; visibility: hidden }
 .side:not(.wide) .q { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)) }
 .matrix {
   --least: 6.3rem; --between: .45rem;

@@ -149,6 +149,23 @@ test('from an empty server to a wall that two people look at', async ({ browser 
     }
   })
 
+  await test.step('on a card the bar of a context is grey up to 70 %, since yellow means there that a person is needed', async () => {
+    for (const colorScheme of ['dark', 'light'] as const) {
+      await owner.emulateMedia({ colorScheme })
+      const bars = await grid.locator('.fill').evaluateAll(all => all.map(bar => ({
+        percent: parseInt(bar.textContent!, 10), color: getComputedStyle(bar.querySelector('u')!).backgroundColor,
+        ground: getComputedStyle(bar.querySelector('.track')!).backgroundColor,
+        card: getComputedStyle(bar.closest('.card')!).backgroundColor,
+      })))
+      expect(new Set(bars.map(b => b.percent >= 70))).toEqual(new Set([true, false]))
+      for (const { percent, color, ground, card } of bars) {
+        const [r, g, b] = color.match(/[\d.]+/g)!.map(Number)
+        expect(r === g && g === b, `${percent} %: ${color}`).toBe(percent < 70)
+        if (percent < 70) expect(contrast(color, card) / contrast(ground, card), `${percent} %`).toBeGreaterThan(1.5)
+      }
+    }
+  })
+
   await test.step('every view shows them', async () => {
     await view(owner, 'Paper drawing')
     await expect(tiles).toHaveCount(25)
@@ -261,7 +278,7 @@ test('from an empty server to a wall that two people look at', async ({ browser 
 
   await test.step('the list by context, which stays for the next visit', async () => {
     const list = owner.getByRole('region', { name: 'Context' })
-    await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Context' }).click()
+    await owner.getByRole('group', { name: 'List' }).getByRole('button', { name: /^Context, \d nearly full$/ }).click()
     await expect(list.getByRole('button')).toHaveCount(24)
     await expect(list).toContainText('1 session tells no context') // the one that was reported anew, without details
     await expect(list.getByRole('button').first()).toContainText('97%')

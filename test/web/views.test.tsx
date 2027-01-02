@@ -1401,7 +1401,7 @@ describe('the list beside the wall', () => {
       full('none', undefined), full('nothing', undefined),
     ],
   })
-  const choice = (name: string) => within(screen.getByRole('group', { name: 'List' })).getByRole('button', { name })
+  const choice = (name: string | RegExp) => within(screen.getByRole('group', { name: 'List' })).getByRole('button', { name })
   const list = () => [...region('Context').querySelectorAll('button.s')].map(b => textOf(b))
 
   test.each<View>(['grid', 'needs-me'])('%s: a switch of two, which is remembered', async (view) => {
@@ -1409,7 +1409,7 @@ describe('the list beside the wall', () => {
     await show(view)
     region('Go here next')
     expect(choice('Go here next').getAttribute('aria-pressed')).toBe('true')
-    await user.click(choice('Context'))
+    await user.click(choice('Context, 4 nearly full'))
     expect(asked('PUT /me {"list":"context"}')).toBe(1)
     region('Context')
     expect(screen.queryByRole('region', { name: 'Go here next' })).toBeNull()
@@ -1434,6 +1434,16 @@ describe('the list beside the wall', () => {
     expect(textOf(region('Context'))).toContain("2 sessions tell no context: they need Shipwright's status line")
     await user.click(tile(/summary of low/, region('Context')))
     screen.getByRole('dialog')
+  })
+
+  test('the switch says how many are nearly full, and nothing where none is', async () => {
+    sessions()
+    await show()
+    choice('Context, 4 nearly full')
+    server.wall = { ...server.wall, sessions: [full('low', 3), full('none', undefined)] }
+    await Stream.last.tell('change')
+    await pass(1000)
+    choice('Context')
   })
 
   const order = () => list().map(text => /summary of (\w+)|(ORCH-1)/.exec(text)![0])

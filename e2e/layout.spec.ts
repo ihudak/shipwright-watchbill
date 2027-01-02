@@ -267,9 +267,26 @@ test('the list by context sorts anew after a click in it, and the focus goes wit
   const { page, wall, show, report, close } = await open(browser, 'screens')
   const filled = (of: (i: number) => number): Look => (i, now) => ({ ...quiet(i, now), details: { contextPercent: of(i) } })
   try {
-    await report(filled(i => 90 - i))
+    await report(filled(() => 10))
     await show('grid')
-    await page.getByRole('group', { name: 'List' }).getByRole('button', { name: 'Context' }).click()
+    // The switch has room for its words from the start.
+    const choice = page.getByRole('group', { name: 'List' })
+    const room = async (name: string) => {
+      await expect(choice.getByRole('button', { name, exact: true })).toBeVisible()
+      const at: unknown[] = []
+      for (const font of FONTS) for (const width of WIDTHS) {
+        await page.evaluate((family) => { document.body.style.fontFamily = family }, font)
+        await page.setViewportSize({ width, height: 950 })
+        expect((await look(page)).cut, `${width}, ${font}`).toEqual([])
+        for (const part of [choice, choice.getByRole('button').last()])
+          at.push(Object.values((await part.boundingBox())!).map(Math.round))
+      }
+      return at
+    }
+    const before = await room('Context')
+    await report(filled(i => 90 - i))
+    expect(await room('Context, 11 nearly full')).toEqual(before)
+    await choice.getByRole('button', { name: 'Context' }).click()
     const entries = page.getByRole('region', { name: 'Context' }).getByRole('button')
     await expect(entries.first()).toContainText('90%')
     await entries.first().click()

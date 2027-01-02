@@ -79,14 +79,15 @@ function holding(readings: Reading[], now: string): Reading[] {
   return ends.filter(r => sameEnd(r.resetsAt!, last.resetsAt!)).sort((a, b) => b.percent - a.percent || byTime(b.at, a.at))
 }
 
-// What stops all work on an account: its five hours and its seven days, and the budget of a seat that has
-// neither. The week of one model, or money beside the plan, can be used up and the rest goes on.
-const decides = (label: string, all: string[]): boolean =>
-  label === HOURS || label === DAYS || (label === BUDGET && !all.includes(HOURS) && !all.includes(DAYS))
+// What stops all work on an account: its five hours and its seven days, and the budget of an Enterprise seat,
+// or of an account without a plan, that has neither. The week of one model, or money beside the plan, can be
+// used up and the rest goes on.
+const decides = (label: string, all: string[], plan?: string): boolean => label === HOURS || label === DAYS
+  || (label === BUDGET && (!plan || isSeat(plan)) && !all.includes(HOURS) && !all.includes(DAYS))
 
 type Known = Limit & { decides: boolean; end?: string }
 
-function limitsOf(sessions: WallSession[], now: string): Known[] {
+function limitsOf(sessions: WallSession[], plan: string | undefined, now: string): Known[] {
   const readings = new Map<string, Reading[]>()
   for (const s of sessions) for (const limit of s.details!.limits ?? []) {
     const label = labelOf(limit.name)
@@ -96,7 +97,7 @@ function limitsOf(sessions: WallSession[], now: string): Known[] {
   if (readings.has(HOURS) || readings.has(DAYS))
     for (const label of [HOURS, DAYS]) if (!readings.has(label)) readings.set(label, [])
   const labels = [...readings.keys()].sort((a, b) => rank(a) - rank(b) || names.compare(a, b))
-  return labels.map(label => limitOf(label, readings.get(label)!, decides(label, labels), now))
+  return labels.map(label => limitOf(label, readings.get(label)!, decides(label, labels, plan), now))
 }
 
 function limitOf(label: string, readings: Reading[], decides: boolean, now: string): Known {
@@ -214,7 +215,7 @@ function accountOf(key: string, sessions: WallSession[], now: string): { account
   const [organization, plan] = [say('organization'), say('plan')]
   const name = organization && !isOwn(organization) ? organization : say('account')
   const unnamed = !name && !key.startsWith('id ')
-  const limits = limitsOf(sessions, now)
+  const limits = limitsOf(sessions, plan, now)
   return {
     limits,
     account: {
