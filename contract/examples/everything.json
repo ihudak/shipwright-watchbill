@@ -103,6 +103,8 @@
         "thinking": true,
         "agent": "design-reviewer",
         "account": "Ana",
+        "accountId": "5c1e9a0b7d42f386",
+        "organization": "Ana's Organization",
         "plan": "Personal",
         "limits": [
           {
@@ -116,6 +118,7 @@
             "note": "resets in 3 days"
           }
         ],
+        "limitsAt": "2026-12-31T09:58:00Z",
         "claudeVersion": "2.1.358",
         "shipwrightVersion": "1.212.1",
         "name": "S1D1P1 reading lists",

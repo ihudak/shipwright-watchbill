@@ -11,7 +11,7 @@ export const clean = (text: string, max = 200): string =>
 
 // The fields that are no text to be shown: ids, keys and times. They stay as they are, and the
 // contract lets no id or key hold what would have to be cleaned.
-const AS_THEY_ARE = new Set(['id', 'was', 'project', 'key', 'since', 'startedAt', 'endedAt', 'resetsAt', 'at'])
+const AS_THEY_ARE = new Set(['id', 'was', 'project', 'key', 'since', 'startedAt', 'endedAt', 'resetsAt', 'limitsAt', 'at'])
 // An address that is cut leads somewhere else. The contract limits these to 300.
 const ADDRESSES = new Set(['address', 'servers'])
 
@@ -34,6 +34,7 @@ function checkTimes({ sessions, ended }: Report): void {
       [`sessions[${i}].startedAt`, s.startedAt],
       [`sessions[${i}].command.startedAt`, s.command?.startedAt],
       [`sessions[${i}].command.endedAt`, s.command?.endedAt],
+      [`sessions[${i}].details.limitsAt`, s.details?.limitsAt],
       ...(s.details?.limits ?? []).map((l, n): Field => [`sessions[${i}].details.limits[${n}].resetsAt`, l.resetsAt]),
     ]),
     ...ended.map((e, i): Field => [`ended[${i}].at`, e.at]),

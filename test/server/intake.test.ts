@@ -142,6 +142,7 @@ describe('a report', () => {
       ['sessions[1].startedAt', { sessions: [s('b'), s('a', { startedAt: bad })] }],
       ['sessions[0].command.startedAt', { sessions: [s('a', { command: { ...command, startedAt: bad } })] }],
       ['sessions[0].command.endedAt', { sessions: [s('a', { command: { ...command, endedAt: bad } })] }],
+      ['sessions[0].details.limitsAt', { sessions: [s('a', { details: { limitsAt: bad } })] }],
       ['sessions[0].details.limits[1].resetsAt',
         { sessions: [s('a', { details: { limits: [{ name: '7 d', percent: 1 }, { name: '5 h', percent: 1, resetsAt: bad }] } })] }],
       ['ended[0].at', { ended: [{ id: 'a', how: 'closed' as const, at: bad }] }],

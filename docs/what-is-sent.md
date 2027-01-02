@@ -106,12 +106,15 @@ The person is not a field: the server knows who it is from the API key.
 | `sessions[].details.thinking` | Whether thinking is on | Yes | No |
 | `sessions[].details.agent` | The agent | Yes | No |
 | `sessions[].details.account` | The Claude account | Yes | No |
+| `sessions[].details.accountId` | A hash of the ids of the account and its organization, which tells two accounts apart. Never an e-mail address | Yes | No |
+| `sessions[].details.organization` | The organization of the account | Yes | No |
 | `sessions[].details.plan` | The plan of the account | Yes | No |
 | `sessions[].details.limits` | The usage limits | Yes | No |
 | `sessions[].details.limits[].name` | Which limit | Yes | No |
 | `sessions[].details.limits[].percent` | How much of it is used | Yes | No |
 | `sessions[].details.limits[].resetsAt` | When it starts again | Yes | No |
 | `sessions[].details.limits[].note` | A remark about it, which can be an amount of money | Yes | No |
+| `sessions[].details.limitsAt` | When the limits were read | Yes | No |
 | `sessions[].details.claudeVersion` | The version of Claude Code | Yes | No |
 | `sessions[].details.shipwrightVersion` | The version of Shipwright | Yes | No |
 | `sessions[].details.name` | The session's whole name | Yes | No |

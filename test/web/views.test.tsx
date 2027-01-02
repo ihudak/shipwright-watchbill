@@ -523,13 +523,14 @@ describe('the panel', () => {
     worktree: 'orchard-fix', linesAdded: 57, linesRemoved: 9, uncommittedAdded: 4, uncommittedRemoved: 1,
     contextPercent: 61, contextWindow: 1_000_000, tokensIn: 610_000, tokensOut: 11_000, costUsd: 4.2,
     model: 'Opus 5.6', effort: 'high', thinking: true, agent: 'design-reviewer', account: 'work account',
+    accountId: '5c1e9a0b7d42f386', organization: 'Orchard Ltd', limitsAt: before(1),
     plan: 'Enterprise', limits: [
       { name: '5 h', percent: 42, resetsAt: before(-116.5) }, { name: '7 d', percent: 93, note: 'shared by all' },
     ], claudeVersion: '2.1.358', shipwrightVersion: '1.212.1', name: 'S1D1P10 later on', title: 'Login fails at night',
     runningMs: 9_000_000,
   }
-  // What the panel says of each field, and of no other.
-  const says: Record<keyof Details, string[]> = {
+  // What the panel says of each field, and of no other. Three are not shown yet.
+  const says: Record<Exclude<keyof Details, 'accountId' | 'organization' | 'limitsAt'>, string[]> = {
     folder: ['Folder /home/marko/dev/orchard'], repo: ['Repository orchard-tools'], addedFolders: ['Added folders /srv/specs', '/srv/docs'],
     branch: ['Branch fix/ORCH-010-03'], worktree: ['Worktree orchard-fix'],
     linesAdded: ['+57'], linesRemoved: ['-9'], uncommittedAdded: ['+4'], uncommittedRemoved: ['-1'],
@@ -542,7 +543,7 @@ describe('the panel', () => {
     runningMs: ['Running 2 h 30 min'],
   }
 
-  test.each(Object.keys(says) as (keyof Details)[])('it shows %s where it is there, and only there', async (field) => {
+  test.each(Object.keys(says) as (keyof typeof says)[])('it shows %s where it is there, and only there', async (field) => {
     const { [field]: one, ...others } = full
     server.wall.sessions[0]!.details = { [field]: one }
     await show()

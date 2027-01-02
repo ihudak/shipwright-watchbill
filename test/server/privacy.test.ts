@@ -47,6 +47,7 @@ function markedReport() {
     let value = `MARK(${path})`
     if (schema.pattern?.includes('T[0-9]')) value = `2001-02-03T04:05:06.${unique}Z`
     else if (schema.pattern?.includes('-[0-9a-f]{4}')) value = `00000000-0000-4000-8000-000000000${unique}`
+    else if (schema.pattern === '^[0-9a-f]{16}$') value = `0000000000000${unique}`
     else if (schema.pattern && schema.pattern !== '^(?!\\.{1,2}$)[!-~]{1,300}$') throw new Error(`The test cannot fill ${path}`)
     texts.set(path, value)
     return value
@@ -234,7 +235,8 @@ test('Ana sees what she reported, so that the markers can be found at all', asyn
   const s = await setUp()
   const seen = found(await s.get('ana', '/api/v1/wall'), s.marked)
   expect(seen).toEqual(expect.arrayContaining([
-    ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.title', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.place.screen',
+    ...FOR_MEMBERS, 'sessions.reason', 'sessions.details.title', 'sessions.details.folder', 'sessions.details.costUsd', 'sessions.details.accountId',
+    'sessions.details.organization', 'sessions.details.limitsAt', 'sessions.place.screen',
     'machine.name', 'machine.load.cpu', 'machine.memoryBytes', 'machine.diskBytes', 'machine.container.name', 'projects.servers',
   ]))
 })

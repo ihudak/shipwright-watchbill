@@ -114,6 +114,11 @@ least once a minute: after two minutes without one, the server shows the session
   For a usage limit send `Usage limit` alone, and the limit in `details.limits` with 100 percent and
   `resetsAt`. The pages make `Usage limit until 21:00` of it, in the time zone of the person who looks,
   which a reporter in a container does not know.
+- `sessions[].details.accountId`: which Claude account the session uses: 16 hex digits in small letters,
+  a hash of the ids of the account and its organization. It is the same for all sessions of one account,
+  on every machine. Never make it of an e-mail address, which could be guessed.
+  `details.organization` is the name of that organization.
+- `sessions[].details.limitsAt`: when `details.limits` were read, which can be longer ago than the report.
 - `ended`: sessions that are gone. Repeat each one for 10 minutes, so that a lost report loses nothing.
 - `reporter.bye`: `true` in the last report of a reporter that ends. Its sessions are then taken off
   the wall, whatever `sessions` holds (crashed ones stay), and it does not turn *No signal*. A goodbye

@@ -68,6 +68,17 @@ test('the size of the disk may be there or not, and goes to no team', () => {
     .toEqual({ field: 'machine', error: 'machine is not allowed with scope work' })
 })
 
+test('of the account there is a hash, its organization, and when its limits were read, each of them optional', () => {
+  const { accountId, organization, limitsAt, ...without } = everything.sessions[0]!.details!
+  expect([accountId, organization, limitsAt]).toEqual([expect.stringMatching(/^[0-9a-f]{16}$/), expect.any(String), expect.any(String)])
+  for (const more of [{}, { accountId }, { organization }, { limitsAt }]) {
+    const sessions = [{ ...s, details: { ...without, ...more } }]
+    expect(reportFault({ ...work, reporter: { ...work.reporter, scope: 'everything' }, sessions })).toBeUndefined()
+    expect(reportFault({ ...work, sessions }))
+      .toEqual({ field: 'sessions[0].details', error: 'sessions[0].details is not allowed with scope work' })
+  }
+})
+
 test('a report of scope everything may carry all of them', () => {
   const report = {
     ...work,
@@ -187,6 +198,7 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.command.startedAt', '2026-12-31 09:00:00Z'],
     ['sessions.0.command.endedAt', '2026-12-31T09:00Z'],
     ['sessions.0.details.limits.0.resetsAt', '2026-12-31'],
+    ['sessions.0.details.limitsAt', '2026-12-31 09:00:00Z'],
     ['ended.0.at', '2026-12-31T09:00:00.1234Z'],
   ],
   'a list that is too long': [
@@ -206,7 +218,12 @@ const refused: Record<string, [string, unknown][]> = {
     ['sessions.0.command.name', 'x'.repeat(301)],
     ['machine.name', ''],
     ['gitName', 'x'.repeat(301)],
+    ['sessions.0.details.organization', ''],
+    ['sessions.0.details.organization', 'x'.repeat(301)],
   ],
+  'an account that is no hash of 16 hex digits in small letters': [
+    '', 'ana@example.com', '0f3a77c11d2e4a5', '0f3a77c11d2e4a5b8', '0F3A77C11D2E4A5B', '0f3a77c1-1d2e-4a', 'x'.repeat(16),
+  ].map((value): [string, unknown] => ['sessions.0.details.accountId', value]),
   'free text that is too long': [
     'sessions.0.summary', 'sessions.0.reason', 'sessions.0.epic.title', 'sessions.0.place.order',
     'sessions.0.details.folder', 'sessions.0.details.addedFolders.0', 'sessions.0.details.branch',
@@ -294,6 +311,7 @@ describe('a refusal names the first wrong field and the rule', () => {
     ['sessions.3.summary', 'x'.repeat(10_001), 'sessions[3].summary', 'has to be a text of at most 10000 characters'],
     ['sessions.0.details.contextPercent', 140, 'sessions[0].details.contextPercent', 'has to be a number from 0 to 100'],
     ['sessions.0.details.thinking', 'on', 'sessions[0].details.thinking', 'has to be true or false'],
+    ['sessions.0.details.accountId', 'ana@example.com', 'sessions[0].details.accountId', 'has to be 16 hex digits in small letters'],
     ['sessions.0.details.limits.1.percent', null, 'sessions[0].details.limits[1].percent', 'has to be a number from 0 to 100'],
     ['sessions.0.details.addedFolders.0', 7, 'sessions[0].details.addedFolders[0]', 'has to be a text of at most 10000 characters'],
     ['sessions.0.details.more', 1, 'sessions[0].details.more', 'is a field that the format does not have'],

@@ -31,6 +31,8 @@ const Uuid = Type.String({
   pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$',
   description: 'a random UUID in small letters',
 })
+// What two sessions of one Claude account have in common, and nobody can read: never an address.
+const AccountId = Type.String({ pattern: '^[0-9a-f]{16}$', description: '16 hex digits in small letters' })
 const Percent = Type.Number({ minimum: 0, maximum: 100 })
 // No number is larger than can be exact, or than can be true.
 const Bytes = Type.Number({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })
@@ -130,8 +132,11 @@ const Details = Type.Object({
   thinking: Type.Optional(Type.Boolean()),
   agent: Type.Optional(Name),
   account: Type.Optional(Name),
+  accountId: Type.Optional(AccountId), // a hash of the ids of the account and its organization
+  organization: Type.Optional(Name), // of the account
   plan: Type.Optional(Name),
   limits: Type.Optional(Type.Array(Limit, { maxItems: 20 })),
+  limitsAt: Type.Optional(Time), // when the limits were read
   claudeVersion: Type.Optional(Name),
   shipwrightVersion: Type.Optional(Name),
   name: Type.Optional(Text),
